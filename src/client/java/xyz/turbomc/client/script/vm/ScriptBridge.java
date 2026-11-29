@@ -7,6 +7,7 @@ import org.mozilla.javascript.ScriptableObject;
 import org.mozilla.javascript.Undefined;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import xyz.turbomc.client.script.action.ActionStats;
 import xyz.turbomc.client.script.action.InputKeys;
 import xyz.turbomc.client.script.action.NativeRegistry;
 import xyz.turbomc.client.script.action.motion.TurnSession;
@@ -275,10 +276,13 @@ public final class ScriptBridge {
 		try {
 			NativeRegistry.Action action = NativeRegistry.getAction(type);
 			if (action != null) {
+				// 只读统计：位置必须在执行之前，抛异常的动作也要计入「本 tick 尝试过」
+				ActionStats.record(ActionStats.Source.LOCAL, type);
 				action.run(context, values);
 			} else {
 				NativeRegistry.Function function = NativeRegistry.getFunction(type);
 				if (function != null) {
+					ActionStats.record(ActionStats.Source.LOCAL, type);
 					result = function.apply(context, values);
 				} else {
 					misses++;

@@ -288,6 +288,15 @@ public final class TurboMCConfig {
 	public boolean showPathHud = true;
 
 	/**
+	 * 是否在 HUD 显示动作调用统计（上一 tick 的动作数、峰值及其来源）。
+	 *
+	 * <p>默认关闭：这一行是诊断用的，不是常驻信息，默认开着会让 HUD 在每次跑脚本时多一行。
+	 * 用原始类型而不是包装类型——旧配置文件里没有这个字段时 Gson 留 {@code false}，
+	 * 正好等于「不显示」，老用户升级后 HUD 外观不变。</p>
+	 */
+	public boolean showActionStats = false;
+
+	/**
 	 * 「走向」的精度与搜索参数。
 	 *
 	 * <p>字段全用包装类型：缺字段与「配成 0」必须能区分。读取走下面的系列 getter

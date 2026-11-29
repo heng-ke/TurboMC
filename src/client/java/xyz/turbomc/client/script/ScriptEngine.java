@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import xyz.turbomc.client.config.TurboMCConfig;
+import xyz.turbomc.client.script.action.ActionStats;
 import xyz.turbomc.client.script.action.GameActions;
 import xyz.turbomc.client.script.action.NativeRegistry;
 import xyz.turbomc.client.script.action.ScriptKeys;
@@ -90,6 +91,9 @@ public final class ScriptEngine {
 	}
 
 	public void tick(MinecraftClient client) {
+		// 只读统计的 tick 边界：必须在任何分支之前，远程会话与「停止全部」等提前返回的
+		// 分支同样每帧都会回来，结算才不会漏；它不读写游戏状态，放在这里没有副作用。
+		ActionStats.beginTick();
 		// 聊天队列必须最先推进，且不受任何分支影响。
 		// 它曾经只在 vm.tick 之后调一次，于是「引擎没开」「远程会话中」「停止全部」三种情况下
 		// 冷却永远不减：第一条消息发出去了，后续全部卡在队列里，表现为「说了一次就再也不说」。

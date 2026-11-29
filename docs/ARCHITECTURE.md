@@ -1034,7 +1034,11 @@ HUD 的第一行是引擎状态，由 `ScriptEngine.Status` 单一来源决定�
 `takeProjectStops()` 一致。让 VM 直接调引擎会形成双向依赖。
 
 状态行之下是脚本的「说 / 思考」气泡；寻路进行时再追加两行（目标 / 距离 / 节点进度 /
-规划耗时），受 `showPathHud` 控制。
+规划耗时），受 `showPathHud` 控制。另有可选的诊断行「动作 N/tick · 峰值 M（本地/远程）」，
+受 `showActionStats` 控制（默认关）：数据来自只读统计 `ActionStats`，两条动作入口
+（`ScriptBridge.call` / `RemoteExecutor.execute`）各记一次来源，tick 边界由
+`ScriptEngine.tick` 首行的 `beginTick()` 推进。它只观察、不限速，开启后仍只在最近
+200 tick 内有动作时出现。
 
 气泡同时显示几条由 `hudMaxBubbles` 决定（默认 3，范围 1～6）；每句停留多久由
 `hudBubbleHoldMs` 决定（默认 5000 ms，范围 1～15 秒，渲染时同步，改完不必重启）。选取与过期都收在

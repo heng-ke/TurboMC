@@ -164,6 +164,15 @@ public final class TurboMCConfigScreen {
 				.setSaveConsumer(value -> config.hudMaxBubbles = value)
 				.build());
 
+		// 诊断用：默认关闭，只在需要看「本地 / 远程动作密度」时打开
+		display.addEntry(entries
+				.startBooleanToggle(Text.translatable("config.turbomc.show_action_stats"),
+						config.showActionStats)
+				.setDefaultValue(false)
+				.setTooltip(Text.translatable("config.turbomc.show_action_stats.tooltip"))
+				.setSaveConsumer(value -> config.showActionStats = value)
+				.build());
+
 		// 界面按秒、配置存毫秒：玩家不需要知道 tick/毫秒，夹具与代码那边仍是精确单位
 		display.addEntry(entries
 				.startIntSlider(Text.translatable("config.turbomc.hud_bubble_hold"),

@@ -8,6 +8,7 @@ import com.google.gson.JsonPrimitive;
 import net.minecraft.client.MinecraftClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import xyz.turbomc.client.script.action.ActionStats;
 import xyz.turbomc.client.script.action.NativeRegistry;
 import xyz.turbomc.client.script.action.WorldQueries;
 import xyz.turbomc.client.script.runtime.ScriptContext;
@@ -122,6 +123,8 @@ public final class RemoteExecutor {
 		int executed = 0;
 		for (Pending pending : batch) {
 			if (executed >= MAX_PER_TICK || System.nanoTime() > deadline) {
+				// 只读统计：被拒的请求单独计一列，否则「远程比本地少执行的动作」看不见
+				ActionStats.reject(ActionStats.Source.REMOTE);
 				sender.accept(error(pending.id, RemoteProtocol.E_RATE, "per-tick budget exceeded"));
 				continue;
 			}
@@ -167,12 +170,14 @@ public final class RemoteExecutor {
 		try {
 			NativeRegistry.Action action = NativeRegistry.getAction(type);
 			if (action != null) {
+				ActionStats.record(ActionStats.Source.REMOTE, type);
 				action.run(context, values);
 			} else {
 				NativeRegistry.Function function = NativeRegistry.getFunction(type);
 				if (function == null) {
 					return error(call.id, RemoteProtocol.E_NOTFOUND, "no implementation: " + type);
 				}
+				ActionStats.record(ActionStats.Source.REMOTE, type);
 				result = function.apply(context, values);
 			}
 			// 先取再回包：等待三元组是「本次调用」的结果，取晚一步就会被下一条覆盖

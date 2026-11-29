@@ -12,6 +12,7 @@ import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.text.Text;
 import xyz.turbomc.client.config.TurboMCConfig;
 import xyz.turbomc.client.script.ScriptEngine;
+import xyz.turbomc.client.script.action.ActionStats;
 import xyz.turbomc.client.script.action.path.PathFollower;
 import xyz.turbomc.client.script.ai.AiService;
 import xyz.turbomc.client.script.runtime.ExtensionHealth;
@@ -110,6 +111,24 @@ public final class ScriptHudElement implements HudElement {
 	private record Row(Text text, int color) {
 	}
 
+	/**
+	 * 动作密度一行：上一 tick 的动作数与历史峰值（含峰值来自哪条入口）。
+	 *
+	 * <p>受配置 {@code showActionStats} 控制，默认关闭——诊断信息不该无条件占屏。
+	 * 打开后仍只在最近 10 秒内有动作时出现，空闲不占位，与 AI 状态行同一原则。
+	 * 数值来自 {@link ActionStats}，纯只读，不参与任何限速或调度决策。</p>
+	 */
+	private void addStatsRow(List<Row> rows, TextRenderer textRenderer) {
+		if (!TurboMCConfig.get().showActionStats || !ActionStats.activeWithin(200)) {
+			return;
+		}
+		String source = Text.translatable("hud.turbomc.action_stats."
+				+ (ActionStats.peakSource() == ActionStats.Source.REMOTE ? "remote" : "local")).getString();
+		Text line = Text.translatable("hud.turbomc.action_stats",
+				ActionStats.settledTotal(), ActionStats.peakTotal(), source);
+		rows.add(new Row(Text.literal(textRenderer.trimToWidth(line.getString(), MAX_WIDTH)), 0xFF8FD3FF));
+	}
+
 	private List<Row> buildRows(TextRenderer textRenderer) {
 		List<Row> rows = new ArrayList<>();
 
@@ -131,6 +150,7 @@ public final class ScriptHudElement implements HudElement {
 		if (!detail.isEmpty() && engine.status() != ScriptEngine.Status.REMOTE) {
 			rows.add(new Row(Text.literal(textRenderer.trimToWidth(detail, MAX_WIDTH)), engine.statusColor()));
 		}
+		addStatsRow(rows, textRenderer);
 
 		// 远程调试：端口是扩展面板唯一要手填的参数，只能在 HUD 拿到。
 		// 会话中（REMOTE）状态行本身已经带了端口，这里不再重复。
