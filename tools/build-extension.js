@@ -13,7 +13,7 @@
  *
  *   编辑器副本的读数表（READERS）同样从这里生成：blocks.data.js 每个 reporter/boolean 的
  *   `read` 字段序列化进 remote-client.js 的 `/* @tmc-readers *\/` 注入点。
- *   投影逻辑只允许写一处——以前它是一份手写的 39 条表，漏了不报错，浏览器里恒返回空值。
+ *   投影逻辑只允许写一处：手写第二份时漏一条不会报错，只会在浏览器里恒返回空值。
  *
  * 两份扩展产物的差异只有四处，其它内容必须逐字一致：
  *   1. 语法：编辑器是 class，运行时是普通对象（Rhino 里不需要 class，也就省掉 Babel 中间层）；
@@ -35,6 +35,7 @@ const vm = require('vm');
 const ROOT = path.resolve(__dirname, '..');
 const DATA = require(path.join(ROOT, 'turbowarp/src/blocks.data.js'));
 const ITEMS = require(path.join(ROOT, 'turbowarp/src/items.data.js'));
+const BLOCKS = require(path.join(ROOT, 'turbowarp/src/blockids.data.js'));
 /** 远程客户端：真实源文件，构建时拼进编辑器产物（见下方 installRemote 调用）。 */
 const REMOTE_CLIENT = fs.readFileSync(path.join(ROOT, 'turbowarp/src/remote-client.js'), 'utf8').trim();
 /**
@@ -263,15 +264,27 @@ function blockWidth(block, lang) {
 
 function assertBlockWidth() {
 	const wide = [];
+	const allowed = [];
 	for (const block of DATA.blocks) {
 		if (!block.opcode) {
 			continue;
 		}
 		const en = blockWidth(block, 'en');
 		const zh = blockWidth(block, 'zh');
-		if (Math.max(en, zh) > MAX_BLOCK_WIDTH) {
+		// 单块豁免：block.wide 给该块自己的上限。420px 是编辑器工作区的可用宽度，
+		// 豁免意味着这块积木在窄窗口里会横向撑出，只留给「参数个数本身压不下去」的块
+		// （例：两角范围 6 个数字槽占 192px + 方块菜单 96px + 字段菜单 64px = 352px，
+		// 文案再怎么删都过不去）。没有 block.wide 的块仍受 420 保护。
+		const limit = block.wide || MAX_BLOCK_WIDTH;
+		if (limit > MAX_BLOCK_WIDTH) {
+			allowed.push(block.opcode + '（en ' + en + ' / zh ' + zh + '，上限 ' + limit + '）');
+		}
+		if (Math.max(en, zh) > limit) {
 			wide.push(block.opcode + '（en ' + en + ' / zh ' + zh + '）');
 		}
+	}
+	if (allowed.length) {
+		console.log('[build-extension] 超宽豁免：\n  - ' + allowed.join('\n  - '));
 	}
 	if (wide.length) {
 		throw new Error('[build-extension] 积木过宽，会横向撑出编辑器工作区（估算上限 '
@@ -391,8 +404,9 @@ function emitMenus(target) {
 	const menus = [];
 	for (const [name, menu] of Object.entries(DATA.menus)) {
 		if (menu.dynamic) {
-			// 编辑器要数组（结构化克隆），运行时要函数引用（避免注册期展开 1505 项）
-			const items = target === 'editor' ? 'itemMenuItems()' : 'itemMenuItems';
+			// 编辑器要数组（结构化克隆），运行时要函数引用（避免注册期展开上千项）
+			const fn = menu.dynamic === 'blocks' ? 'blockMenuItems' : 'itemMenuItems';
+			const items = target === 'editor' ? fn + '()' : fn;
 			menus.push('\t\t\t\t\t' + name + ': {acceptReporters: ' + !!menu.acceptReporters
 				+ ', items: ' + items + '}');
 			continue;
@@ -408,9 +422,8 @@ function emitMenus(target) {
 /**
  * 生成每个积木的方法体：统一转发到 {@code __tmc}。
  *
- * <p>以前的产物是「一块积木一个 preview 占位」，未连接时只能打印；
- * 现在所有积木都走同一个入口，由 {@code remote-client.js} 决定：
- * 未连接执行 fallback（即原来的预览），连接后 reporter 读快照缓存、command 走 RPC。</p>
+ * <p>所有积木都走同一个入口，由 {@code remote-client.js} 决定：未连接执行 fallback
+ * （即 blocks.data.js 里的 stub），连接后 reporter 读快照缓存、command 走 RPC。</p>
  *
  * <p>参数顺序用 {@link #argOrder}（中文文案的占位符顺序），与远程协议的 {@code argv}
  * 直接对应；hat 积木不生成方法——它们不会被调用，是线程入口。</p>
@@ -463,7 +476,12 @@ function emitStubs() {
 	return stubs.join('\n');
 }
 
-const ITEM_TABLE_TEXT = '[\n' + ITEMS.map((row) => '\t' + q(row)).join(',\n') + '\n]';
+// 两个动态菜单的首项都是「任意」（注册名位置写 * 作哨兵，渲染时换成 value = 'any'）。
+// 「任意」是语义而不是 id，所以不加 minecraft: 前缀；文案只在这里维护一份。
+const ITEM_TABLE_TEXT = '[\n\t' + q('*|任意物品|Any item') + ',\n'
+	+ ITEMS.map((row) => '\t' + q(row)).join(',\n') + '\n]';
+const BLOCK_TABLE_TEXT = '[\n\t' + q('*|任意方块|Any block') + ',\n'
+	+ BLOCKS.map((row) => '\t' + q(row)).join(',\n') + '\n]';
 
 function renderEditor() {
 	return `(function (Scratch) {
@@ -489,20 +507,33 @@ function renderEditor() {
 	const T = (en, zh) => (ZH ? zh : en);
 
 const ITEM_TABLE = ${ITEM_TABLE_TEXT};
+const BLOCK_TABLE = ${BLOCK_TABLE_TEXT};
 
 	/**
 	 * 物品菜单项（惰性构建，构建一次后缓存）。
 	 *
 	 * 必须返回**数组**：编辑器侧 getInfo() 要经 postMessage 结构化克隆，函数不能克隆。
+	 * 首项「任意物品」的哨兵行渲染成 value = 'any'。
 	 */
 	function itemMenuItems() {
 		if (!itemMenuItems.cache) {
 			itemMenuItems.cache = ITEM_TABLE.map((row) => {
 				const parts = row.split('|');
-				return {text: T(parts[2], parts[1]), value: 'minecraft:' + parts[0]};
+				return {text: T(parts[2], parts[1]), value: parts[0] === '*' ? 'any' : 'minecraft:' + parts[0]};
 			});
 		}
 		return itemMenuItems.cache;
+	}
+
+	/** 方块菜单项，机制同 itemMenuItems（1168 项 + 首项「任意方块」哨兵 *） */
+	function blockMenuItems() {
+		if (!blockMenuItems.cache) {
+			blockMenuItems.cache = BLOCK_TABLE.map((row) => {
+				const parts = row.split('|');
+				return {text: T(parts[2], parts[1]), value: parts[0] === '*' ? 'any' : 'minecraft:' + parts[0]};
+			});
+		}
+		return blockMenuItems.cache;
 	}
 
 	class TurboMC {
@@ -538,9 +569,9 @@ ${JSON_LITE}
 	 * 纯计算积木（JSON 一族）的本地入口：构建期为这 27 块生成直调，
 	 * 运行期完全不经过 __tmc，因此与「是否已连接游戏」无关。
 	 *
-	 * <p>以前它们和其他积木共用 __tmc，而 __tmc 的第一句就是「未连接 → 返回 fallback」，
-	 * 于是「导入扩展后、连接游戏前」JSON 全部返回占位假值（长度恒 0、取键恒空串、
-	 * 新建数组得到 {}）。这里把它们挪到连接判断之外，未连接也能算出真实结果。</p>
+	 * <p>这些积木不进 __tmc：__tmc 的第一句就是「未连接 → 返回 fallback」，共用入口会让
+	 * 「导入扩展后、连接游戏前」的 JSON 全部变成占位假值（长度恒 0、取键恒空串、
+	 * 新建数组得到 {}）。因此它们必须在连接判断之外执行。</p>
 	 *
 	 * <p>查表只做一次：createJsonLite() 每次调用都会重建整张积木表，热路径上不能重复付这个代价。</p>
 	 */
@@ -602,15 +633,26 @@ function renderRuntime() {
 	}
 
 var ITEM_TABLE = ${ITEM_TABLE_TEXT};
+var BLOCK_TABLE = ${BLOCK_TABLE_TEXT};
 
 	function itemMenuItems() {
 		if (!itemMenuItems.cache) {
 			itemMenuItems.cache = ITEM_TABLE.map(function (row) {
 				var parts = row.split('|');
-				return {text: T(parts[2], parts[1]), value: 'minecraft:' + parts[0]};
+				return {text: T(parts[2], parts[1]), value: parts[0] === '*' ? 'any' : 'minecraft:' + parts[0]};
 			});
 		}
 		return itemMenuItems.cache;
+	}
+
+	function blockMenuItems() {
+		if (!blockMenuItems.cache) {
+			blockMenuItems.cache = BLOCK_TABLE.map(function (row) {
+				var parts = row.split('|');
+				return {text: T(parts[2], parts[1]), value: parts[0] === '*' ? 'any' : 'minecraft:' + parts[0]};
+			});
+		}
+		return blockMenuItems.cache;
 	}
 
 	var extension = {

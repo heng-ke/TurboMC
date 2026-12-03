@@ -127,6 +127,8 @@ public final class Sb3Mapping {
 			Map.entry("turbomc_blockInFront", "world.block_in_front"),
 			Map.entry("turbomc_onGround", "world.on_ground"),
 			Map.entry("turbomc_inventoryQuery", "world.inventory_query"),
+			Map.entry("turbomc_namedSlot", "world.named_slot"),
+			Map.entry("turbomc_namedCount", "world.named_count"),
 
 			// ---- 动作（扩展）----
 			Map.entry("turbomc_key", "action.key"),
@@ -142,6 +144,7 @@ public final class Sb3Mapping {
 			Map.entry("turbomc_closeContainer", "action.close_container"),
 			Map.entry("turbomc_containerSlots", "world.container_slots"),
 			Map.entry("turbomc_moveToward", "action.move_toward"),
+			Map.entry("turbomc_lastMoveResult", "world.last_move_result"),
 			Map.entry("turbomc_turnView", "action.turn_view"),
 			Map.entry("turbomc_lookAt", "action.look_at"),
 			Map.entry("turbomc_turnViewSmooth", "action.turn_view_smooth"),
@@ -171,6 +174,7 @@ public final class Sb3Mapping {
 			Map.entry("turbomc_worldJson", "world.world_json"),
 			Map.entry("turbomc_playersJson", "world.players_json"),
 			Map.entry("turbomc_scanJson", "world.scan_json"),
+			Map.entry("turbomc_nearestBlockField", "world.nearest_block_field"),
 			Map.entry("turbomc_chatHistory", "query.chat_history"),
 			Map.entry("turbomc_snapshotKeys", "world.snapshot_keys"),
 

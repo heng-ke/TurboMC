@@ -141,8 +141,8 @@ public final class TurboMCConfig {
 	/**
 	 * 每句「说 / 思考」气泡停留多久（毫秒，1～15 秒）。空值按 5000 处理。
 	 *
-	 * <p>原先写死 5 秒：需要看住的提示（坐标、状态播报）不够用，短循环脚本又嫌它占画面。
-	 * 默认值与旧行为一致，升级后观感不变。</p>
+	 * <p>需要看住的提示（坐标、状态播报）常常超过 5 秒，而短循环脚本又嫌它占画面，
+	 * 因此做成可配；默认 5 秒。</p>
 	 */
 	public Integer hudBubbleHoldMs = 5000;
 
@@ -156,7 +156,7 @@ public final class TurboMCConfig {
 	 * 同屏最多保留多少个画框（16～512）。空值按 128 处理。
 	 *
 	 * <p>128 是「绘制开销可忽略」的经验值（1536 条线段）。脚本遍历大片矿点时容易触顶，
-	 * 触顶后最早的框被挤掉；原先上限写死在代码里，画得多的作者只能改源码。</p>
+	 * 触顶后最早的框被挤掉；上限可配，画得多的作者不必改源码。</p>
 	 */
 	public Integer frameMaxBoxes = 128;
 
@@ -527,8 +527,8 @@ public final class TurboMCConfig {
 	 *
 	 * <p>字段全用包装类型，缺字段与「配成 0」必须能区分——{@code accuracy = 0}
 	 * 是合法值（要求终点落在目标格本身），{@code arriveHorizontal} 极小值虽然没意义
-	 * 但也不该被当成「没配过」。默认值即改造前写死在
-	 * {@code MoveTarget}/{@code PathFollower}/{@code PathPlanner} 里的常量。</p>
+	 * 但也不该被当成「没配过」。默认值与 {@code MoveTarget}/{@code PathFollower}/
+	 * {@code PathPlanner} 实际使用的数值一致。</p>
 	 */
 	public static final class Pathing {
 		/**
@@ -690,7 +690,7 @@ public final class TurboMCConfig {
 	public static void save() {
 		try {
 			Files.createDirectories(PATH.getParent());
-			// 非有限温度（手改 json 或旧版本留下的）会让 Gson 直接抛 IllegalArgumentException，
+			// 非有限温度（手改 json 或历史配置留下的）会让 Gson 直接抛 IllegalArgumentException，
 			// 表现为「点保存就炸」；写盘前先收敛成默认值
 			if (instance.ai != null && instance.ai.temperature != null
 					&& !Double.isFinite(instance.ai.temperature)) {

@@ -184,9 +184,11 @@ setTimeout(() => {
 
 	// ⑥ JSON 一族走本地计算，不应进入 RPC
 	const sentBeforeJson = ws.sent.length;
-	const len = ext.__tmc('turbomc_jsonLength', ['[1,2,3]'], 'reporter');
+	// JSON 一族没有 read（纯计算，构建期生成的是本地调用），必须调扩展方法本身；
+	// 用 __tmc 会落到 readers 表之外，永远拿到空值——这是探针入口写错，不是积木坏了
+	const len = ext.jsonLength({json: '[1,2,3]'});
 	check(len === 3, 'JSON 长度在浏览器本地算出', 'len=' + len);
-	const got = ext.__tmc('turbomc_jsonGet', ['{"a":{"b":7}}', 'a'], 'reporter');
+	const got = ext.jsonGet({json: '{"a":{"b":7}}', item: 'a'});
 	check(got === '{"b":7}', 'JSON 取值走本地实现', 'v=' + got);
 	check(ws.sent.length === sentBeforeJson, 'JSON 读数没有产生 RPC', 'sent+' + (ws.sent.length - sentBeforeJson));
 
@@ -194,18 +196,21 @@ setTimeout(() => {
 	const snapMsg = {
 		t: 'snap', schema: 3, tick: 5, x: 1, y: 2, z: 3, hp: 20, food: 18, xpLevel: 3,
 		dim: 'minecraft:overworld', slot: 1,
-		hand: {id: 'minecraft:iron_pickaxe', count: 1, maxDurability: 250, durability: 80},
+		hand: {id: 'minecraft:iron_pickaxe', custom_name: '挖矿镐', count: 1, maxDurability: 250, durability: 80},
 		aim: {x: 1, y: 2, z: 3, block: 'minecraft:stone', has: true},
 		onGround: true, isDay: false, biome: 'minecraft:plains', inWater: false, inLava: true,
 		below: 'minecraft:dirt', mining: {active: true, progress: 33},
 		mouse: {left: true, right: false, middle: false}, ping: 42,
 		inv: [
 			{slot: 0, id: 'minecraft:stone', count: 64, damage: 0, max_damage: 0, custom_name: '', enchantments: {}},
-			{slot: 1, id: 'minecraft:diamond_pickaxe', count: 1, damage: 10, max_damage: 1561, custom_name: '', enchantments: {}}
+			{slot: 1, id: 'minecraft:diamond_pickaxe', count: 1, damage: 10, max_damage: 1561, custom_name: '', enchantments: {}},
+			// 同 id 但命名不同：按 id 查只能拿到 slot 1 那把，按名字才分得出「备用镐」
+			{slot: 5, id: 'minecraft:diamond_pickaxe', count: 2, damage: 0, max_damage: 1561, custom_name: '备用镐', enchantments: {}}
 		],
 		ui: {
 			type: 'minecraft:chest', slots: 63, items: [
 				{slot: 0, id: 'minecraft:stone', count: 32, damage: 0, max_damage: 0, custom_name: '', enchantments: {}, player_slot: false},
+				{slot: 3, id: 'minecraft:coal', count: 16, damage: 0, max_damage: 0, custom_name: '燃料', enchantments: {}, player_slot: false},
 				{slot: 27, id: 'minecraft:apple', count: 3, damage: 0, max_damage: 0, custom_name: '', enchantments: {}, player_slot: true}
 			]
 		},
@@ -218,7 +223,7 @@ setTimeout(() => {
 		chat: {last: '你好呀', history: ['随便说说', '你好呀']},
 		ai: {default: 'AI 回复内容'},
 		ents: [
-			{type: 'minecraft:zombie', name: 'Zombie', custom_name: '', uuid: 'e-1', distance: 2,
+			{type: 'minecraft:zombie', name: 'Zombie', custom_name: '守卫', uuid: 'e-1', distance: 2,
 				x: 3, y: 2, z: 3, motion_x: 0, motion_y: 0, motion_z: 0,
 				health: 20, max_health: 20, is_baby: false, on_ground: true},
 			{type: 'minecraft:pig', name: 'Pig', custom_name: '', uuid: 'e-2', distance: 7.07,
@@ -244,13 +249,14 @@ setTimeout(() => {
 	check(read('turbomc_heldItemField', ['durability']) === 80
 		&& read('turbomc_heldItemField', ['count']) === 1
 		&& read('turbomc_heldItemField', ['max_durability']) === 250
-		&& read('turbomc_heldItemField', ['id']) === 'minecraft:iron_pickaxe', '手持字段四档');
+		&& read('turbomc_heldItemField', ['id']) === 'minecraft:iron_pickaxe'
+		&& read('turbomc_heldItemField', ['custom_name']) === '挖矿镐', '手持字段五档');
 
 	// 背包与容器：快照里的 inv / ui 就是游戏内那两个快照积木的原样形态
 	check(read('turbomc_inventoryJson') === JSON.stringify(snapMsg.inv), '背包快照逐字一致');
 	check(read('turbomc_screenJson') === JSON.stringify(snapMsg.ui), '界面快照逐字一致');
 	check(read('turbomc_inventoryQuery', ['backpack', 'stone', 'count']) === 64, '物品计数（短名）');
-	check(read('turbomc_inventoryQuery', ['backpack', 'minecraft:diamond_pickaxe', 'count']) === 1, '物品计数（注册名）');
+	check(read('turbomc_inventoryQuery', ['backpack', 'minecraft:diamond_pickaxe', 'count']) === 3, '物品计数（注册名，两格同名 id 累加）');
 	check(read('turbomc_inventoryFull') === false, '背包未满');
 	check(read('turbomc_containerSlots') === 63, '容器槽位数');
 	check(read('turbomc_slotField', [0, 'amount']) === 32
@@ -258,6 +264,15 @@ setTimeout(() => {
 		&& read('turbomc_slotField', [5, 'amount']) === 0, '槽位字段（含空格）');
 	check(read('turbomc_inventoryQuery', ['screen', 'minecraft:apple', 'first_slot']) === 27
 		&& read('turbomc_inventoryQuery', ['screen', 'dirt', 'first_slot']) === -1, '首个槽位');
+
+	// 按自定义名称查：同 id 的多件物品只能靠名字区分（slot 1 与 slot 5 都是钻石镐）
+	check(read('turbomc_namedSlot', ['backpack', '备用镐']) === 5
+		&& read('turbomc_namedSlot', ['backpack', '挖矿镐']) === -1, '按名字查背包槽位');
+	check(read('turbomc_namedCount', ['backpack', '备用镐']) === 2, '按名字查背包数量');
+	check(read('turbomc_namedSlot', ['screen', '燃料']) === 3
+		&& read('turbomc_namedCount', ['screen', '燃料']) === 16, '按名字查界面槽位与数量');
+	check(read('turbomc_namedSlot', ['backpack', '']) === -1
+		&& read('turbomc_namedCount', ['backpack', '']) === 0, '空名一律查不到');
 
 	// 整体快照与键清单
 	check(read('turbomc_playerJson') === JSON.stringify(snapMsg.me), '玩家快照逐字一致');
@@ -283,7 +298,12 @@ setTimeout(() => {
 	check(read('turbomc_entityCount', ['hostile']) === 1, '附近实体计数 hostile');
 	check(read('turbomc_entityCount', ['zombie']) === 1, '附近实体计数 短名');
 	check(read('turbomc_entityCount', ['minecraft:pig']) === 1, '附近实体计数 注册名');
+	// 名称是可选第二约束：不传时必须与只按类型计数完全一致（老工程没有这个参数）
+	check(read('turbomc_entityCount', ['any', '守卫']) === 1
+		&& read('turbomc_entityCount', ['zombie', '守卫']) === 1
+		&& read('turbomc_entityCount', ['any', '不存在']) === 0, '附近实体计数 按名称过滤');
 	check(read('turbomc_nearestEntityField', ['any', 'name']) === 'Zombie', '最近实体名称');
+	check(read('turbomc_nearestEntityField', ['any', 'custom_name']) === '守卫', '最近实体自定义名称');
 	check(read('turbomc_nearestEntityField', ['any', 'distance']) === 2, '最近实体距离');
 	check(read('turbomc_nearestEntityField', ['player', 'distance']) === -1, '无匹配给 -1');
 	check(read('turbomc_entitiesJson', ['any', 16, 1]) === JSON.stringify([snapMsg.ents[0]]),

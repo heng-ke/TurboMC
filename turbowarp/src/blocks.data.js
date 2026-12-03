@@ -10,6 +10,9 @@
  *                              （菜单项也会撑宽所有引用它的积木，缩短菜单同样能收窄）
  *   arguments                  参数名/类型/默认值/菜单；名称与顺序必须与 text 的 [占位符] 一致
  *   props                      额外属性：目前只有帽子的 isEdgeActivated（hideFromPalette 仍被 VM 支持，按需使用）
+ *   wide                       单块宽度上限（px）。不写则用 MAX_BLOCK_WIDTH = 420。
+ *                              只给「参数个数本身压不下去」的块，意味着它在窄窗口会横向撑出，
+ *                              不是免死金牌；构建期会打印一行豁免记录。
  *   stub                       编辑器里的占位方法体（浏览器内没有 Java，只能返回假值）。
  *                              JSON 一族没有 stub：那批是纯计算，构建期直接生成本地调用，
  *                              未连接游戏也能算出真实结果（见 tools/build-extension.js）。
@@ -41,6 +44,17 @@ module.exports = {
 		{opcode: 'lookAt', blockType: 'command', text: {en: 'look at x[X] y[Y] z[Z]', zh: '看向 x[X] y[Y] z[Z]'}, arguments: {X: {type: 'number', defaultValue: 0}, Y: {type: 'number', defaultValue: 64}, Z: {type: 'number', defaultValue: 0}}, stub: 'this.preview(\'lookAt \' + args.X + \',\' + args.Y + \',\' + args.Z);'},
 		{opcode: 'lookAtSmooth', blockType: 'command', text: {en: 'look smoothly at x[X] y[Y] z[Z]', zh: '平滑看向 x[X] y[Y] z[Z]'}, arguments: {X: {type: 'number', defaultValue: 0}, Y: {type: 'number', defaultValue: 64}, Z: {type: 'number', defaultValue: 0}}, stub: 'this.preview(\'lookAtSmooth \' + args.X + \',\' + args.Y + \',\' + args.Z);'},
 		{opcode: 'stop', blockType: 'command', text: {en: 'stop moving', zh: '停止移动'}, stub: 'this.preview(\'stop\');'},
+		// 判断型而不是返回状态字符串：作者直接放进「如果」，不用记 arrived/gave_up 这些拼写，
+		// 拼错时也不会静默为假（下拉菜单只能选，不能手打）。
+		{opcode: 'lastMoveResult', blockType: 'boolean', text: {en: 'last go-to was [RESULT]?', zh: '上次走向 [RESULT]？'}, arguments: {RESULT: {type: 'string', defaultValue: "arrived", menu: 'moveResult'}}, stub: 'return false;',
+			read: (s, a) => {
+				const wanted = String((a && a[0]) || '').trim();
+				if (!wanted || !s || !s.path) {
+					return false;
+				}
+				return String(s.path.result || '') === wanted;
+			}
+		},
 		{label: {en: 'Input', zh: '输入'}},
 		{opcode: 'key', blockType: 'command', text: {en: 'key [KEY] [STATE]', zh: '按键 [KEY] [STATE]'}, arguments: {KEY: {type: 'string', defaultValue: "w", menu: 'keyName'}, STATE: {type: 'string', defaultValue: "down", menu: 'keyState'}}, stub: 'this.preview(\'key \' + args.KEY + \' \' + args.STATE);'},
 		{opcode: 'click', blockType: 'command', text: {en: 'click [BUTTON]', zh: '点击 [BUTTON]'}, arguments: {BUTTON: {type: 'string', defaultValue: "left", menu: 'mouseButton'}}, stub: 'this.preview(\'click \' + args.BUTTON);'},
@@ -92,9 +106,8 @@ module.exports = {
 		{opcode: 'quickMoveSlot', blockType: 'command', text: {en: 'quick move slot [INDEX]', zh: '快速移动槽位 [INDEX]'}, arguments: {INDEX: {type: 'number', defaultValue: 0}}, stub: 'this.preview(\'quickMoveSlot\');'},
 		{opcode: 'closeContainer', blockType: 'command', text: {en: 'close container', zh: '关闭界面'}, stub: 'this.preview(\'closeContainer\');'},
 		{label: {en: 'Player', zh: '玩家状态'}},
-		// 玩家的数值/文本字段全部走这一块下拉。旧的 health / food / xpLevel / selectedSlot /
-		// dimension / ping / pos 七块已删除，sb3 里存的是 opcode，含它们的旧工程会出现未知积木
-		// （见 ARCHITECTURE §6.2，与 posX/posY/posZ 那次同一处理）。
+		// 玩家的数值/文本字段全部走这一块下拉。sb3 里存的是 opcode，被合并掉的细粒度
+		// opcode 在旧工程里表现为未知积木（迁移策略见 ARCHITECTURE §6.2）。
 		//
 		// 布尔类不并进来：六边形是条件槽的语法要求，塞进 reporter 就再也放不进「如果」。
 		{opcode: 'playerField', blockType: 'reporter', text: {en: 'player [FIELD]', zh: '玩家的 [FIELD]'},
@@ -118,7 +131,7 @@ module.exports = {
 		// 背包与界面是两套槽位，不能合并成一句「背包中 [ITEM] 的槽位」——那会把界面
 		// 槽位号当成背包槽位号。所以用 RANGE 显式区分，ASK 决定要数量还是首个槽位。
 		// 参数名用 ASK 而非 KIND：KIND 已被「[快照] 的字段」占用，同名会让参数标签表撞键。
-		// 原 firstSlotOf（只查界面）与 itemCount（只查背包）已删除。
+		// 拆成两块（各查一种范围）时，作者极易把界面槽位号当成背包槽位号。
 		{opcode: 'inventoryQuery', blockType: 'reporter', text: {en: '[ASK] of [ITEM] in [RANGE]', zh: '[RANGE] 中 [ITEM] 的 [ASK]'},
 			arguments: {
 				RANGE: {type: 'string', defaultValue: "backpack", menu: 'inventoryRange'},
@@ -128,26 +141,50 @@ module.exports = {
 			stub: 'return 0;',
 			read: (s, a) => {
 				const range = (a && a[0]) === 'screen' ? 'screen' : 'backpack';
-				const want = itemKey(a && a[1]);
+				// 与 Java 侧同一套判定：'any' 才是不限物品，空串仍是「查不到」
+				const anyItem = String((a && a[1]) || '').trim().toLowerCase() === 'any';
+				const want = anyItem ? null : itemKey(a && a[1]);
 				const firstSet = (a && a[2]) === 'first_slot';
-				if (!want || !s) {
+				if (!anyItem && !want || !s) {
 					return firstSet ? -1 : 0;
 				}
 				const entries = range === 'screen'
 					? (s.ui && Array.isArray(s.ui.items) ? s.ui.items : [])
 					: (Array.isArray(s.inv) ? s.inv : []);
 				if (firstSet) {
-					const hit = entries.find((entry) => entry.id === want);
+					// 不依赖 entries 的顺序：取 slot 最小的那一项
+					const hit = anyItem
+						? entries.reduce((best, entry) => (
+							typeof entry.slot === 'number' && (best === null || entry.slot < best.slot) ? entry : best
+						), null)
+						: entries.find((entry) => entry.id === want);
 					return hit && typeof hit.slot === 'number' ? hit.slot : -1;
 				}
 				let total = 0;
 				for (const entry of entries) {
-					if (entry.id === want) {
+					if (anyItem || entry.id === want) {
 						total += entry.count || 0;
 					}
 				}
 				return total;
 			}},
+		// 按自定义名称查：同 id 多实例（三把命名不同的镐、同 id 不同效果的药水）只能靠名字
+		// 区分。与 inventoryQuery 并列而不合并——那边的 ITEM 是必选 id，这边不限物品类型，
+		// 合并会产出「背包中 [某物品] 且名为 X」这种两个约束互相干扰的语义。
+		{opcode: 'namedSlot', blockType: 'reporter', text: {en: 'slot of [NAME] in [RANGE]', zh: '[RANGE] 中名为 [NAME] 的槽位'},
+			arguments: {
+				RANGE: {type: 'string', defaultValue: "backpack", menu: 'inventoryRange'},
+				NAME: {type: 'string', defaultValue: ""}
+			},
+			stub: 'return -1;',
+			read: (s, a) => namedScan(s, a, true)},
+		{opcode: 'namedCount', blockType: 'reporter', text: {en: 'count of [NAME] in [RANGE]', zh: '[RANGE] 中名为 [NAME] 的数量'},
+			arguments: {
+				RANGE: {type: 'string', defaultValue: "backpack", menu: 'inventoryRange'},
+				NAME: {type: 'string', defaultValue: ""}
+			},
+			stub: 'return 0;',
+			read: (s, a) => namedScan(s, a, false)},
 		{opcode: 'inventoryFull', blockType: 'boolean', text: {en: 'inventory full?', zh: '背包已满?'}, stub: 'return false;',
 			read: (s) => {
 				if (!s || !Array.isArray(s.inv)) {
@@ -167,7 +204,7 @@ module.exports = {
 		{opcode: 'heldItemField', blockType: 'reporter', text: {en: 'held [FIELD]', zh: '手中的 [FIELD]'}, arguments: {FIELD: {type: 'string', defaultValue: "id", menu: 'heldField'}}, stub: 'return \'\';',
 			read: (s, a) => {
 				const field = String((a && a[0]) || 'id').trim().toLowerCase();
-				const hand = s && s.hand ? s.hand : {id: '', count: 0, maxDurability: 0, durability: 0};
+				const hand = s && s.hand ? s.hand : {id: '', custom_name: '', count: 0, maxDurability: 0, durability: 0};
 				if (field === 'count') {
 					return hand.count;
 				}
@@ -176,6 +213,10 @@ module.exports = {
 				}
 				if (field === 'durability') {
 					return hand.durability;
+				}
+				// 命名判断：同 id 的多把工具只能靠名字区分
+				if (field === 'custom_name') {
+					return hand.custom_name || '';
 				}
 				return hand.id;
 			}
@@ -198,6 +239,27 @@ module.exports = {
 		{opcode: 'worldJson', blockType: 'reporter', text: {en: 'world snapshot', zh: '世界快照'}, read: (s) => JSON.stringify(s && s.worldInfo ? s.worldInfo : {}), stub: 'return \'{"time":0,"day":1,"moon_phase":0,"raining":false,"thundering":false,"dimension":"","biome":"","light":0}\';'},
 		// 区域扫描：只给非空气方块；体积上限 8192 格、条数上限 [LIMIT]，超出置 truncated
 		{opcode: 'scanJson', blockType: 'reporter', text: {en: 'scan x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] max [LIMIT]', zh: '扫描 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] 限 [LIMIT]'}, arguments: {X1: {type: 'number', defaultValue: 0}, Y1: {type: 'number', defaultValue: 64}, Z1: {type: 'number', defaultValue: 0}, X2: {type: 'number', defaultValue: 15}, Y2: {type: 'number', defaultValue: 79}, Z2: {type: 'number', defaultValue: 15}, LIMIT: {type: 'number', defaultValue: 4096}}, stub: 'return \'{"x1":0,"y1":0,"z1":0,"x2":0,"y2":0,"z2":0,"truncated":false,"blocks":[]}\';', unsupported: true},
+		// 「最近方块」与「区域扫描」同族但语义不同：扫描给全集，这块给单目标。
+		// 两角 6 个数字槽占 192px + 方块菜单 96px + 字段菜单 64px = 352px，
+		// 文案无论怎么删都超 420，故用 wide 单独放宽上限（assertBlockWidth 只对带 wide 的块放行）。
+		// 浏览器侧无从预取任意坐标的结果，与 blockAt / blockJson / scanJson 同类：unsupported。
+		{opcode: 'nearestBlockField', blockType: 'reporter',
+			text: {en: 'nearest [BLOCK] [FIELD] x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2]', zh: '最近 [BLOCK] 的 [FIELD] 在 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2]'},
+			arguments: {
+				// 默认「任意方块」：不做过滤时取最近的非空气方块（不排除空气的话，
+				// 最近的一格永远是玩家头顶/脚下的空气，距离 0，这块就没有意义了）
+				BLOCK: {type: 'string', defaultValue: 'any', menu: 'blockId'},
+				FIELD: {type: 'string', defaultValue: 'x', menu: 'blockField'},
+				X1: {type: 'number', defaultValue: 0},
+				Y1: {type: 'number', defaultValue: 64},
+				Z1: {type: 'number', defaultValue: 0},
+				X2: {type: 'number', defaultValue: 15},
+				Y2: {type: 'number', defaultValue: 79},
+				Z2: {type: 'number', defaultValue: 15}
+			},
+			wide: 530,
+			stub: 'return 0;',
+			unsupported: true},
 		// 快照字段：键清单的运行时出口，接到「说」上就能看全（键盘名不必翻文档）
 		{opcode: 'snapshotKeys', blockType: 'reporter', text: {en: 'fields of [KIND]', zh: '[KIND] 的字段'}, arguments: {KIND: {type: 'string', defaultValue: "player", menu: 'snapshotKind'}}, stub: 'return \'[]\';',
 			read: (s, a) => {
@@ -212,7 +274,7 @@ module.exports = {
 		{label: {en: 'Entities', zh: '实体查询'}},
 		// 距离 / 三轴 / 名称合成一块：共享同一次世界遍历（WorldQueries 的单 tick 缓存按类型键控）
 		{opcode: 'nearestEntityField', blockType: 'reporter', text: {en: 'nearest [TYPE] [FIELD]', zh: '最近 [TYPE] 的 [FIELD]'}, arguments: {TYPE: {type: 'string', defaultValue: "minecraft:zombie", menu: 'entityType'}, FIELD: {type: 'string', defaultValue: "distance", menu: 'entityField'}}, read: (s, a) => nearestEntityField(s, a), stub: 'return 0;'},
-		{opcode: 'entityCount', blockType: 'reporter', text: {en: 'count of [TYPE] nearby', zh: '附近 [TYPE] 数量'}, arguments: {TYPE: {type: 'string', defaultValue: "minecraft:zombie", menu: 'entityType'}}, read: (s, a) => countEntities(s, entityFilter(a && a[0])), stub: 'return 0;'},
+		{opcode: 'entityCount', blockType: 'reporter', text: {en: 'count of [TYPE] named [NAME] nearby', zh: '附近 [TYPE] 中名为 [NAME] 的数量'}, arguments: {TYPE: {type: 'string', defaultValue: "minecraft:zombie", menu: 'entityType'}, NAME: {type: 'string', defaultValue: ""}}, read: (s, a) => countEntities(s, entityFilter(a && a[0]), a && a[1]), stub: 'return 0;'},
 		// 半径与上限都可调：半径钳 1–64 格、上限钳 1–256 个（宿主侧做，防止误填卡主线程）
 		{opcode: 'entitiesJson', blockType: 'reporter', text: {en: 'snapshot [TYPE] r[RADIUS] max[LIMIT]', zh: '附近 [TYPE] 快照 半径[RADIUS] 最多[LIMIT]'}, arguments: {TYPE: {type: 'string', defaultValue: "minecraft:zombie", menu: 'entityType'}, RADIUS: {type: 'number', defaultValue: 16}, LIMIT: {type: 'number', defaultValue: 32}}, read: (s, a) => entitiesJson(s, a), stub: 'return \'[]\';'},
 		{label: {en: 'Display', zh: '显示与日志'}},
@@ -343,6 +405,16 @@ module.exports = {
 			{text: {en: 'absolute', zh: '绝对'}, value: 'absolute'},
 			{text: {en: 'relative', zh: '增量'}, value: 'relative'}
 		]},
+		// 走向的状态。不做 acceptReporters：状态由引擎给，作者只需要选，不需要拼字符串。
+		// 「进行中」放在最前：作者常写「如果 <上次走向 进行中？> 那么 等一会」，
+		// 用它可以在别的脚本走动时主动让路，而不必等抢占发生。
+		moveResult: {acceptReporters: false, items: [
+			{text: {en: 'in progress', zh: '进行中'}, value: 'running'},
+			{text: {en: 'arrived', zh: '到达'}, value: 'arrived'},
+			{text: {en: 'gave up', zh: '放弃'}, value: 'gave_up'},
+			{text: {en: 'timed out', zh: '超时'}, value: 'timeout'},
+			{text: {en: 'cancelled', zh: '中止'}, value: 'cancelled'}
+		]},
 		// 背包 / 界面是两套槽位：背包是 36+4 的 PlayerInventory，界面是当前 ScreenHandler。
 		// 槽位号在两边含义不同，所以范围必须由使用者显式选，不能默认某一个。
 		inventoryRange: {acceptReporters: false, items: [
@@ -382,6 +454,8 @@ module.exports = {
 			{text: {en: 'Y', zh: 'Y'}, value: 'y'},
 			{text: {en: 'Z', zh: 'Z'}, value: 'z'},
 			{text: {en: 'name', zh: '名称'}, value: 'name'},
+			// 与「名称」不同：name 是本地化类型名（僵尸），自定义名称是命名牌起的「守卫」
+			{text: {en: 'custom name', zh: '自定义名称'}, value: 'custom_name'},
 			{text: {en: 'health', zh: '血量'}, value: 'health'},
 			{text: {en: 'max health', zh: '最大血量'}, value: 'max_health'},
 			// 注册名与「名称」不同：name 是本地化显示名（僵尸），type_id 是 minecraft:zombie
@@ -392,6 +466,7 @@ module.exports = {
 		]},
 		heldField: {acceptReporters: false, items: [
 			{text: {en: 'item', zh: '物品'}, value: 'id'},
+			{text: {en: 'custom name', zh: '自定义名称'}, value: 'custom_name'},
 			{text: {en: 'durability %', zh: '耐久百分比'}, value: 'durability'},
 			{text: {en: 'count', zh: '数量'}, value: 'count'},
 			{text: {en: 'max durability', zh: '最大耐久'}, value: 'max_durability'}
@@ -404,6 +479,19 @@ module.exports = {
 			{text: {en: 'custom name', zh: '自定义名称'}, value: 'custom_name'}
 		]},
 		itemId: {dynamic: 'items', acceptReporters: true},
+		// 方块表与物品表是两张表，不能复用 itemId：water / lava / fire / 各类茎与墙挂
+		// 没有物品形式；diamond 有物品但不是可放置方块。数据在 blockids.data.js（1168 项）。
+		blockId: {dynamic: 'blocks', acceptReporters: true},
+		// 报告器类型，取哪个字段。找不到时不返回空串——空串会让「距离 < 10」这类比较
+		// 静默变假，区分不了「没找到」与「找到了但在 0,0,0」。坐标给 0、距离给 -1、found 给 false。
+		blockField: {acceptReporters: false, items: [
+			{text: {en: 'x', zh: 'x'}, value: 'x'},
+			{text: {en: 'y', zh: 'y'}, value: 'y'},
+			{text: {en: 'z', zh: 'z'}, value: 'z'},
+			{text: {en: 'distance', zh: '距离'}, value: 'distance'},
+			{text: {en: 'block id', zh: '方块 id'}, value: 'id'},
+			{text: {en: 'found', zh: '是否找到'}, value: 'found'}
+		]},
 		entityType: {acceptReporters: true, items: [
 			{text: {en: 'any entity', zh: '任意实体'}, value: 'any'},
 			{text: {en: 'hostile mob', zh: '敌对生物'}, value: 'hostile'},

@@ -1081,12 +1081,18 @@ function installRemote(Scratch, ext, meta) {
 		return filter.id !== '' && entry.type === filter.id;
 	}
 
-	function countEntities(s, filter) {
+	function countEntities(s, filter, wantedName) {
+		const wanted = String(wantedName === undefined || wantedName === null ? '' : wantedName).trim();
 		let count = 0;
 		for (const entry of entityEntries(s)) {
-			if (inEntityBox(entry, s, ENTITY_RANGE) && entityMatches(entry, filter, s)) {
-				count++;
+			if (!inEntityBox(entry, s, ENTITY_RANGE) || !entityMatches(entry, filter, s)) {
+				continue;
 			}
+			// 名称是可选第二约束：老工程没有这个参数，必须与只按类型计数时完全一致
+			if (wanted !== '' && String(entry.custom_name || '').trim() !== wanted) {
+				continue;
+			}
+			count++;
 		}
 		return count;
 	}
@@ -1106,6 +1112,9 @@ function installRemote(Scratch, ext, meta) {
 				return hit ? hit.z : NaN;
 			case 'name':
 				return hit ? hit.name : '';
+			// 与 name 不同：name 是本地化类型名（僵尸），custom_name 是命名牌起的名字
+			case 'custom_name':
+				return hit ? hit.custom_name || '' : '';
 			case 'health':
 				return hit ? hit.health : 0;
 			case 'max_health':
@@ -1152,6 +1161,37 @@ function installRemote(Scratch, ext, meta) {
 			return '';
 		}
 		return text.indexOf(':') >= 0 ? text : 'minecraft:' + text;
+	}
+
+	/**
+	 * 「[范围] 中名为 X 的槽位 / 数量」的浏览器侧投影。
+	 *
+	 * <p>背包读 {@code s.inv}、界面读 {@code s.ui.items}——两套槽位号本来就不通用，
+	 * 与游戏内 {@code ContainerActions.namedScan} 的两个分支一一对应。名称比较与
+	 * {@code ItemNames.matches} 同一套：去首尾空白后精确相等；条件为空一律查不到，
+	 * 因为空名会命中所有未命名物品，当成「没填」比当成「匹配全部」安全。</p>
+	 */
+	function namedScan(s, a, firstSlot) {
+		const range = (a && a[0]) === 'screen' ? 'screen' : 'backpack';
+		const raw = a && a[1];
+		const wanted = String(raw === undefined || raw === null ? '' : raw).trim();
+		if (wanted === '' || !s) {
+			return firstSlot ? -1 : 0;
+		}
+		const entries = range === 'screen'
+			? (s.ui && Array.isArray(s.ui.items) ? s.ui.items : [])
+			: (Array.isArray(s.inv) ? s.inv : []);
+		let total = 0;
+		for (const entry of entries) {
+			if (String(entry.custom_name || '').trim() !== wanted) {
+				continue;
+			}
+			if (firstSlot) {
+				return typeof entry.slot === 'number' ? entry.slot : -1;
+			}
+			total += entry.count || 0;
+		}
+		return firstSlot ? -1 : total;
 	}
 
 	function defaultValue(kind) {

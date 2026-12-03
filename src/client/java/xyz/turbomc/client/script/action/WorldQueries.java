@@ -45,6 +45,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
 /**
@@ -69,13 +70,29 @@ public final class WorldQueries {
 	 */
 	static final int SCAN_VOLUME_LIMIT = 8192;
 
+	/**
+	 * 方块 id 字符串缓存（PERF-01）：{@code Registries.BLOCK.getId(block).toString()} 每格
+	 * 都新建字符串，满格扫描 8192 次时这条占比最大。方块实例是注册表中的单例；
+	 * Minecraft 的 {@code Block} 未覆写 {@code equals}/{@code hashCode}，默认即身份语义，
+	 * 所以按实例查表即可。首次访问时算一次并缓存，之后复用。
+	 */
+	private static final Map<Block, String> BLOCK_ID_CACHE = new ConcurrentHashMap<>();
+
+	private static String blockId(Block block) {
+		String cached = BLOCK_ID_CACHE.get(block);
+		if (cached == null) {
+			cached = Registries.BLOCK.getId(block).toString();
+			BLOCK_ID_CACHE.put(block, cached);
+		}
+		return cached;
+	}
+
 	private WorldQueries() {
 	}
 
 	public static void registerAll() {
-		// 合并块：一个 opcode + 下拉菜单，取代原先的三轴/五字段细粒度积木。
-		// 被取代的旧 opcode（world.pos_x、world.aim_x、world.nearest_entity* 等）已删除，
-		// 含它们的旧工程会出现未知积木——见 ARCHITECTURE §6.2
+		// 合并块：一个 opcode + 下拉菜单。sb3 存 opcode，被合并掉的细粒度 opcode
+		// 在旧工程里表现为未知积木——迁移策略见 ARCHITECTURE §6.2
 		NativeRegistry.function("world.player_field", WorldQueries::playerField);
 		NativeRegistry.function("world.aim_pos", WorldQueries::aimPos);
 		NativeRegistry.function("world.nearest_entity_field", WorldQueries::nearestEntityField);
@@ -101,6 +118,7 @@ public final class WorldQueries {
 		NativeRegistry.function("world.world_json", WorldQueries::worldJson);
 		NativeRegistry.function("world.players_json", WorldQueries::playersJson);
 		NativeRegistry.function("world.scan_json", WorldQueries::scanJson);
+		NativeRegistry.function("world.nearest_block_field", WorldQueries::nearestBlockField);
 		NativeRegistry.function("world.snapshot_keys", WorldQueries::snapshotKeys);
 		NativeRegistry.function("world.is_mining", WorldQueries::isMining);
 		NativeRegistry.function("world.mining_progress", WorldQueries::miningProgress);
@@ -230,7 +248,7 @@ public final class WorldQueries {
 	}
 
 	// ---- 合并块实现（一块 + 下拉选择轴/字段）----
-	// 被它取代的细粒度旧 opcode 已删除；这些方法只服务面板上仍存在的合并块。
+	// 这些方法只服务面板上仍存在的合并块（细粒度 opcode 已不再注册）。
 
 	/**
 	 * 「玩家的 [字段]」：所有数值/文本类的玩家读数走这一个入口。
@@ -305,6 +323,10 @@ public final class WorldQueries {
 			case "y" -> coordinateOf(entity, 1);
 			case "z" -> coordinateOf(entity, 2);
 			case "name" -> entity == null ? "" : entity.getType().getName().getString();
+			// 命名牌名称：{@code name} 给的是类型名（「僵尸」），这里才是玩家起的「守卫」。
+			// 两者刻意不合并——按类型抓怪和按命名标记目标必须能分开写
+			case "custom_name" -> entity == null || entity.getCustomName() == null
+					? "" : entity.getCustomName().getString();
 			// 血量与注册名：打怪脚本要判断「还剩多少」，抓特定实体要按注册名精确匹配。
 			// 无目标时分别给 0 与空串，与距离 -1、名称空串的取舍一致（不返回 NaN，避免显示成「非数字」）
 			case "health" -> entity == null ? 0d : (double) healthOf(entity);
@@ -334,6 +356,11 @@ public final class WorldQueries {
 		}
 		if ("durability".equals(field)) {
 			return heldDurabilityPercent(client);
+		}
+		// 命名判断：「手里这把是不是那把镐」不必先查槽位再比，这里直接给名字。
+		// 与 ItemNames 同一套读法，空手返回空串
+		if ("custom_name".equals(field)) {
+			return client.player == null ? "" : ItemNames.of(client.player.getMainHandStack());
 		}
 		return heldItemId(client);
 	}
@@ -466,13 +493,21 @@ public final class WorldQueries {
 			return 0d;
 		}
 		EntityFilter.Parsed filter = EntityFilter.parse(ScratchCast.toString(args[0]));
+		// 名称是可选第二约束：参数缺失（老工程）或留空都表示「不按名字过滤」
+		String name = args.length > 1 ? ScratchCast.toString(args[1]).trim() : "";
 		int count = 0;
 		for (Entity entity : nearbyEntities(ctx)) {
-			if (EntityFilter.matches(entity, filter)) {
+			if (EntityFilter.matches(entity, filter) && ItemNames.matches(customNameOf(entity), name)) {
 				count++;
 			}
 		}
 		return (double) count;
+	}
+
+	/** 实体的命名牌名称；没有命名时返回空串。 */
+	private static String customNameOf(Entity entity) {
+		return entity == null || entity.getCustomName() == null
+				? "" : entity.getCustomName().getString();
 	}
 
 	private static Object biome(ScriptContext ctx, Object[] args) {
@@ -892,6 +927,9 @@ public final class WorldQueries {
 		long volume = (long) (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
 		boolean truncated = volume > SCAN_VOLUME_LIMIT;
 		List<Snapshots.BlockEntry> blocks = new ArrayList<>();
+		// PERF-01：一个 Mutable 复用到底，避免每格 new BlockPos；坐标在
+		// BlockEntry 里存的是 int 原语，不持有 pos 引用，复用是安全的。
+		BlockPos.Mutable pos = new BlockPos.Mutable();
 		int visited = 0;
 		outer:
 		for (int y = minY; y <= maxY; y++) {
@@ -901,7 +939,7 @@ public final class WorldQueries {
 						truncated = true;
 						break outer;
 					}
-					BlockPos pos = new BlockPos(x, y, z);
+					pos.set(x, y, z);
 					BlockState state = client.world.getBlockState(pos);
 					if (state.isAir()) {
 						continue;
@@ -910,12 +948,147 @@ public final class WorldQueries {
 						truncated = true;
 						break outer;
 					}
-					blocks.add(new Snapshots.BlockEntry(x, y, z,
-							Registries.BLOCK.getId(state.getBlock()).toString()));
+					blocks.add(new Snapshots.BlockEntry(x, y, z, blockId(state.getBlock())));
 				}
 			}
 		}
 		return Snapshots.scan(new Snapshots.Scan(minX, minY, minZ, maxX, maxY, maxZ, truncated, blocks));
+	}
+
+	/** 最近方块的命中结果。同一 tick 内整块结果进缓存，换 FIELD 不重扫。 */
+	private record Nearest(int x, int y, int z, double distance, String id, boolean found) {}
+
+	/** 未找到时的固定值：坐标 0 / 距离 -1 / id 空 / found false。 */
+	private static final Nearest NEAREST_MISS = new Nearest(0, 0, 0, -1d, "", false);
+
+	/**
+	 * 范围内离玩家最近的**指定方块**，按 FIELD 取一个标量。
+	 *
+	 * <p>与 {@link #scanJson} 的分工：扫描给「范围内全部非空气方块」，距离与最小值
+	 * 要脚本自己算（JSON 积木的排序只能对值排、不能按对象字段排，所以「最近的」在
+	 * 脚本里实际拼不出来）；这块直接给单目标。</p>
+	 *
+	 * <p>代价与两道闸：每次求值都要遍历一次范围，因此体积受
+	 * {@link #SCAN_VOLUME_LIMIT} 限制——**超出部分不扫**，结果是「已扫部分的最优」而非
+	 * 全局最优，与扫描的 {@code truncated} 同源。缓存键含「范围 + 方块」而不含 FIELD，
+	 * 所以同一块积木连取 x / y / z / distance 只遍历一次。</p>
+	 *
+	 * <p>未找到的返回值**刻意不是空串**：坐标 0 / 距离 -1 / id 空 / found false。
+	 * 空串会让「距离 &lt; 10」这类比较静默变假，分不清「没找到」与「找到了但在原点」。
+	 * 方块 id 解析失败同样按未找到处理，不退化成 air 匹配——否则未知 id 会「匹配」空气，
+	 * 看起来像找到了。</p>
+	 */
+	private static Object nearestBlockField(ScriptContext ctx, Object[] args) {
+		String field = args.length > 1 ? ScratchCast.toString(args[1]) : "x";
+		MinecraftClient client = client(ctx);
+		if (client == null || client.world == null || client.player == null) {
+			return nearestField(NEAREST_MISS, field);
+		}
+		// 'any'（菜单首项）表示不过滤方块类型，只要求非空气；空值同样按 any 处理
+		String raw = ScratchCast.toString(args.length > 0 ? args[0] : "any").trim();
+		boolean any = raw.isEmpty() || "any".equals(raw);
+		Identifier id = null;
+		Block target = null;
+		if (!any) {
+			id = Identifier.tryParse(raw);
+			// containsId 而不是「get 出来判 air」：未知 id 会退化成 air，匹配到空气上，
+			// 看起来像「找到了」；这里直接按未找到处理。
+			if (id == null || !Registries.BLOCK.containsId(id)) {
+				return nearestField(NEAREST_MISS, field);
+			}
+			target = Registries.BLOCK.get(id);
+		}
+		String kindKey = any ? "any" : id.toString();
+		int x1 = GameActions.clampCoord(ScratchCast.toNumber(args.length > 2 ? args[2] : 0));
+		int y1 = GameActions.clampCoord(ScratchCast.toNumber(args.length > 3 ? args[3] : 0));
+		int z1 = GameActions.clampCoord(ScratchCast.toNumber(args.length > 4 ? args[4] : 0));
+		int x2 = GameActions.clampCoord(ScratchCast.toNumber(args.length > 5 ? args[5] : 0));
+		int y2 = GameActions.clampCoord(ScratchCast.toNumber(args.length > 6 ? args[6] : 0));
+		int z2 = GameActions.clampCoord(ScratchCast.toNumber(args.length > 7 ? args[7] : 0));
+		int minX = Math.min(x1, x2);
+		int minY = Math.min(y1, y2);
+		int minZ = Math.min(z1, z2);
+		int maxX = Math.max(x1, x2);
+		int maxY = Math.max(y1, y2);
+		int maxZ = Math.max(z1, z2);
+		String key = "nearest_block:" + minX + ',' + minY + ',' + minZ + ','
+				+ maxX + ',' + maxY + ',' + maxZ + ':' + kindKey;
+		// target 在 if 里赋值，不是 effectively final，单独转一份给 lambda
+		final Block wanted = target;
+		final String kind = kindKey;
+		Object hit = ctx.cached(key,
+				() -> findNearest(client, wanted, kind, minX, minY, minZ, maxX, maxY, maxZ));
+		return nearestField((Nearest) hit, field);
+	}
+
+	/**
+	 * 遍历两角之间，取方块 id 相同且离玩家最近的一格。
+	 *
+	 * <p>{@code target == null} 表示「任意方块」：这时**跳过空气**。不跳的话最近的一格
+	 * 永远是玩家身处的空气（距离 0），这块积木就退化成常量 0。</p>
+	 *
+	 * <p>PERF-01 同款：一个 {@link BlockPos.Mutable} 复用到底，不每格 new。
+	 * 距离用格的**中心**（+0.5）对玩家脚部位置，与 {@code getSquaredDistance} 的口径一致；
+	 * 比较用平方距离，只在命中后开一次方。</p>
+	 */
+	private static Nearest findNearest(MinecraftClient client, Block target, String kindKey,
+									int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+		Vec3d from = new Vec3d(client.player.getX(), client.player.getY(), client.player.getZ());
+		BlockPos.Mutable pos = new BlockPos.Mutable();
+		double best = Double.MAX_VALUE;
+		int bx = 0;
+		int by = 0;
+		int bz = 0;
+		String bestId = "";
+		boolean found = false;
+		int visited = 0;
+		for (int y = minY; y <= maxY; y++) {
+			for (int x = minX; x <= maxX; x++) {
+				for (int z = minZ; z <= maxZ; z++) {
+					if (visited++ >= SCAN_VOLUME_LIMIT) {
+						return found ? new Nearest(bx, by, bz, Math.sqrt(best), bestId, true) : NEAREST_MISS;
+					}
+					pos.set(x, y, z);
+					BlockState state = client.world.getBlockState(pos);
+					String hitId;
+					if (target == null) {
+						if (state.isAir()) {
+							continue;
+						}
+						hitId = blockId(state.getBlock());
+					} else if (state.getBlock() == target) {
+						hitId = kindKey;
+					} else {
+						continue;
+					}
+					double dx = (x + 0.5) - from.x;
+					double dy = (y + 0.5) - from.y;
+					double dz = (z + 0.5) - from.z;
+					double squared = dx * dx + dy * dy + dz * dz;
+					if (squared < best) {
+						best = squared;
+						bx = x;
+						by = y;
+						bz = z;
+						bestId = hitId;
+						found = true;
+					}
+				}
+			}
+		}
+		return found ? new Nearest(bx, by, bz, Math.sqrt(best), bestId, true) : NEAREST_MISS;
+	}
+
+	/** FIELD 取值。未知字段回落 x——比返回空串更容易被发现（坐标恒为 0 很显眼）。 */
+	private static Object nearestField(Nearest hit, String field) {
+		return switch (field) {
+			case "y" -> hit.y();
+			case "z" -> hit.z();
+			case "distance" -> hit.distance();
+			case "id" -> hit.id();
+			case "found" -> Boolean.valueOf(hit.found());
+			default -> hit.x();
+		};
 	}
 
 	/**

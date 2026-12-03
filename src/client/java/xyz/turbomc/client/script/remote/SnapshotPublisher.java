@@ -17,6 +17,7 @@ import net.minecraft.util.math.Vec3d;
 import xyz.turbomc.client.script.action.InputKeys;
 import xyz.turbomc.client.script.action.Snapshots;
 import xyz.turbomc.client.script.action.WorldQueries;
+import xyz.turbomc.client.script.action.path.PathFollower;
 import xyz.turbomc.client.script.ai.AiService;
 import xyz.turbomc.client.script.runtime.ChatState;
 import xyz.turbomc.client.script.runtime.TriggerDispatcher;
@@ -145,6 +146,21 @@ public final class SnapshotPublisher {
 		AiService.get().replies().forEach(ai::addProperty);
 		snap.add("ai", ai);
 
+		// 走向终态：远程模式下「上次走向 [结果]？」必须与游戏内读到同一份数据，
+		// 否则调试环境与实机就会分叉——那正是最难查的一类问题。
+		// result 为空串表示从未走过或正在走（积木对四档都判 false）。
+		JsonObject path = new JsonObject();
+		path.addProperty("result", PathFollower.lastResult());
+		net.minecraft.util.math.BlockPos lastTarget = PathFollower.lastTarget();
+		if (lastTarget != null) {
+			JsonObject target = new JsonObject();
+			target.addProperty("x", lastTarget.getX());
+			target.addProperty("y", lastTarget.getY());
+			target.addProperty("z", lastTarget.getZ());
+			path.add("target", target);
+		}
+		snap.add("path", path);
+
 		addEntities(client, snap);
 		return snap;
 	}
@@ -231,12 +247,17 @@ public final class SnapshotPublisher {
 		JsonObject hand = new JsonObject();
 		if (stack == null || stack.isEmpty()) {
 			hand.addProperty("id", "");
+			hand.addProperty("custom_name", "");
 			hand.addProperty("count", 0);
 			hand.addProperty("maxDurability", 0);
 			hand.addProperty("durability", 0);
 			return hand;
 		}
 		hand.addProperty("id", Registries.ITEM.getId(stack.getItem()).toString());
+		// 命名物品的同 id 多实例（三把名字不同的镐）只能靠名字区分，浏览器侧
+		// 「手中的 自定义名称」直接读这个字段，不再走 RPC
+		hand.addProperty("custom_name", stack.getCustomName() == null
+				? "" : stack.getCustomName().getString());
 		hand.addProperty("count", stack.getCount());
 		hand.addProperty("maxDurability", stack.getMaxDamage());
 		hand.addProperty("durability", durabilityPercent(stack));

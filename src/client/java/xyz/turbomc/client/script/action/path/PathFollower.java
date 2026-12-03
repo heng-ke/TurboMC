@@ -85,6 +85,14 @@ public final class PathFollower {
 	private static Session session;
 	/** 终态保持到下一次 start()：poll 读它，读后不复位。 */
 	private static State lastState = State.IDLE;
+	/**
+	 * 最近一次走向的目标，与 {@link #lastState} 同寿命。
+	 *
+	 * <p>只给「上次走向 [结果]？」与远程快照用：多线程抢占时结果可能串，
+	 * 有了目标坐标，脚本作者至少能自己核对「这个结果是不是我要去那个点」。
+	 * 存的是不可变 {@code BlockPos}，不随会话回收失效。</p>
+	 */
+	private static BlockPos lastTarget;
 	private static volatile NodeView view;
 	private static volatile int viewIndex;
 	/** 紧急上浮：-1 表示未激活，>=0 是已经按住的 tick 数。与会话解耦，中止后仍要继续。 */
@@ -116,6 +124,7 @@ public final class PathFollower {
 			// move 等待提前放行，而那个会话还在走。
 			if (session == null) {
 				lastState = State.ARRIVED;
+				lastTarget = target.pos();
 			}
 			return false;
 		}
@@ -129,6 +138,7 @@ public final class PathFollower {
 		session.distance = target.horizontalDistanceTo(player);
 		session.maxTicks = PathMath.sessionTicks(session.distance);
 		lastState = State.FOLLOWING;
+		lastTarget = target.pos();
 		return true;
 	}
 
@@ -144,6 +154,48 @@ public final class PathFollower {
 	/** poll 的返回值：终态为真，且一直保持到下一次 start()。 */
 	public static boolean finished() {
 		return lastState != State.IDLE && lastState != State.FOLLOWING;
+	}
+
+	/**
+	 * 最近一次走向的状态，供「上次走向 [结果]？」积木与远程快照读取。
+	 *
+	 * <p>字符串取值与扩展下拉菜单的 {@code value} 一一对应：
+	 * {@code running} / {@code arrived} / {@code gave_up} / {@code timeout} / {@code cancelled}；
+	 * 从未走过（{@code IDLE}）返回空串，让五档判断全为假。</p>
+	 *
+	 * <p><b>这是全局最后状态，不是「我这条线程」的结果</b>：A 被 B 抢占、B 到达后，
+	 * A 读到的也是 {@code arrived}。与「走向」本身的无条件抢占语义一致；
+	 * 要精确归属需要会话表（见 BACKLOG X-46 的取舍）。</p>
+	 */
+	public static String lastResult() {
+		return resultOf(lastState);
+	}
+
+	/**
+	 * 终态 → 积木下拉值的唯一映射点。
+	 *
+	 * <p>抽成纯函数是为了让契约可测：这些字符串必须与 `blocks.data.js` 的
+	 * {@code moveResult} 菜单 {@code value} 逐字一致，否则积木会静默恒假。
+	 * 测试见 {@code PathResultContractTest}。</p>
+	 *
+	 * <p>{@code FOLLOWING} 映射成 {@code running} 而不是空串：作者可以据此
+	 * 「检测到别人正在走就先不动手」，这比事后读终态更早一步。{@code IDLE}
+	 * （从未走过）才是空串——五档全假，语义正确。</p>
+	 */
+	static String resultOf(State state) {
+		return switch (state) {
+			case FOLLOWING -> "running";
+			case ARRIVED -> "arrived";
+			case GAVE_UP -> "gave_up";
+			case TIMEOUT -> "timeout";
+			case CANCELLED -> "cancelled";
+			default -> "";
+		};
+	}
+
+	/** 最近一次走向的目标坐标；从未走过时为 {@code null}，供快照输出。 */
+	public static BlockPos lastTarget() {
+		return lastTarget;
 	}
 
 	/** 中止当前会话（停止移动、关引擎、切工程、停止全部）。 */

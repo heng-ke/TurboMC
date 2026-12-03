@@ -6,9 +6,19 @@
 name: build
 on: [pull_request, push]
 
+# 同分支连续 push 会各起一个 job：既白占 runner，也让两次上传的 artifact 争同一个名字。
+# 只对 PR 取消在跑的任务——push 到 main / 打 tag 代表已合入的历史，跑完才有价值，
+# 半路取消会留下「这版到底验没验过」的空白。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ubuntu-24.04
+    # 默认超时是 360 分钟：一旦卡在下载或某个 gradle 任务上，要等 6 小时才被回收。
+    # 实测全量（build + 15 项冒烟）冷缓存约 20 分钟，30 分钟留足余量又不至于拖死队列。
+    timeout-minutes: 30
     steps:
       - name: checkout repository
         uses: actions/checkout@v6
@@ -19,10 +29,21 @@ jobs:
         with:
           java-version: '25'
           distribution: 'microsoft'
+      # Gradle 依赖缓存：Loom 要下载 Minecraft、映射表和全部第三方 jar，冷缓存这一段
+      # 占整轮时长的大头。setup-gradle 管 ~/.gradle/caches 与 wrapper 分发，
+      # 按依赖变化决定是否写回；PR 上它自动只读缓存，不会把 PR 的依赖污染到主干。
+      # validate-wrappers 关掉：上面已有独立的 wrapper-validation 步骤，
+      # 让两处都校验只会多一个「看起来无关」的失败源。
+      - name: setup gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: false
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
       # 固定 Node 版本：runner 镜像自带的 node 会随镜像升级而变，而本仓库的
       # 校验脚本对 Node 内置全局（navigator）的行为敏感——不钉版本就是在等它某天变红。
+      # 这里不配 setup-node 的 cache：仓库没有 package.json / lock 文件，
+      # 脚本只用 fs/path/vm 等内置模块，没有 node_modules 可缓存。
       - name: setup node
         uses: actions/setup-node@v4
         with:

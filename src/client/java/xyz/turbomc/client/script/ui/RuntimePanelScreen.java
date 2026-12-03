@@ -23,7 +23,7 @@ import java.util.List;
  * 只绘制完整落在可视区内的行。</p>
  *
  * <p>底部提供「重新载入」：工程载入失败或脚本跑崩后 {@code healthy} 会一直是 false，
- * 以前只能重启客户端或按两次 F6，现在这里一键复位。</p>
+ * 这里可一键复位，不必重启客户端。</p>
  */
 public class RuntimePanelScreen extends Screen {
 	private static final int LINE_HEIGHT = 11;
@@ -125,13 +125,50 @@ public class RuntimePanelScreen extends Screen {
 
 	// ---- 内容构建 ----
 
+	/**
+	 * 把异常全文拆成面板可绘制的行：按换行拆分，超长行按 72 个码点折行。
+	 *
+	 * <p>面板每行只做 {@code trimToWidth}，不折行；不先折的话，长堆栈行会被截掉右半段，
+	 * 等于仍然看不到完整原因。</p>
+	 */
+	static List<String> errorLines(String text) {
+		List<String> out = new ArrayList<>();
+		if (text == null || text.isBlank()) {
+			return out;
+		}
+		for (String raw : text.split("\\R", -1)) {
+			String line = raw.stripTrailing();
+			if (line.isBlank()) {
+				continue;
+			}
+			while (line.codePointCount(0, line.length()) > 72) {
+				int cut = line.offsetByCodePoints(0, 72);
+				out.add(line.substring(0, cut));
+				line = "  " + line.substring(cut);
+			}
+			out.add(line);
+		}
+		return out;
+	}
+
 	private List<Line> buildLines() {
 		List<Line> lines = new ArrayList<>();
 
 		ScriptEngine engine = ScriptEngine.get();
 		lines.add(new Line(engine.statusText().getString(), engine.statusColor(), 0));
-		if (!engine.statusDetail().getString().isEmpty()) {
-			lines.add(new Line(engine.statusDetail().getString(), engine.statusColor(), INDENT));
+		String detail = engine.statusDetail().getString();
+		if (!detail.isEmpty()) {
+			lines.add(new Line(detail, engine.statusColor(), INDENT));
+		}
+		// 完整堆栈单独一段：HUD 用摘要，面板给全文；面板本身已支持滚动。
+		String full = engine.statusDetailFull().getString();
+		if (!full.isBlank() && !full.equals(detail)) {
+			lines.add(Line.blank());
+			lines.add(new Line(Text.translatable("screen.turbomc.runtime.error_detail").getString(),
+					0xFFFF5555, 0));
+			for (String part : errorLines(full)) {
+				lines.add(new Line(part, 0xFFFF8080, INDENT));
+			}
 		}
 		lines.add(Line.blank());
 
@@ -187,19 +224,16 @@ public class RuntimePanelScreen extends Screen {
 
 	private static String describe(AiService.SessionStatus status) {
 		return switch (status.phase()) {
-			case WAITING -> Text.translatable("screen.turbomc.runtime.ai_waiting", seconds(status.pendingMs()))
+			case WAITING -> Text.translatable("screen.turbomc.runtime.ai_waiting", DurationText.seconds(status.pendingMs()))
 					.getString();
 			case OK -> Text.translatable("screen.turbomc.runtime.ai_ok",
-					seconds(status.costMs()), status.historyTurns()).getString()
+					DurationText.seconds(status.costMs()), status.historyTurns()).getString()
 					+ (status.reply().isEmpty() ? "" : "  \u300C" + status.reply() + "\u300D");
 			case FAILED -> Text.translatable("screen.turbomc.runtime.ai_failed", status.error()).getString();
 			case IDLE -> Text.translatable("screen.turbomc.runtime.ai_idle").getString();
 		};
 	}
 
-	private static String seconds(long millis) {
-		return String.format("%.1f", millis / 1000.0);
-	}
 
 	private void addVariableLines(List<Line> lines, RhinoVm vm, boolean ready) {
 		String dump = ready ? vm.variableDump() : "";

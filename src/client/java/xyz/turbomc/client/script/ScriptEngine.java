@@ -59,6 +59,8 @@ public final class ScriptEngine {
 	private Status status = Status.OFF;
 	/** 状态的具体原因（异常摘要等），没有则为空。 */
 	private Text detail = Text.empty();
+	/** 异常完整正文（含调用栈），只给运行面板；HUD 仍用上面的摘要。 */
+	private Text detailFull = Text.empty();
 	/** 预热只尝试一次：失败就交给进世界后的 start() 再 init。 */
 	private boolean warmUpTried;
 	private int scriptCount;
@@ -180,7 +182,7 @@ public final class ScriptEngine {
 		String fatal = vm.takeFatalError();
 		if (fatal != null) {
 			healthy = false;
-			setStatus(Status.RUNTIME_ERROR, Text.literal(shorten(fatal)));
+			setStatus(Status.RUNTIME_ERROR, Text.literal(shorten(fatal)), Text.literal(fatal));
 			teardown();
 			LOG.error("[script] 运行期异常，脚本已停用：{}", fatal);
 			return;
@@ -758,6 +760,11 @@ public final class ScriptEngine {
 		return detail;
 	}
 
+	/** 异常完整正文（含调用栈）；正常时为空，仅供运行面板滚动展示。 */
+	public Text statusDetailFull() {
+		return detailFull;
+	}
+
 	/** 拼成一行的状态（含原因），HUD 与列表页用。 */
 	public String hudLine() {
 		String base = statusText().getString();
@@ -777,8 +784,14 @@ public final class ScriptEngine {
 	}
 
 	private void setStatus(Status status, Text detail) {
+		setStatus(status, detail, Text.empty());
+	}
+
+	/** 带完整正文的状态；非故障路径把 detailFull 清空，避免旧堆栈留在面板里。 */
+	private void setStatus(Status status, Text detail, Text detailFull) {
 		this.status = status;
 		this.detail = detail == null ? Text.empty() : detail;
+		this.detailFull = detailFull == null ? Text.empty() : detailFull;
 	}
 
 	/** 异常摘要：HUD 一行只放得下几十个字。 */

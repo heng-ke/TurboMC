@@ -617,6 +617,10 @@ public final class RemoteBridge {
 			if (controller == conn) {
 				controller = null;
 				controllerOrigin = null;
+				// 断线前积压的请求不能带到下一次连接：与 stop / endSession / T_STOP 同口径。
+				// 只清当前控制者——新连接接管时旧连接的 onClose 也会进来，
+				// 那时 controller 已换人，不能把新会话的请求一起清掉
+				executor.clear();
 				// 断线同样要让位撤销：否则 HUD 一直写「远程调试中」，而浏览器已经走了
 				onMainThread(() -> ScriptEngine.get().endRemoteSession());
 			}

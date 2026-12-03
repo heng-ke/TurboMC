@@ -20,6 +20,8 @@ import xyz.turbomc.client.script.runtime.ScriptContext;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
 
@@ -276,6 +278,15 @@ public final class RhinoVm {
 		return value;
 	}
 
+	/** 异常完整调用栈；不受日志级别影响，供运行面板展示。 */
+	private static String stackTraceOf(Throwable error) {
+		StringWriter buffer = new StringWriter();
+		try (PrintWriter writer = new PrintWriter(buffer)) {
+			error.printStackTrace(writer);
+		}
+		return buffer.toString();
+	}
+
 	/** 读取 Stage 上的全局变量，供宿主/测试观测脚本状态。 */
 	public Object getVariable(String name) {
 		return callQuietly("__tmcGetVar", new Object[]{name});
@@ -377,8 +388,9 @@ public final class RhinoVm {
 						budgetNanos / 1_000_000L, DEADLINE_SLACK);
 			}
 		} catch (RuntimeException e) {
-			// 摘要交给引擎显示：只写日志的话，玩家在游戏里只会看到「脚本已停止」
-			fatalError = e.toString();
+			// 完整堆栈交给引擎显示：只写 e.toString() 的话，运行面板里只有一行
+			// 「异常类: message」，真正的调用栈仍只能去翻日志。
+			fatalError = stackTraceOf(e);
 			LOG.error("[vm] 执行异常，已停止全部脚本", e);
 			stopAll(cx);
 		} finally {

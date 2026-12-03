@@ -172,17 +172,26 @@ jar {
 // 夹具放在 src/test/resources/turbomc-vm/（进版本控制，CI 上才存在）。
 // 读取顺序：-PvmProject 指定的路径 → classpath 里的同名夹具。
 // 换夹具不必改代码：把文件丢进 src/test/resources/turbomc-vm/ 即可。
+
+// 11 个冒烟任务共用同一份 classpath 与控制台编码：集中在这里，
+// 新增任务只需写 mainClass 与自己特有的 args。编码必须显式给 UTF-8，
+// 夹具里的积木树是中文，控制台默认 GBK 会乱码。
+tasks.withType(JavaExec).configureEach {
+	classpath = sourceSets.client.runtimeClasspath + sourceSets.test.output
+	jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
+}
+
 tasks.register('vmSmoke', JavaExec) {
 	group = 'verification'
 	description = '在纯 JVM 中跑通 VM 后端（-PvmProject=路径 -PvmMode=hat）'
 	mainClass = 'xyz.turbomc.client.script.vm.VmSmokeTest'
-	classpath = sourceSets.client.runtimeClasspath + sourceSets.test.output
 	def projectPath = providers.gradleProperty('vmProject').getOrElse('project.json')
 	def mode = providers.gradleProperty('vmMode').getOrElse('')
 	// -PperfWindow=50 把性能汇总窗口缩到 50 ms，便于冒烟里验证打点本身
 	def perfWindow = providers.gradleProperty('perfWindow').getOrElse('30000')
 	args = mode.isEmpty() ? [projectPath] : [projectPath, mode]
-	jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', "-Dturbomc.perf.windowMs=${perfWindow}"
+	// 已由 configureEach 统一给编码参数，这里只追加窗口长度
+	jvmArgs "-Dturbomc.perf.windowMs=${perfWindow}"
 }
 
 // AI 对话冒烟：本地 HTTP 桩，不打真实接口
@@ -191,8 +200,6 @@ tasks.register('vmAi', JavaExec) {
 	group = 'verification'
 	description = '验证 AI 对话链路：本地桩 + VM 端到端（不访问外部网络）'
 	mainClass = 'xyz.turbomc.client.script.vm.AiSmokeTest'
-	classpath = sourceSets.client.runtimeClasspath + sourceSets.test.output
-	jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
 }
 
 // 往返冒烟：编辑器积木树 → project.json → VM 执行
@@ -201,11 +208,8 @@ tasks.register('vmImport', JavaExec) {
 	group = 'verification'
 	description = '验证 sb3 能解析成可查看的积木树并被 VM 执行（-Psb3=路径）'
 	mainClass = 'xyz.turbomc.client.script.vm.ImportSmokeTest'
-	classpath = sourceSets.client.runtimeClasspath + sourceSets.test.output
 	def sb3Path = providers.gradleProperty('sb3').getOrElse('fixture.sb3')
 	args = [sb3Path]
-	// 积木树是中文，控制台默认 GBK 会乱码
-	jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
 }
 
 // 「当聊天包含」的触发次数冒烟：一条消息只应让帽子跑一次
@@ -213,8 +217,6 @@ tasks.register('vmChat', JavaExec) {
 	group = 'verification'
 	description = '验证聊天帽子每次事件只触发一次，且关键词能过滤'
 	mainClass = 'xyz.turbomc.client.script.vm.ChatHatTest'
-	classpath = sourceSets.client.runtimeClasspath + sourceSets.test.output
-	jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8' 
 }
 
 // 数值字符串化冒烟：守住「标量以原生 JS 值进入 VM」这条修复
@@ -222,8 +224,6 @@ tasks.register('vmNumberFormat', JavaExec) {
 	group = 'verification'
 	description = '验证数值积木的字符串化是 ECMAScript 格式（20 而非 20.0）'
 	mainClass = 'xyz.turbomc.client.script.vm.NumberFormatSmokeTest'
-	classpath = sourceSets.client.runtimeClasspath + sourceSets.test.output
-	jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
 }
 
 // 列表监视器冒烟：HUD 读列表必须拿到数据，算术积木参数名必须是 A/B
@@ -231,11 +231,9 @@ tasks.register('vmList', JavaExec) {
 	group = 'verification'
 	description = '验证「显示列表」能被 HUD 读到，以及 NUM1/NUM2 正确映射为 A/B'
 	mainClass = 'xyz.turbomc.client.script.vm.ListMonitorSmokeTest'
-	classpath = sourceSets.client.runtimeClasspath + sourceSets.test.output
 	// -PlistProject=路径 可以换成玩家自己的工程（需先解出 project.json）
 	def listProject = providers.gradleProperty('listProject').getOrElse('')
 	args = listProject.isEmpty() ? [] : [listProject]
-	jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
 }
 
 // AT 预热测量：首次 loadProject 的冷路径能否被「init + 空工程」吃掉
@@ -243,10 +241,8 @@ tasks.register('vmPreload', JavaExec) {
 	group = 'verification'
 	description = '测量预热前后首次载入工程的耗时（-Pmode=cold|preload）'
 	mainClass = 'xyz.turbomc.client.script.vm.PreloadSmokeTest'
-	classpath = sourceSets.client.runtimeClasspath + sourceSets.test.output
 	def preloadMode = providers.gradleProperty('mode').getOrElse('cold')
 	args = [preloadMode]
-	jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
 }
 
 // 按键帽子冒烟：startHats 的字段匹配对得上要起线程、对不上要起 0 个
@@ -254,16 +250,12 @@ tasks.register('vmKeyHat', JavaExec) {
 	group = 'verification'
 	description = '验证「当按下 [键]」帽子按 KEY_OPTION 正确派发'
 	mainClass = 'xyz.turbomc.client.script.vm.KeyHatSmokeTest'
-	classpath = sourceSets.client.runtimeClasspath + sourceSets.test.output
-	jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
 }
 
 tasks.register('vmScreenHat', JavaExec) {
 	group = 'verification'
 	description = '验证「当打开 [界面]」帽子按 SCREEN 正确派发'
 	mainClass = 'xyz.turbomc.client.script.vm.ScreenHatSmokeTest'
-	classpath = sourceSets.client.runtimeClasspath + sourceSets.test.output
-	jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
 }
 
 // 深度保护冒烟：超长 next 链必须被截断，而不是栈溢出
@@ -271,8 +263,6 @@ tasks.register('vmDepth', JavaExec) {
 	group = 'verification'
 	description = '验证 sb3 的超长积木链会被深度保护截断，而不是打穿线程栈'
 	mainClass = 'xyz.turbomc.client.script.vm.DepthSmokeTest'
-	classpath = sourceSets.client.runtimeClasspath + sourceSets.test.output
-	jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
 }
 
 // TurboWarp 扩展释放冒烟：创建 → 内容一致不动 → 内容过期覆盖
@@ -280,8 +270,6 @@ tasks.register('exportSmoke', JavaExec) {
 	group = 'verification'
 	description = '验证 jar 内的 TurboWarp 扩展能正确释放到 config/turbomc/'
 	mainClass = 'xyz.turbomc.client.script.vm.ExtensionExportSmokeTest'
-	classpath = sourceSets.client.runtimeClasspath + sourceSets.test.output
-	jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
 }
 
 // configure the maven publication

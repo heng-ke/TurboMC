@@ -20,8 +20,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * 解析与判定拆开是为了可测：{@link #parse(String)} 不碰任何 Minecraft 类型，
  * 纯 JVM 单测就能覆盖大小写、空格、空值这些边界。</p>
  *
- * <p><b>非法 id 不再静默</b>：拼错的名字以前会让查询永远返回「无目标」，
- * 界面上没有任何线索。现在每个非法名只警告一次。</p>
+ * <p><b>非法 id 不静默</b>：拼错的名字若直接当成「无目标」，界面上没有任何线索，
+ * 排查会耗很久。因此每个非法名只警告一次。</p>
  */
 final class EntityFilter {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");

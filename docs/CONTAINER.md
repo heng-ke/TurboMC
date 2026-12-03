@@ -9,15 +9,22 @@
 |---|---|---|
 | 打开坐标处的容器 x/y/z | `action.open_container_at` | 精确指定；超过 5 格服务端会静默拒绝，因此提前告警 |
 | 界面槽位数 | `world.container_slots` | 没有界面时为 0，可用于判断「到底打开了没有」 |
-| 槽位 [i] 的物品 | `world.slot_item` | 返回注册名 `minecraft:iron_ore`；空槽返回空串 |
-| 槽位 [i] 的数量 | `world.slot_amount` | 空槽返回 0 |
-| 第一个装着 [物品] 的槽位 | `world.first_slot_of` | 找不到返回 -1 |
+| 槽位 [i] 的 [字段] | `world.slot_field` | 读**当前界面**第 i 格，`FIELD` 取 `id` / `amount` / `max_durability` / `damage` / `custom_name`；`id` 返回注册名 `minecraft:iron_ore`，空槽返回空串，`amount` 空槽返回 0 |
+| [背包/当前界面] 中 [物品] 的 [数量/首个槽位] | `world.inventory_query` | 一块积木回答两种问题，**范围必须显式选**：背包（`PlayerInventory`）与界面（`ScreenHandler`）是两套槽位号。数量找不到返回 0，首个槽位返回 -1 |
+| [背包/当前界面] 中名为 [名称] 的槽位 | `world.named_slot` | 按**自定义名称**匹配，不限物品类型；名称留空一律返回 -1（空名会命中所有未命名物品），找不到返回 -1 |
+| [背包/当前界面] 中名为 [名称] 的数量 | `world.named_count` | 与上一块同一套判据与遍历；同名多叠按格累加，找不到返回 0 |
 | 点击槽位 [i] 用 [左/右/中] | `action.click_slot` | 左/右是 `PICKUP`（button 0/1）；中是 `CLONE`（button 2，仅创造模式），见 §三 |
 | 快速移动槽位 [i] | `action.quick_move_slot` | `QUICK_MOVE`，等价 Shift+点击 |
 | 关闭界面 | `action.close_container` | 恢复移动与操作 |
 
 实现都在 `action/ContainerActions.java`。返回**注册名**而不是显示名：显示名随语言变化，
 脚本里的判断会跟着坏掉。
+
+**按名称查与按 id 查是两件事。** 三把命名不同的钻石镐 id 完全相同，
+`inventory_query` 只会返回背包里第一把，背包整理一次结果就变；`named_slot` /
+`named_count` 比的是 `getCustomName()`（铁砧重命名、命名牌、命令带的 `custom_name`），
+不限物品类型，所以能跨种类按名字定位。名称比较规则统一在 `ItemNames`：
+去首尾空白后精确相等，大小写敏感。
 
 ## 二、槽位编号是固定的
 
@@ -28,8 +35,15 @@
 3..29 = 玩家背包（27 格）      30..38 = 快捷栏（9 格）
 ```
 
-所以搬运逻辑可以按容器类型查表，不必猜。`第一个装着 X 的槽位` 扫的是全部槽位
-（容器格 + 背包），如果只想在背包里找，需要自己判断索引范围。
+所以搬运逻辑可以按容器类型查表，不必猜。但「[背包/当前界面] 中 X 的 首个槽位」返回的是
+**所选范围内**的槽位号，两套编号不通用：
+
+- 选「当前界面」：扫界面全部槽位（容器格 + 玩家背包），编号即上面熔炉表那套；
+- 选「背包」：扫 `PlayerInventory` 的 0–40 格，与是否打开界面无关。
+
+把界面槽位号当背包槽位号用是最常见的错，这也正是当初把四块旧积木合并成两块的原因
+（`slotItem`/`slotAmount` → `slot_field`；`itemCount`/`firstSlotOf` → `inventory_query`），
+详见 `ARCHITECTURE.md` §6.2。
 
 ## 三、为什么只能走 `clickSlot`
 

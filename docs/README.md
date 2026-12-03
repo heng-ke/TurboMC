@@ -11,7 +11,11 @@
 | [PATHFINDING.md](PATHFINDING.md) | 「走向」选型与实现细节：A\* 复用、分段重规划、按键节流、踩过的坑 |
 | [CONTAINER.md](CONTAINER.md) | 容器交互：积木清单、槽位编号、为什么只能走 `clickSlot`、必须知道的时序 |
 | [../turbowarp/README.md](../turbowarp/README.md) | TurboWarp 扩展的加载步骤与积木清单 |
-| [OPEN_*.md](OPEN_MOVE_PREEMPTION.md) | **未解决事项的事实记录**：已核对的现状、待决策项、候选方案，以及尚未完成的验收清单。不含决定，事项全部落地后必须归档。现有三份：[走向抢占](OPEN_MOVE_PREEMPTION.md)、[视角平滑（只剩实机验收）](OPEN_VIEW_SMOOTHING.md)、[用户可感知的摩擦](OPEN_UX_FRICTION.md) |
+
+**当前没有 `OPEN_*.md`**。最后一分《走向抢占》于 2026-11-30 结案归档：D1–D4 全部拍板
+（无条件抢占为设计，D2/D3/D4 维持现状），结论已并入 `ARCHITECTURE.md` §13 的
+「走向之间是无条件抢占」段与 `BACKLOG.md` 的 X-44～X-47。此前视角平滑、用户摩擦两份
+已于 11-29 结案删除，结论见 `ARCHITECTURE.md` §13/§26 与 X-25～X-29。
 
 积木与 opcode 的逐条对应表由代码生成，不在上表内：
 [../turbowarp/mapping-report.md](../turbowarp/mapping-report.md)

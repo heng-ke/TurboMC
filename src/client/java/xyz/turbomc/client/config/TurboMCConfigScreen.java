@@ -110,8 +110,8 @@ public final class TurboMCConfigScreen {
 				.setSaveConsumer(value -> config.keepRunningWhenUnfocused = value)
 				.build());
 
-		// 等待积木的单位（秒 / tick）。原先只能改 json，且改完要重启；
-		// WaitUnit 每次都读实时配置，所以放在这里改完立即生效。
+		// 等待积木的单位（秒 / tick）。WaitUnit 每次都读实时配置，
+		// 所以改完立即生效，不需要重启。
 		script.addEntry(entries
 				.startBooleanToggle(Text.translatable("config.turbomc.wait_in_seconds"),
 						config.showWaitInSeconds())
@@ -129,7 +129,7 @@ public final class TurboMCConfigScreen {
 				.startTextDescription(Text.translatable("config.turbomc.display.hint"))
 				.build());
 
-		// HUD 位置：两个百分比替代原来的「四角」下拉。
+		// HUD 位置：两个百分比，不设「四角」下拉。
 		// 0 = 贴起始边，100 = 贴另一侧，50 = 居中；角落只是这四个端点的特例，
 		// 因此不再需要单独的选择器——两套位置来源并存必然打架。
 		display.addEntry(entries

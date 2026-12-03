@@ -30,8 +30,8 @@ public final class NumberFormatSmokeTest {
 		NativeRegistry.bootstrapOnce();
 		BlockRegistry.bootstrapOnce();
 
-		// 探针：玩家的读数已合并成 world.player_field（旧的 world.health / food / xp_level
-		// 三块已删除），这里按 FIELD 参数给固定值——真实实现要读客户端，纯 JVM 拿不到。
+		// 探针：玩家的读数走 world.player_field，这里按 FIELD 参数给固定值——
+		// 真实实现要读客户端，纯 JVM 拿不到。
 		// 三个值刻意不同：正常数、极小浮点、布尔，用来测封送与字符串化。
 		NativeRegistry.function("world.player_field", (ctx, values) -> {
 			String field = values.length > 0 ? String.valueOf(values[0]) : "health";

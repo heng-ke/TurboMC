@@ -182,9 +182,8 @@ final class Blocks {
 				BlockParam.text("VALUE", "0"));
 
 		// ---- 玩家状态 ----
-		// 玩家的数值/文本字段合并成一块下拉。旧的 world.health / food / pos / selected_slot /
-		// dimension / xp_level / ping 七块已删除；sb3 存的是 opcode，含它们的旧工程会出现
-		// 未知积木（与 world.pos_x/y/z 那次同一处理，见 ARCHITECTURE §6.2）
+		// 玩家的数值/文本字段合并成一块下拉。sb3 存的是 opcode，被合并掉的细粒度
+		// opcode 在旧工程里表现为未知积木（迁移策略见 ARCHITECTURE §6.2）
 		regT("world.player_field", "world", BlockShape.REPORTER, "玩家的 {FIELD}",
 				BlockParam.fieldOption("FIELD", "health", "health", "max_health", "armor", "air",
 						"food", "xp_level", "selected_slot", "x", "y", "z", "yaw", "pitch",
@@ -193,14 +192,26 @@ final class Blocks {
 		reg("world.in_water", "world", BlockShape.BOOLEAN);
 		reg("world.in_lava", "world", BlockShape.BOOLEAN);
 		reg("world.inventory_full", "world", BlockShape.BOOLEAN);
-		// 物品参数是下拉菜单（扩展的 itemId 菜单，1.21.11 全部 1505 个物品），查看器把 id 显示成
+		// 物品参数是下拉菜单（扩展的 itemId 菜单：首项「任意物品」+ 1.21.11 全部 1505 个物品），
+		// 查看器把 id 显示成
 		// 中文名（见 ParamLabels.itemName）。「背包 / 当前界面」是两套槽位，必须显式选范围
 		regT("world.inventory_query", "world", BlockShape.REPORTER, "{RANGE} 中 {ITEM} 的 {ASK}",
 				BlockParam.fieldOption("RANGE", "backpack", "backpack", "screen"),
 				BlockParam.text("ITEM", "minecraft:stone"),
 				BlockParam.fieldOption("ASK", "count", "count", "first_slot"));
+		// 按自定义名称查：物品 id 相同的多件物品（三把命名不同的镐、同 id 不同效果的药水）
+		// 只能靠名字区分，按 id 查必然拿到第一个。与 inventory_query 并列而不合并——
+		// 那边的 ITEM 是必选 id，这边的 NAME 不限物品类型，合并会产出「背包中 [某物品]
+		// 且名为 X 的槽位」这种两个约束互相干扰的语义。
+		regT("world.named_slot", "world", BlockShape.REPORTER, "{RANGE} 中名为 {NAME} 的槽位",
+				BlockParam.fieldOption("RANGE", "backpack", "backpack", "screen"),
+				BlockParam.text("NAME", ""));
+		regT("world.named_count", "world", BlockShape.REPORTER, "{RANGE} 中名为 {NAME} 的数量",
+				BlockParam.fieldOption("RANGE", "backpack", "backpack", "screen"),
+				BlockParam.text("NAME", ""));
 		regT("world.held_item_field", "world", BlockShape.REPORTER, "手中的 {FIELD}",
-				BlockParam.fieldOption("FIELD", "id", "id", "durability", "count", "max_durability"));
+				BlockParam.fieldOption("FIELD", "id", "id", "custom_name",
+						"durability", "count", "max_durability"));
 
 		// ---- 世界与实体 ----
 		reg("world.is_day", "world", BlockShape.BOOLEAN);
@@ -223,9 +234,12 @@ final class Blocks {
 		regT("world.nearest_entity_field", "world", BlockShape.REPORTER, "最近 {TYPE} 的 {FIELD}",
 				BlockParam.text("TYPE", "minecraft:zombie"),
 				BlockParam.fieldOption("FIELD", "distance", "distance", "x", "y", "z", "name",
-						"health", "max_health", "type_id", "is_baby", "on_ground"));
-		regT("world.entity_count", "world", BlockShape.REPORTER, "附近 {TYPE} 的数量",
-				BlockParam.text("TYPE", "minecraft:zombie"));
+						"custom_name", "health", "max_health", "type_id", "is_baby", "on_ground"));
+		// 名称是可选的第二约束：NAME 留空即「不按名字过滤」，与只填类型的旧行为一致，
+		// 所以老工程里少了这个参数也不会变（见 WorldQueries.entityCount 的 args.length 判断）
+		regT("world.entity_count", "world", BlockShape.REPORTER, "附近 {TYPE} 中名为 {NAME} 的数量",
+				BlockParam.text("TYPE", "minecraft:zombie"),
+				BlockParam.text("NAME", ""));
 
 		// ---- 容器 ----
 		reg("world.container_slots", "world", BlockShape.REPORTER);
@@ -262,6 +276,22 @@ final class Blocks {
 				BlockParam.number("Y2", "79"),
 				BlockParam.number("Z2", "15"),
 				BlockParam.number("LIMIT", "4096"));
+		// 与 scan_json 同族但语义不同：扫描给全集，这块给单目标（按距离最近的一个）。
+		// BLOCK 是文本而非下拉：方块表 1168 项，fieldOption 枚举不了（扩展面板那边才是
+		// blockId 下拉）。查看器里显示原始 id，不像 ITEM 那样转中文名——ParamLabels.value
+		// 的名字转换只认 ITEM / TYPE 两个键。
+		// FIELD 用「坐标给 0 / 距离给 -1 / found 给 false」区分「没找到」与「找到在原点」，
+		// 不给空串——空串会让「距离 < 10」静默变假。
+		regT("world.nearest_block_field", "world", BlockShape.REPORTER,
+				"最近 {BLOCK} 的 {FIELD} 在 x{X1} y{Y1} z{Z1} 到 x{X2} y{Y2} z{Z2}",
+				BlockParam.text("BLOCK", "any"),
+				BlockParam.fieldOption("FIELD", "x", "x", "y", "z", "distance", "id", "found"),
+				BlockParam.number("X1", "0"),
+				BlockParam.number("Y1", "64"),
+				BlockParam.number("Z1", "0"),
+				BlockParam.number("X2", "15"),
+				BlockParam.number("Y2", "79"),
+				BlockParam.number("Z2", "15"));
 
 		// 画框：只影响画面，不改世界状态。category 只决定查看器里的配色（见 ParamLabels），
 		// 与积木面板的分组标题无关——面板分组由扩展 js 里的 LABEL 决定。
@@ -294,6 +324,10 @@ final class Blocks {
 				BlockParam.number("X", "0"),
 				BlockParam.number("Y", "64"),
 				BlockParam.number("Z", "0"));
+		// 判断型：查看器里显示成「上次走向 进行中？」，菜单只读不可改（值由引擎给）
+		regT("world.last_move_result", "world", BlockShape.BOOLEAN, "上次走向 {RESULT}？",
+				BlockParam.fieldOption("RESULT", "arrived",
+						"running", "arrived", "gave_up", "timeout", "cancelled"));
 		reg("action.stop", "action", BlockShape.STACK);
 		regT("action.chat", "action", BlockShape.STACK, "在聊天栏说 {TEXT}",
 				BlockParam.text("TEXT", "大家好"));
@@ -309,7 +343,7 @@ final class Blocks {
 		// 与扩展里 breakWait 的「等待方块被挖破」一致。
 		regT("action.break_wait", "action", BlockShape.C_SHAPE, "等待方块被挖破");
 		// 视角命令带「绝对 / 增量」模式。瞬时与平滑两块共用同一套模式语义，
-		// 旧的 action.look / action.look_smooth 已删除，并入这两块
+		// 瞬时与平滑两块共用同一套模式语义，不再拆成四个 opcode
 		regT("action.turn_view", "action", BlockShape.STACK, "转动视角 {MODE} 水平{YAW} 俯仰{PITCH}",
 				BlockParam.fieldOption("MODE", "absolute", "absolute", "relative"),
 				BlockParam.number("YAW", "0"),

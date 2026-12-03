@@ -234,10 +234,10 @@ public final class PackStore {
 		load();
 		List<Text> failures = new ArrayList<>();
 		int added = importFrom(importsDir(), failures);
-		if (added > 0) {
-			// 新包要出现在列表里，顺便让索引回到一致状态
-			reload();
-		}
+		// 无条件重扫：双开共享目录时，后到客户端往往因对方已复制而 added==0。
+		// 若只在 added>0 时 reload，它的内存列表就永远看不到新包——这正是双开漏刷的根因。
+		// reload 只列一次目录、清一次解析缓存（KB 级 sb3），成本可忽略。
+		reload();
 		ScriptPack active = activePack();
 		int updated = 0;
 		boolean activeUpdated = false;
@@ -285,9 +285,13 @@ public final class PackStore {
 		if (current.equals(lastImportsFingerprint)) {
 			return null;
 		}
-		lastImportsFingerprint = current;
 		LOG.info("[pack] 检测到 imports 变化，开始同步");
-		return importAll();
+		// 先同步、成功后再消费指纹：importAll 内的无条件 reload 会完成对账，
+		// 即便本客户端因对方已复制而 added==0，这次变化也算处理过；
+		// 若同步抛异常，指纹保持不变，下一轮还能重试，而不是永久丢掉这次变化。
+		SyncResult result = importAll();
+		lastImportsFingerprint = current;
+		return result;
 	}
 
 	/**
@@ -515,6 +519,17 @@ public final class PackStore {
 		}
 	}
 
+	/**
+	 * 写入索引：先写临时文件再原子替换。
+	 *
+	 * <p>双开共享同一 {@code index.json} 时，直接截断写会让另一端读到半截 JSON——
+	 * {@link #readActiveName()} 解析失败后按「无启用」处理，{@code reload()} 随即自动接管
+	 * 第一个包并再写一次盘，启用状态就此漂移。原子替换保证读者要么看到旧内容、要么看到
+	 * 新内容，不会看到中间态。与 {@link #copyInto} 同一套写法。</p>
+	 *
+	 * <p><b>只解决「写坏」，不解决「覆盖」</b>：两个进程仍可能以各自的过期状态互相覆盖
+	 * {@code active}；那需要写前重读/显式意图标记，属于后续议题。</p>
+	 */
 	private void writeIndex() {
 		JsonObject root = new JsonObject();
 		ScriptPack active = null;
@@ -525,10 +540,29 @@ public final class PackStore {
 			}
 		}
 		root.addProperty("active", active == null ? null : active.fileName);
-		try (Writer writer = Files.newBufferedWriter(
-				directory().resolve(INDEX_FILE), StandardCharsets.UTF_8)) {
-			GSON.toJson(root, writer);
+		Path target = directory().resolve(INDEX_FILE);
+		Path temp = null;
+		try {
+			Files.createDirectories(directory());
+			temp = Files.createTempFile(directory(), ".turbomc-index", ".tmp");
+			try (Writer writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
+				GSON.toJson(root, writer);
+			}
+			try {
+				Files.move(temp, target,
+						StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+			} catch (IOException atomicUnsupported) {
+				// 部分网络盘 / 非 NTFS 文件系统不支持原子移动，退回普通覆盖
+				Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+			}
 		} catch (IOException e) {
+			if (temp != null) {
+				try {
+					Files.deleteIfExists(temp);
+				} catch (IOException ignored) {
+					// 临时文件清理失败不影响结论
+				}
+			}
 			LOG.error("[pack] 索引写入失败", e);
 		}
 	}

@@ -13,7 +13,7 @@ import net.minecraft.util.math.BlockPos;
  */
 public record MoveTarget(BlockPos pos) {
 	// 到达容差（水平 0.6 / 垂直 0.6）已改为可配置项，见 TurboMCConfig#pathArriveHorizontal()
-	// 与 #pathArriveVertical()。默认值与改造前的常量一致，所以行为不变。
+	// 与 #pathArriveVertical()。默认值即这两个方法返回的数值。
 
 	/** 玩家到目标（格中心）的水平距离。 */
 	public double horizontalDistanceTo(ClientPlayerEntity player) {

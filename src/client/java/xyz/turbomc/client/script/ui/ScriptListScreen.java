@@ -106,10 +106,13 @@ public class ScriptListScreen extends Screen {
 		int gap = 4;
 		int bx = left;
 
-		addDrawableChild(ButtonWidget.builder(
+		ButtonWidget importButton = addDrawableChild(ButtonWidget.builder(
 				Text.translatable("screen.turbomc.import"),
 				button -> doImport(store)
 		).dimensions(bx, bottom, buttonWidth, ROW_HEIGHT).build());
+		// 按钮语义里含「刷新」：双开共享目录时，另一客户端已把文件复制进包目录，
+		// 本端点它即可重新对账并把新包刷出来，不必等热重载轮询或重开界面。
+		importButton.setTooltip(Tooltip.of(Text.translatable("screen.turbomc.import.tooltip")));
 		bx += buttonWidth + gap;
 
 		ButtonWidget folder = ButtonWidget.builder(
@@ -308,9 +311,17 @@ public class ScriptListScreen extends Screen {
 	}
 
 	private Row addScriptRow(ScriptDefinition definition, int left) {
-		String trigger = definition.hat == null ? "" : NodeChain.label(definition.hat.type);
+		// 触发条件如实展开：hat 的参数（按键、匹配文本、阈值、函数名）才是区分脚本的依据。
+		// 只显示翻译名会让同一角色的多个脚本长得一模一样——函数定义尤其明显，
+		// 译文里带 {NAME} 占位符时还会把占位符原样画出来。汇总文本可能过长，按行内
+		// 剩余宽度裁剪（372 是行宽，见下面的 dimensions）。
+		String prefix = "  \u2514 " + definition.name + "   ";
+		String trigger = definition.hat == null
+				? ""
+				: NodeChain.summary(definition.hat, definition.scopeId);
+		int available = Math.max(40, 372 - textRenderer.getWidth(prefix) - 6);
 		ButtonWidget line = ButtonWidget.builder(
-				Text.literal("  \u2514 " + definition.name + "   " + trigger),
+				Text.literal(prefix + textRenderer.trimToWidth(trigger, available)),
 				button -> {
 					if (client != null) {
 						client.setScreen(new ScriptEditScreen(this, definition));
@@ -332,7 +343,12 @@ public class ScriptListScreen extends Screen {
 		return null;
 	}
 
-	/** 导入/更新：新增与覆盖是同一个动作，具体结果（含失败原因）由 PackStore 汇总。 */
+	/**
+	 * 导入/更新：新增与覆盖是同一个动作，具体结果（含失败原因）由 PackStore 汇总。
+	 *
+	 * <p>{@code importAll()} 内部已无条件重扫包目录，所以这个按钮同时充当「刷新」入口：
+	 * 双开时另一客户端先复制了文件、本端 {@code added==0}，点一下也能把新包刷出来。</p>
+	 */
 	private void doImport(PackStore store) {
 		localMessage = Text.empty();
 		boolean hadActive = store.activePack() != null;

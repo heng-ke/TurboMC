@@ -4,11 +4,8 @@ import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.RenderLayers;
 import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexRendering;
 import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.shape.VoxelShapes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import xyz.turbomc.client.config.TurboMCConfig;
@@ -144,11 +141,36 @@ public final class PathRenderer {
 		if (index < 0 || base + 2 >= points.length) {
 			return;
 		}
-		// points 存的是格中心与脚部高度，框要覆盖整格
-		Box box = new Box(
-				points[base] - 0.5, points[base + 1], points[base + 2] - 0.5,
-				points[base] + 0.5, points[base + 1] + 1.0, points[base + 2] + 0.5);
+		// PERF-02：不用 VertexRendering.drawOutline——它要把范围包成 VoxelShape，
+		// 每帧每节点一次装箱分配。照搬 FrameOverlay.drawEdges 直接写 12 条棱，零分配。
+		// points 存的是格中心与脚部高度，框要覆盖整格。
+		double x0 = points[base] - 0.5, y0 = points[base + 1], z0 = points[base + 2] - 0.5;
+		double x1 = points[base] + 0.5, y1 = points[base + 1] + 1.0, z1 = points[base + 2] + 0.5;
 		VertexConsumer vertices = context.consumers().getBuffer(RenderLayers.lines());
-		VertexRendering.drawOutline(matrices, vertices, VoxelShapes.cuboid(box), 0, 0, 0, color, LINE_WIDTH);
+		MatrixStack.Entry entry = matrices.peek();
+		// 底面 4 条
+		edge(vertices, entry, x0, y0, z0, x1, y0, z0, color);
+		edge(vertices, entry, x1, y0, z0, x1, y0, z1, color);
+		edge(vertices, entry, x1, y0, z1, x0, y0, z1, color);
+		edge(vertices, entry, x0, y0, z1, x0, y0, z0, color);
+		// 顶面 4 条
+		edge(vertices, entry, x0, y1, z0, x1, y1, z0, color);
+		edge(vertices, entry, x1, y1, z0, x1, y1, z1, color);
+		edge(vertices, entry, x1, y1, z1, x0, y1, z1, color);
+		edge(vertices, entry, x0, y1, z1, x0, y1, z0, color);
+		// 立柱 4 条
+		edge(vertices, entry, x0, y0, z0, x0, y1, z0, color);
+		edge(vertices, entry, x1, y0, z0, x1, y1, z0, color);
+		edge(vertices, entry, x1, y0, z1, x1, y1, z1, color);
+		edge(vertices, entry, x0, y0, z1, x0, y1, z1, color);
+	}
+
+	/** 画一条棱；顶点格式必须写全 POSITION_COLOR_NORMAL_LINE_WIDTH 四项。 */
+	private static void edge(VertexConsumer vertices, MatrixStack.Entry entry,
+			double ax, double ay, double az, double bx, double by, double bz, int color) {
+		vertices.vertex(entry, (float) ax, (float) ay, (float) az)
+				.color(color).normal(entry, 0f, 1f, 0f).lineWidth(LINE_WIDTH);
+		vertices.vertex(entry, (float) bx, (float) by, (float) bz)
+				.color(color).normal(entry, 0f, 1f, 0f).lineWidth(LINE_WIDTH);
 	}
 }

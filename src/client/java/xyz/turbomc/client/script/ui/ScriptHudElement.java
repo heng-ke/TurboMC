@@ -66,6 +66,16 @@ public final class ScriptHudElement implements HudElement {
 	private record ListCache(String json, int limit, ListSnapshot snapshot) {
 	}
 
+	/**
+	 * 监视器 VM 读数缓存（PERF-03）：每 {@link #MONITOR_READ_INTERVAL_NANOS} 才进一次 Rhino。
+	 * 变量显示延迟最多 100 ms——监视器是「看趋势」用的，不是逐帧同步；气泡轮询不在这里，
+	 * 仍保持每帧（它有 usageId 去重，延迟会漏掉短暂发言）。
+	 */
+	private static final long MONITOR_READ_INTERVAL_NANOS = 100_000_000L;
+	private final Map<String, String> cachedMonitorVars = new java.util.HashMap<>();
+	private final Map<String, ListSnapshot> cachedMonitorLists = new java.util.HashMap<>();
+	private long monitorReadAtNanos;
+
 	/** AI 快照的采样缓存：HUD 状态行不需要每帧新建一份（含每会话加锁与排序）。 */
 	private AiService.Snapshot cachedAi;
 	private long cachedAiAtNanos;
@@ -220,13 +230,33 @@ public final class ScriptHudElement implements HudElement {
 		}
 		RhinoVm vm = RhinoVm.get();
 		int limit = TurboMCConfig.get().monitorListItems();
+		// PERF-03：VM 往返（getVariable / getList）节流到 100ms 一次。
+		// 渲染仍每帧跑，只是从缓存读文本；气泡不在本方法里，保持每帧。
+		long now = System.nanoTime();
+		if (cachedMonitorVars.isEmpty() && cachedMonitorLists.isEmpty()
+				|| now - monitorReadAtNanos > MONITOR_READ_INTERVAL_NANOS) {
+			cachedMonitorVars.clear();
+			cachedMonitorLists.clear();
+			for (MonitorStore.Entry entry : monitors) {
+				String name = entry.name();
+				if (entry.kind() == MonitorStore.Kind.LIST) {
+					cachedMonitorLists.put(name, snapshotList(vm, name, limit));
+				} else {
+					cachedMonitorVars.put(name, stringify(vm.getVariable(name)));
+				}
+			}
+			monitorReadAtNanos = now;
+		}
 		for (MonitorStore.Entry entry : monitors) {
 			String name = entry.name();
 			if (entry.kind() == MonitorStore.Kind.LIST) {
-				rows.add(new Row(listRow(textRenderer, name, vm, limit), 0xFFFFD54F));
+				ListSnapshot snapshot = cachedMonitorLists.get(name);
+				if (snapshot != null) {
+					rows.add(new Row(listRow(textRenderer, name, snapshot), 0xFFFFD54F));
+				}
 				continue;
 			}
-			String text = name + " = " + stringify(vm.getVariable(name));
+			String text = name + " = " + cachedMonitorVars.getOrDefault(name, "");
 			rows.add(new Row(Text.literal(textRenderer.trimToWidth(text, MAX_WIDTH)), 0xFFFFD54F));
 		}
 	}
@@ -263,7 +293,7 @@ public final class ScriptHudElement implements HudElement {
 			switch (status.phase()) {
 				case WAITING -> {
 					addAiRow(rows, textRenderer, Text.translatable("hud.turbomc.ai.waiting", name,
-							seconds(status.pendingMs())), 0xFFFFD54F);
+							DurationText.seconds(status.pendingMs())), 0xFFFFD54F);
 					shown++;
 				}
 				case OK -> {
@@ -274,7 +304,7 @@ public final class ScriptHudElement implements HudElement {
 					// 头部走翻译键，尾巴直接拼字面量：回复内容不该经过格式串，
 					// 少一个 %s 就整段消失，这种坑排查成本远大于省下来的几行代码
 					String head = Text.translatable("hud.turbomc.ai.ok", name,
-							seconds(status.costMs())).getString();
+							DurationText.seconds(status.costMs())).getString();
 					String tail = status.reply().isEmpty()
 							? Text.translatable("hud.turbomc.ai.empty_reply").getString()
 							: preview(status.reply(), replyChars);
@@ -316,10 +346,6 @@ public final class ScriptHudElement implements HudElement {
 	private void addAiRow(List<Row> rows, TextRenderer textRenderer, Text text, int color) {		rows.add(new Row(Text.literal(textRenderer.trimToWidth(text.getString(), MAX_WIDTH)), color));
 	}
 
-	private static String seconds(long millis) {
-		return String.format("%.1f", millis / 1000.0);
-	}
-
 	/** 按码点截断，避免把 emoji 的代理对切成半个。 */
 	private static String preview(String text, int limit) {
 		if (text == null || text.isEmpty()) {
@@ -338,8 +364,7 @@ public final class ScriptHudElement implements HudElement {
 	 * 永远是结尾，也就是总数那一截，玩家只看得到前几项、不知道列表到底多长（DEF-07）。
 	 * 这里反过来：先给头（名字）与尾（总数）留出宽度，中间的项目用剩余宽度截断。</p>
 	 */
-	private Text listRow(TextRenderer textRenderer, String name, RhinoVm vm, int limit) {
-		ListSnapshot snapshot = snapshotList(vm, name, limit);
+	private Text listRow(TextRenderer textRenderer, String name, ListSnapshot snapshot) {
 		String head = name + " = [";
 		String suffix = snapshot.truncated() ? " …(共 " + snapshot.total() + " 项)]" : "]";
 		int room = MAX_WIDTH - textRenderer.getWidth(head) - textRenderer.getWidth(suffix);

@@ -27,7 +27,7 @@ public final class ExtensionExportSmokeTest {
 
 		ExtensionExporter.Result unchanged = ExtensionExporter.exportTo(dir);
 
-		// 模拟旧版本遗留的文件：内容不同，应被覆盖
+		// 目录里已存在内容不同的同名文件时，应被新版覆盖
 		Files.writeString(target, "stale content");
 		ExtensionExporter.Result updated = ExtensionExporter.exportTo(dir);
 		byte[] reloaded = Files.readAllBytes(target);

@@ -28,6 +28,24 @@ public final class PathActions {
 
 	public static void registerAll() {
 		NativeRegistry.action("action.move_toward", PathActions::moveToward);
+		NativeRegistry.function("world.last_move_result", PathActions::lastMoveResult);
+	}
+
+	/**
+	 * 「上次走向 [RESULT]？」：把下拉值与该次走向的终态比对。
+	 *
+	 * <p>做成判断型而不是返回状态字符串，是为了让作者直接放进「如果」——
+	 * 比字符串更不容易写错，也不会在拼错时静默为假。</p>
+	 *
+	 * <p>{@code RESULT} 由扩展菜单给出（{@code arrived} 等），与
+	 * {@link PathFollower#lastResult()} 的取值同源。</p>
+	 */
+	private static Object lastMoveResult(ScriptContext ctx, Object[] args) {
+		String wanted = args.length < 1 || args[0] == null ? "" : ScratchCast.toString(args[0]).trim();
+		if (wanted.isEmpty()) {
+			return Boolean.FALSE;
+		}
+		return PathFollower.lastResult().equals(wanted);
 	}
 
 	private static void moveToward(ScriptContext ctx, Object[] args) {

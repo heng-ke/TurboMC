@@ -53,6 +53,8 @@ public final class ContainerActions {
 		NativeRegistry.function("world.container_slots", ContainerActions::containerSlots);
 		NativeRegistry.function("world.slot_field", ContainerActions::slotField);
 		NativeRegistry.function("world.inventory_query", ContainerActions::inventoryQuery);
+		NativeRegistry.function("world.named_slot", ContainerActions::namedSlot);
+		NativeRegistry.function("world.named_count", ContainerActions::namedCount);
 	}
 
 	/**
@@ -220,8 +222,12 @@ public final class ContainerActions {
 	 *
 	 * <p><b>背包与界面是两套槽位</b>：背包走 {@code PlayerInventory}，界面走当前
 	 * {@code ScreenHandler}（含打开的箱子/熔炉）。同一件物品在两边的槽位号含义不同，
-	 * 所以范围必须由 RANGE 参数显式选——原来那两块（只查背包的 itemCount、只查界面的
-	 * firstSlotOf）正是因为容易被混为一谈才合并的。</p>
+	 * 所以范围必须由 RANGE 参数显式选：把「只查背包」与「只查界面」拆成两块时，
+	 * 作者极容易把界面槽位号当成背包槽位号。</p>
+	 *
+	 * <p>ITEM 选「任意物品」（{@code any}）时按任意非空槽计：数量是所有非空槽的件数之和，
+	 * 首个槽位是第一个非空槽——量纲与选具体物品时一致，不会因为换了选项就变成「槽数」。
+	 * 但**空串不等于任意**：留空一直是「查不到」，不能因为多了这个选项就让老工程从 0 变成总数。</p>
 	 *
 	 * <p>找不到物品时：数量返回 0，首个槽位返回 -1（与合并前的语义一致）。</p>
 	 */
@@ -232,8 +238,13 @@ public final class ContainerActions {
 		}
 		boolean screen = args.length > 0 && "screen".equalsIgnoreCase(ScratchCast.toString(args[0]).trim());
 		boolean firstSlot = args.length > 2 && "first_slot".equalsIgnoreCase(ScratchCast.toString(args[2]).trim());
-		Item wanted = ItemIds.resolve(ScratchCast.toString(args.length > 1 ? args[1] : ""));
-		if (wanted == null) {
+		// 'any'（菜单首项）= 任意非空物品：数量按件累加、首个槽位给第一个非空槽，量纲与
+		// 选具体物品时一致。空串**不算**任意——它一直是「查不到」，不能因为多了这个选项
+		// 就让留空的行为从 0 变成总数。
+		String raw = ScratchCast.toString(args.length > 1 ? args[1] : "").trim();
+		boolean anyItem = "any".equalsIgnoreCase(raw);
+		Item wanted = anyItem ? null : ItemIds.resolve(raw);
+		if (!anyItem && wanted == null) {
 			return firstSlot ? -1d : 0d;
 		}
 		if (screen) {
@@ -244,7 +255,7 @@ public final class ContainerActions {
 			int total = 0;
 			for (int index = 0; index < handler.slots.size(); index++) {
 				ItemStack stack = handler.getSlot(index).getStack();
-				if (stack == null || stack.isEmpty() || stack.getItem() != wanted) {
+				if (stack == null || stack.isEmpty() || (!anyItem && stack.getItem() != wanted)) {
 					continue;
 				}
 				if (firstSlot) {
@@ -258,7 +269,70 @@ public final class ContainerActions {
 		int total = 0;
 		for (int i = 0; i < inventory.size(); i++) {
 			ItemStack stack = inventory.getStack(i);
-			if (stack.isEmpty() || stack.getItem() != wanted) {
+			if (stack.isEmpty() || (!anyItem && stack.getItem() != wanted)) {
+				continue;
+			}
+			if (firstSlot) {
+				return (double) i;
+			}
+			total += stack.getCount();
+		}
+		return firstSlot ? -1d : (double) total;
+	}
+
+	/**
+	 * 「[范围] 中名为 [NAME] 的槽位」。
+	 *
+	 * <p>按<b>自定义名称</b>（铁砧重命名 / 命名牌 / 命令带的 {@code custom_name}）匹配，
+	 * 与按物品 id 的 {@link #inventoryQuery} 并列：同 id 多实例（三把命名不同的镐、
+	 * 同 id 不同效果的药水）只能靠名字区分，按 id 查必然拿到第一个，且背包整理一次
+	 * 结果就变。</p>
+	 *
+	 * <p>名称留空一律查不到——空名会命中所有未命名物品，当成「没填」比当成
+	 * 「匹配全部」安全。找不到返回 -1。</p>
+	 */
+	private static Object namedSlot(ScriptContext ctx, Object[] args) {
+		return namedScan(ctx, args, true);
+	}
+
+	/**
+	 * 「[范围] 中名为 [NAME] 的数量」，与 {@link #namedSlot} 同一套判据与遍历。
+	 * 找不到返回 0；同名多叠按格累加（与 {@code inventory_query} 的数量口径一致）。
+	 */
+	private static Object namedCount(ScriptContext ctx, Object[] args) {
+		return namedScan(ctx, args, false);
+	}
+
+	private static Object namedScan(ScriptContext ctx, Object[] args, boolean firstSlot) {
+		MinecraftClient client = (MinecraftClient) ctx.handle();
+		String wanted = args.length > 1 ? ScratchCast.toString(args[1]).trim() : "";
+		if (client == null || client.player == null || wanted.isEmpty()) {
+			return firstSlot ? -1d : 0d;
+		}
+		boolean screen = args.length > 0 && "screen".equalsIgnoreCase(ScratchCast.toString(args[0]).trim());
+		if (screen) {
+			ScreenHandler handler = handler(client);
+			if (handler == null) {
+				return firstSlot ? -1d : 0d;
+			}
+			int total = 0;
+			for (int index = 0; index < handler.slots.size(); index++) {
+				ItemStack stack = handler.getSlot(index).getStack();
+				if (!ItemNames.matches(ItemNames.of(stack), wanted)) {
+					continue;
+				}
+				if (firstSlot) {
+					return (double) index;
+				}
+				total += stack.getCount();
+			}
+			return firstSlot ? -1d : (double) total;
+		}
+		PlayerInventory inventory = client.player.getInventory();
+		int total = 0;
+		for (int i = 0; i < inventory.size(); i++) {
+			ItemStack stack = inventory.getStack(i);
+			if (!ItemNames.matches(ItemNames.of(stack), wanted)) {
 				continue;
 			}
 			if (firstSlot) {

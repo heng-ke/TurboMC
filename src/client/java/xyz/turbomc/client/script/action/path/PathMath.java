@@ -35,7 +35,7 @@ public final class PathMath {
 	/**
 	 * 会话 tick 上限：{@code round(距离 × 8) + 176}，钳到 [600, 3600]。
 	 *
-	 * <p>128 格 → 1200，与改造前的固定值一致；距离越远上限越高。按距离算是因为
+	 * <p>128 格 → 1200；距离越远上限越高。按距离算是因为
 	 * 「最远目标距离」已可配置，只放大距离而不动超时，远目标会在走完前被判超时。</p>
 	 */
 	public static int sessionTicks(double distance) {
