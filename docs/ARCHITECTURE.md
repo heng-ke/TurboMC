@@ -442,6 +442,15 @@ scratch-vm 的 `installTargets` **不读**工程里的 `extensions` 数组，它
 `((MinecraftClientAccessor) client).turbomc$setPaused(false)`，否则后台发包全落在一个不 tick 的服务器上。
 这也是「失焦继续游戏」配置在单人模式下的既有缺口，不只是挖矿——「走向」同样会被冻住。
 
+第五条拦截来自原版自己：`handleInputEvents` 末尾每 tick 调
+`handleBlockBreaking(screen == null && !justAttacked && attackKey.isPressed() && mouse.isCursorLocked())`，
+失焦时光标不锁定 → 入参恒为 false → `cancelBlockBreaking()`。而驱动是在 tick 末尾重新
+`attackBlock`，下一 tick 又被取消，进度永远停在 0——表现是「后台连普通方块都不破」。
+修法是 `InteractionManagerMixin` 在「脚本按住 + 无界面 + 光标未锁定」时跳过
+`cancelBlockBreaking`；界面打开与前台一律放行。推进成功时还要补
+`spawnBlockBreakingParticle` 与 `swingHand(MAIN_HAND)`：原版 `handleBlockBreaking` 就是在
+`updateBlockBreakingProgress` 返回 true 时补这两样，漏掉会让方块「无声消失」。
+
 已知边界：命中实体时锁定仍会续挖最多 2 秒（`doAttack` 走的是 `wasPressed`，持续语义只有挖方块）。
 界面打开期间不代劳（玩家可能在背包里换工具），关闭后重新射线接上。
 

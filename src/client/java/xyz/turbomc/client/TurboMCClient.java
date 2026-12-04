@@ -247,12 +247,16 @@ public class TurboMCClient implements ClientModInitializer {
 						remote ? "远程会话" : "配置项");
 			}
 			// 只有一个备份字段，所以两条件并存时不会互相覆盖；都撤掉才恢复
-			if (!client.isWindowFocused() && client.currentScreen instanceof GameMenuScreen) {
-				client.setScreen(null);
+			if (!client.isWindowFocused()) {
+				if (client.currentScreen instanceof GameMenuScreen) {
+					client.setScreen(null);
+				}
 				// setScreen 只换界面，不会清 paused：它只在 render 里按 currentScreen 重算，
 				// 而失焦后渲染可能不再跑，于是集成服务器整 tick 空转（挖矿不破、走向不动）。
-				// 这里直接复位，「失焦继续游戏」才真的生效。
-				((MinecraftClientAccessor) client).turbomc$setPaused(false);
+				// 每 tick 兜底而不是只在关界面那一次：paused 可能被后续帧重新算回 true。
+				if (client.currentScreen == null && client.isPaused()) {
+					((MinecraftClientAccessor) client).turbomc$setPaused(false);
+				}
 			}
 			return;
 		}
