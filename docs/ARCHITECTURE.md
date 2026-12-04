@@ -1508,6 +1508,19 @@ JAVA_HOME=~/.jdks/ms-25.0.5.0.2 ./gradlew build
 
 产物：`build/libs/turbomc-<version>.jar`
 
+**仓库顺序即失败顺序。** Gradle 遇到 429 / 5xx 直接判构建失败，**只有 404 才回落**去试下一个
+仓库。所以 `mavenCentral()` 必须放在最后，当前顺序是：
+
+1. Central 镜像 `maven-central.storage-download.googleapis.com`（Central 全量副本）
+2. 作者仓库 TerraformersMC / Shedaniel / Nucleoid
+3. `mavenCentral()` 兜底（镜像尚未同步的新版本）
+
+原因是 2026 年起 Sonatype 按出口 IP 计 Maven Central 流量，GitHub 托管 runner 的 IP 是多任务
+共用的，很容易命中 429。**而 `modmenu` / `cloth-config` 根本不在 Central 上**（镜像同样 404）：
+Central 排在作者仓库前面时，一拿到 429 就直接失败，走不到真正有包的那个仓库。Sonatype 明确
+说重试会延长封禁，所以不要在 CI 里加 `retry` 类 Action——正确做法是少向 Central 取。
+
+
 ### 冒烟测试（不启动客户端）
 
 | 任务 | 作用 |

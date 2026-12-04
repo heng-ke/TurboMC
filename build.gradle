@@ -9,10 +9,21 @@ repositories {
 	// Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
 	// See https://docs.gradle.org/current/userguide/declaring_repositories.html
 	// for more information about repositories.
-	mavenCentral() // 加上这一行！
+	//
+	// 顺序即失败顺序：Gradle 遇到 429 / 5xx 会直接判构建失败，不会继续试下一个仓库
+	// （只有 404 才回落）。所以最容易出问题的 mavenCentral 必须放最后。
+	//
+	// 1) Central 镜像打头。GitHub 托管 runner 的共享出口 IP 常被 Maven Central 限流（429），
+	//    2026 年起 Sonatype 按出口 IP 计流量，重试反而会延长封禁。
+	//    镜像是 Central 的全量副本，缺件时返回 404，会正常回落到后面的仓库。
+	maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
+	// 2) 作者仓库。modmenu / cloth-config 并不在 Central 上（镜像同样 404），
+	//    必须排在 mavenCentral 之前，否则每次都要先吃一次 404 再回落。
 	maven { url = "https://maven.terraformersmc.com/releases/" } // Mod Menu
 	maven { url = "https://maven.shedaniel.me/" }               // Cloth Config
 	maven { url = "https://maven.nucleoid.xyz/" }               // Text Placeholder API (Mod Menu 前置)
+	// 3) 兜底：镜像尚未同步的新版本
+	mavenCentral()
 }
 
 loom {
