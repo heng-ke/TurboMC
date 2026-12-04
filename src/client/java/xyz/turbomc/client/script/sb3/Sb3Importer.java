@@ -10,7 +10,7 @@ import xyz.turbomc.client.script.node.Slot;
 import xyz.turbomc.client.script.store.ScriptDefinition;
 
 import java.io.IOException;
-import java.io.InputStreamReader;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -53,6 +53,18 @@ public final class Sb3Importer {
 	 */
 	private static final int MAX_CONVERT_DEPTH = 512;
 
+	/**
+	 * project.json 解压后的读取上限。
+	 *
+	 * <p>sb3 是用户从外部拖进来的文件，属于不完全可信输入：一个精心构造的 zip 可以把
+	 * {@code project.json} 声明成解压后几个 GB（压缩炸弹）。{@code ZipEntry.getSize()}
+	 * 来自 zip 头、可被伪造，所以只能靠「限读」而不是「先看声明大小」。</p>
+	 *
+	 * <p>32 MB 是余量很大的上限——正常工程（含大量角色与积木）通常在几 MB 量级；
+	 * 真正的超大工程会先被这条挡下并给出可读提示，而不是让堆慢慢涨到 OOM。</p>
+	 */
+	public static final int MAX_PROJECT_JSON_BYTES = 32 << 20;
+
 	/** 读取 sb3 压缩包并解析其中的 project.json。 */
 	public static Result read(Path file) {
 		try (ZipFile zip = new ZipFile(file.toFile())) {
@@ -60,9 +72,13 @@ public final class Sb3Importer {
 			if (entry == null) {
 				return new Result(List.of(), List.of(), "sb3 里没有 project.json");
 			}
-			try (InputStreamReader reader = new InputStreamReader(
-					zip.getInputStream(entry), StandardCharsets.UTF_8)) {
-				return parse(JsonParser.parseReader(reader));
+			try (InputStream in = zip.getInputStream(entry)) {
+				byte[] data = in.readNBytes(MAX_PROJECT_JSON_BYTES + 1);
+				if (data.length > MAX_PROJECT_JSON_BYTES) {
+					return new Result(List.of(), List.of(),
+							"project.json 超过 " + (MAX_PROJECT_JSON_BYTES >> 20) + " MB，已拒绝");
+				}
+				return parse(JsonParser.parseString(new String(data, StandardCharsets.UTF_8)));
 			}
 		} catch (IOException e) {
 			return new Result(List.of(), List.of(), "读取失败：" + brief(e));

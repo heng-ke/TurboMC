@@ -8,7 +8,9 @@ import com.google.gson.JsonParser;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import org.java_websocket.WebSocket;
+import org.java_websocket.WebSocketImpl;
 import org.java_websocket.drafts.Draft;
+import org.java_websocket.drafts.Draft_6455;
 import org.java_websocket.exceptions.InvalidDataException;
 import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.handshake.ServerHandshakeBuilder;
@@ -21,6 +23,7 @@ import xyz.turbomc.client.script.action.Snapshots;
 import xyz.turbomc.client.script.sb3.Sb3Mapping;
 
 import java.net.InetSocketAddress;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -264,6 +267,12 @@ public final class RemoteBridge {
 		// 先执行动作、再采快照：本 tick 的动作效果要能出现在同一帧快照里，
 		// 否则浏览器侧会看到「动作已返回、坐标还没变」，读与写错开一帧
 		executor.tick(client, this::reply);
+		// 对端消费不过来（断点、标签页被节流、长时间 GC）时丢掉这一帧：先判再采，连采集都省。
+		// 快照是全量的，下一帧仍带完整状态，所以丢帧不丢状态；这里不是增量协议。
+		if (socket instanceof WebSocketImpl impl
+				&& impl.outQueue.size() > RemoteProtocol.MAX_PENDING_SNAPSHOTS) {
+			return;
+		}
 		try {
 			JsonObject snapshot = snapshotPublisher.capture(client);
 			socket.send(GSON.toJson(snapshot));
@@ -561,7 +570,11 @@ public final class RemoteBridge {
 		private final AtomicBoolean startOk;
 
 		private Server(InetSocketAddress address, CountDownLatch startLatch, AtomicBoolean startOk) {
-			super(address);
+			// 入站帧上限必须显式给：Draft_6455 默认 maxFrameSize = Integer.MAX_VALUE，
+			// 等于不设限，任何能过白名单的本地进程发一个超大帧就能把堆顶爆。
+			// 该上限只作用于解码（入站），不影响出站的全量快照。
+			super(address, List.of(new Draft_6455(
+					Collections.emptyList(), RemoteProtocol.MAX_INBOUND_FRAME_BYTES)));
 			this.startLatch = startLatch;
 			this.startOk = startOk;
 			// 浏览器无法主动发 WS ping 帧，由服务端探活；3 秒收不到 pong 即断开

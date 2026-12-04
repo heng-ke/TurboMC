@@ -31,6 +31,27 @@ public final class RemoteProtocol {
 	public static final int MAX_CALLS_PER_TICK = 64;
 	/** 请求队列容量；满了丢最旧的并回错误。 */
 	public static final int QUEUE_CAPACITY = 1024;
+
+	/**
+	 * 单个入站帧的最大字节数。
+	 *
+	 * <p>Java-WebSocket 1.6.0 的 {@code Draft_6455} 默认 {@code maxFrameSize} 是
+	 * {@code Integer.MAX_VALUE}，等于不设限：任何能过 Origin 白名单的本地进程发一个超大帧
+	 * 就能把堆顶爆。协议里最大的入站帧是带长文本的调用，1 MB 已有两个数量级余量。</p>
+	 *
+	 * <p>注意该上限只作用于<b>入站</b>（解码路径 {@code translateSingleFrame*}），
+	 * 全量快照的出站帧不受影响。</p>
+	 */
+	public static final int MAX_INBOUND_FRAME_BYTES = 1 << 20;
+
+	/**
+	 * 出站队列积压多少帧就丢掉当帧快照。
+	 *
+	 * <p>64 帧约等于 3 秒的积压：到这个量级说明对端已经消费不过来（断点、标签页被节流、
+	 * 长时间 GC），继续排队只会把字节堆在主进程堆里。快照是全量的，丢一帧不丢状态。</p>
+	 */
+	public static final int MAX_PENDING_SNAPSHOTS = 64;
+
 	/** 心跳超时；超过这个时间没有任何消息即视为断线。 */
 	public static final long HEARTBEAT_TIMEOUT_MS = 3000L;
 
@@ -91,8 +112,11 @@ public final class RemoteProtocol {
 			String rule = pattern.trim();
 			if (rule.endsWith(":*")) {
 				// "http://localhost:*" → 前缀 "http://localhost:"；
-				// 保留冒号是刻意的：这样 http://localhost.example.com 不会被误放行
-				if (value.startsWith(rule.substring(0, rule.length() - 1))) {
+				// 保留冒号是刻意的：这样 http://localhost.example.com 不会被误放行。
+				// scheme/host 按 RFC 大小写不敏感，匹配口径必须与下面的精确分支一致，
+				// 否则写 HTTP://localhost:* 不放行、写 HTTP://localhost:3000 却放行
+				String prefix = rule.substring(0, rule.length() - 1);
+				if (value.regionMatches(true, 0, prefix, 0, prefix.length())) {
 					return true;
 				}
 				continue;

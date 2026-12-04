@@ -477,8 +477,8 @@ public final class TurboMCConfigScreen {
 		// 端口用文本框：0 表示自动分配，固定在 HUD 上写着实际端口；
 		// 滑块无法表达「0 = 自动」，还会把 0 与 1 混成一项。
 		developer.addEntry(entries
-				.startStrField(Text.translatable("config.turbomc.dev_port"),
-						String.valueOf(dev.port == null ? 0 : dev.port))
+				.				startStrField(Text.translatable("config.turbomc.dev_port"),
+						shownPort(dev.port))
 				.setDefaultValue("0")
 				.setTooltip(Text.translatable("config.turbomc.dev_port.tooltip"))
 				.setSaveConsumer(value -> dev.port = parsePort(value, dev.port))
@@ -587,6 +587,21 @@ public final class TurboMCConfigScreen {
 		} catch (RuntimeException ignored) {
 			return fallback == null ? 0 : fallback;
 		}
+	}
+
+	/**
+	 * 端口框显示「生效值」，而不是 json 里的原始值。
+	 *
+	 * <p>手改文件写成 70000 时，实际生效的是 65535；直接回显 70000 等于界面在说谎——
+	 * 用户以为改的是 70000，重启后还是 65535，无从解释。</p>
+	 *
+	 * <p>不能直接夹到 1–65535：{@code 0} 表示「自动分配」，夹成 1 会把语义改掉。</p>
+	 */
+	private static String shownPort(Integer port) {
+		if (port == null || port == 0) {
+			return "0";
+		}
+		return String.valueOf(Math.max(1, Math.min(65535, port)));
 	}
 
 	/** 小数项的显示文本：整数省略小数点后的零，其余原样。 */

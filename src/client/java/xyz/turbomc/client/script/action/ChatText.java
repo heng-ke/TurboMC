@@ -2,6 +2,7 @@ package xyz.turbomc.client.script.action;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * 聊天文本清洗。
@@ -42,6 +43,14 @@ public final class ChatText {
 	 * 表现和「非法聊天字符」不同，但同样是掉线。所以两个上限都要满足。</p>
 	 */
 	public static final int MAX_BYTES = MAX_LENGTH * 3;
+
+	/**
+	 * 连续空格的折叠规则。
+	 *
+	 * <p>预编译而不是内联 {@code replaceAll}：聊天是高频路径（服务端广播 + 脚本主动发送），
+	 * 内联写法每次调用都会重新 {@code Pattern.compile} 一次，纯属白付的编译开销。</p>
+	 */
+	private static final Pattern MULTI_SPACE = Pattern.compile(" {2,}");
 
 	/** 截断标记：让玩家知道后半段没了，而不是以为模型只回了这么多。 */
 	private static final String ELLIPSIS = "…";
@@ -86,7 +95,7 @@ public final class ChatText {
 		}
 		String text = out.toString().trim();
 		// 换行折成空格后常留下「话  。」这种双空格
-		return text.replaceAll(" {2,}", " ");
+		return MULTI_SPACE.matcher(text).replaceAll(" ");
 	}
 
 	/** 一个码点按 UTF-8 编码后的字节数。 */

@@ -7,6 +7,8 @@ import com.google.gson.JsonParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -23,6 +25,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 /**
@@ -52,6 +55,14 @@ public final class AiService {
 	 * 接口返回 400，整轮失败，原因还埋在响应体里。8000 字符对聊天场景绰绰有余。</p>
 	 */
 	private static final int MAX_PROMPT_CHARS = 8000;
+	/**
+	 * 单次响应体的读取上限。
+	 *
+	 * <p>正常 {@code chat/completions} 响应远小于此（{@code maxTokens} 默认 300），4 MB 是
+	 * 「可把 maxTokens 调到很大」与「错误配置指向大文件」之间的折中：不是为了省内存，
+	 * 而是不让一个可配的 URL 决定堆的上限。</p>
+	 */
+	private static final int MAX_RESPONSE_BYTES = 4 << 20;
 	/** 并发上限的硬顶：配置里再大也按这个算，避免脚本写错时开出几十个线程。 */
 	private static final int MAX_CONCURRENT_LIMIT = 16;
 
@@ -78,6 +89,25 @@ public final class AiService {
 		public boolean configured() {
 			return baseUrl != null && !baseUrl.isBlank()
 					&& model != null && !model.isBlank();
+		}
+
+		/**
+		 * 覆盖 record 的默认实现。
+		 *
+		 * <p>默认的 {@code toString()} 会把每个分量原样拼进字符串，包括 {@code apiKey}。
+		 * 带密钥的类型应该默认安全，而不是靠「以后别把它打进日志」来保证——
+		 * 一行 {@code LOG.debug("ai = {}", settings)} 就足以泄露。</p>
+		 */
+		@Override
+		public String toString() {
+			return "Settings[baseUrl=" + baseUrl
+					+ ", apiKey=" + (apiKey == null || apiKey.isEmpty() ? "" : "***")
+					+ ", model=" + model
+					+ ", temperature=" + temperature
+					+ ", maxTokens=" + maxTokens
+					+ ", timeoutMs=" + timeoutMs
+					+ ", historyTurns=" + historyTurns
+					+ ", maxConcurrent=" + maxConcurrent + "]";
 		}
 	}
 
@@ -141,7 +171,19 @@ public final class AiService {
 
 	private final Map<String, Session> sessions = new ConcurrentHashMap<>();
 	/** key 为请求 id；完成或取消后移除。{@link #isDone(String)} 就是查这里。 */
-	private final Map<String, CompletableFuture<HttpResponse<String>>> inFlight = new ConcurrentHashMap<>();
+	private final Map<String, CompletableFuture<HttpResponse<InputStream>>> inFlight = new ConcurrentHashMap<>();
+
+	/**
+	 * 会话状态版本：{@link #replies()} 的内容每变一次就自增，只增不减。
+	 *
+	 * <p>唯一用途是给快照当「变了才重建」的判据——{@code SnapshotPublisher} 每 tick 都要
+	 * 一份 ai 回复表，而它绝大多数帧不变。</p>
+	 *
+	 * <p><b>维护约束</b>：任何改写 {@code session.last} 的地方都必须调 {@link #touch()}，
+	 * 否则快照会停在旧值。目前只有 {@code ask / complete / reset / system / cancelAll /
+	 * invalidate} 六处，改动那几个方法时别漏。</p>
+	 */
+	private final AtomicLong stateVersion = new AtomicLong();
 
 	private volatile Supplier<Settings> settingsProvider = () -> Settings.DISABLED;
 	/** 是否调用过 {@link #ask}。用来区分「从没用过 AI」和「用了但没配好」。 */
@@ -224,6 +266,7 @@ public final class AiService {
 			// 新一轮开始，上一轮的回复立刻失效：
 			// 否则本次失败时，脚本里的「会话 X 的最后回复」会把上一次的答案当成这次的
 			session.last = "";
+			touch();
 			if (session.pending != null) {
 				// 排队会让历史顺序与服务端实际处理顺序错开，这里选择直接失败
 				session.lastError = "上一轮还没结束";
@@ -248,6 +291,16 @@ public final class AiService {
 			HttpRequest request;
 			try {
 				request = buildRequest(settings, session, prompt);
+			} catch (IllegalArgumentException e) {
+				// 地址写错是配置问题，不是网络问题：把原因原样放进 lastError，
+				// 否则 HUD 只显示「请求构造失败」，用户不知道该去改哪一项
+				session.pending = null;
+				session.pendingSince = 0;
+				String reason = e.getMessage();
+				session.lastError = reason == null || reason.isBlank() ? "请求构造失败" : reason;
+				session.lastAt = System.currentTimeMillis();
+				LOG.warn("[ai] 配置错误：{}", e.toString());
+				return null;
 			} catch (RuntimeException e) {
 				session.pending = null;
 				session.pendingSince = 0;
@@ -256,9 +309,9 @@ public final class AiService {
 				LOG.warn("[ai] 请求构造失败：{}", e.toString());
 				return null;
 			}
-			CompletableFuture<HttpResponse<String>> future;
+			CompletableFuture<HttpResponse<InputStream>> future;
 			try {
-				future = client(settings).sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+				future = client(settings).sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
 			} catch (RuntimeException e) {
 				session.pending = null;
 				session.pendingSince = 0;
@@ -268,7 +321,11 @@ public final class AiService {
 				return null;
 			}
 			inFlight.put(id, future);
-			future.whenComplete((response, error) -> complete(id, key, session, prompt, response, error));
+			// 历史轮数在这里（主线程）就固定下来：complete() 跑在 I/O 线程上，
+			// 不能再回头去读可变的配置对象
+			int historyTurns = settings.historyTurns();
+			future.whenComplete((response, error) ->
+					complete(id, key, session, prompt, historyTurns, response, error));
 			return id;
 		}
 	}
@@ -276,6 +333,16 @@ public final class AiService {
 	/** 请求是否已经有结论（成功、失败、超时、被取消都算）。 */
 	public boolean isDone(String requestId) {
 		return requestId == null || !inFlight.containsKey(requestId);
+	}
+
+	/** 会话状态版本；调用方拿它判断「要不要重建缓存」。 */
+	public long version() {
+		return stateVersion.get();
+	}
+
+	/** 标脏：{@code session.last} 有任何变化后调用。 */
+	private void touch() {
+		stateVersion.incrementAndGet();
 	}
 
 	/** 会话的最近一次成功回复；没有或上一次失败则为空串。 */
@@ -325,6 +392,7 @@ public final class AiService {
 			session.lastCostMs = 0;
 			session.lastPrompt = "";
 		}
+		touch();
 	}
 
 	/**
@@ -343,6 +411,7 @@ public final class AiService {
 			session.lastCostMs = 0;
 			session.lastPrompt = "";
 		}
+		touch();
 	}
 
 	/**
@@ -352,14 +421,15 @@ public final class AiService {
 	 * 里的连接不取消就是泄漏。</p>
 	 */
 	public void cancelAll() {
-		for (Map.Entry<String, CompletableFuture<HttpResponse<String>>> entry : inFlight.entrySet()) {
-			CompletableFuture<HttpResponse<String>> future = entry.getValue();
+		for (Map.Entry<String, CompletableFuture<HttpResponse<InputStream>>> entry : inFlight.entrySet()) {
+			CompletableFuture<HttpResponse<InputStream>> future = entry.getValue();
 			if (future != null) {
 				future.cancel(true);
 			}
 		}
 		inFlight.clear();
 		sessions.clear();
+		touch();
 	}
 
 	/**
@@ -426,22 +496,46 @@ public final class AiService {
 		}
 	}
 
-	private void complete(String id, String key, Session session, String prompt,
-						  HttpResponse<String> response, Throwable error) {
+	/**
+	 * 请求结束时的收尾，运行在 HTTP 回调线程上。
+	 *
+	 * <p>{@code historyTurns} 是发起请求时在<b>主线程</b>读到的值，随回调一起带进来。
+	 * 这里不再读 {@code settingsProvider}：那是可变的配置对象，主线程随时可能在改，
+	 * 从 I/O 线程读既不保证可见性，也让「这一轮按几轮历史裁剪」取决于回调时机。</p>
+	 */
+	private void complete(String id, String key, Session session, String prompt, int historyTurns,
+						  HttpResponse<InputStream> response, Throwable error) {
 		String reply = null;
 		String failure;
+		// 响应体只读一次，且限量：baseUrl 可配，指向的不一定是 OpenAI——一个错误配置
+		// 指向大文件就能把整段内容读进堆。下面所有判断都复用这一份 body。
+		String body = null;
 		if (error != null) {
 			failure = describe(error);
+			// 有异常仍可能带着响应（极少见），流不关会占住连接
+			closeQuietly(response);
 		} else if (response == null) {
 			failure = "没有响应";
-		} else if (response.statusCode() / 100 != 2) {
-			failure = "HTTP " + response.statusCode() + " " + truncate(response.body(), 200);
 		} else {
+			String readError = null;
 			try {
-				reply = parseContent(response.body());
-				failure = null;
+				body = readBody(response);
+			} catch (IOException e) {
+				readError = e.getMessage() == null ? e.toString() : e.getMessage();
 			} catch (RuntimeException e) {
-				failure = "响应解析失败：" + e.getMessage();
+				readError = e.toString();
+			}
+			if (readError != null) {
+				failure = "响应读取失败：" + readError;
+			} else if (response.statusCode() / 100 != 2) {
+				failure = "HTTP " + response.statusCode() + " " + truncate(body, 200);
+			} else {
+				try {
+					reply = parseContent(body);
+					failure = null;
+				} catch (RuntimeException e) {
+					failure = "响应解析失败：" + e.getMessage();
+				}
 			}
 		}
 
@@ -453,35 +547,41 @@ public final class AiService {
 			reply = null;
 			// finish_reason 是判断「为什么空」的关键：length = token 不够（推理模型常见），
 			// content_filter = 被拦截。只写进日志与面板，不长篇堆到 HUD 上
-			String finish = finishReason(response == null ? null : response.body());
+			String finish = finishReason(body);
 			failure = "空回复（接口返回 2xx 但 content 为空"
 					+ (finish.isEmpty() ? "" : "，finish_reason=" + finish) + "）";
 		}
 		String reason = reply == null
 				? (emptyReply ? "空回复" : shortReason(response, error))
 				: "";
-		synchronized (session) {
-			session.lastCostMs = session.pendingSince > 0 ? now - session.pendingSince : 0;
-			session.pendingSince = 0;
-			session.lastAt = now;
-			session.pending = null;
-			if (reply != null) {
-				session.last = reply;
-				session.lastError = "";
-				appendHistory(session, prompt, reply);
-			} else {
-				// 失败时清空：宁可让脚本拿到空串，也不要它把上一次的旧回复当成这一次的
-				session.last = "";
-				// 原因要留下来：HUD 与面板靠它回答「为什么没回话」。
-				// 存的是短原因（超时 / HTTP 401 / 连接失败），完整异常链只在日志里
-				session.lastError = reason == null || reason.isBlank() ? "未知失败" : reason;
-				// 取消是切包/停引擎的预期行为，不是故障——照着打 warn 会把真错误淹掉
-				if (!isCancellation(error)) {
-					LOG.warn("[ai] 会话「{}」请求失败：{}", key, failure);
+		// remove 必须在 finally 里：块内任何 RuntimeException（appendHistory 拿到 null 等）
+		// 都会跳过它，而这个 id 一旦留下，脚本侧 ai: 等待永久挂起，还白占一个并发槽位
+		try {
+			synchronized (session) {
+				session.lastCostMs = session.pendingSince > 0 ? now - session.pendingSince : 0;
+				session.pendingSince = 0;
+				session.lastAt = now;
+				session.pending = null;
+				if (reply != null) {
+					session.last = reply;
+					session.lastError = "";
+					appendHistory(session, prompt, reply, historyTurns);
+				} else {
+					// 失败时清空：宁可让脚本拿到空串，也不要它把上一次的旧回复当成这一次的
+					session.last = "";
+					// 原因要留下来：HUD 与面板靠它回答「为什么没回话」。
+					// 存的是短原因（超时 / HTTP 401 / 连接失败），完整异常链只在日志里
+					session.lastError = reason == null || reason.isBlank() ? "未知失败" : reason;
+					// 取消是切包/停引擎的预期行为，不是故障——照着打 warn 会把真错误淹掉
+					if (!isCancellation(error)) {
+						LOG.warn("[ai] 会话「{}」请求失败：{}", key, failure);
+					}
 				}
 			}
+			touch();
+		} finally {
+			inFlight.remove(id);
 		}
-		inFlight.remove(id);
 	}
 
 	/** 取 {@code choices[0].finish_reason}；读不到返回空串。 */
@@ -511,7 +611,7 @@ public final class AiService {
 	 * <p>完整异常链（{@code CompletionException：java.net.http.HttpTimeoutException: ...}）
 	 * 只写日志；HUD 一行放不下，玩家也不需要类名。这里归成几类人话。</p>
 	 */
-	private static String shortReason(HttpResponse<String> response, Throwable error) {
+	private static String shortReason(HttpResponse<InputStream> response, Throwable error) {
 		if (error != null) {
 			if (isCancellation(error)) {
 				return "已取消";
@@ -545,7 +645,8 @@ public final class AiService {
 	}
 
 	/** 取消会被包装成 {@code CompletionException}，所以要顺着 cause 链找。 */
-	private static boolean isCancellation(Throwable error) {		Throwable current = error;
+	private static boolean isCancellation(Throwable error) {
+		Throwable current = error;
 		for (int depth = 0; current != null && depth < 8; depth++) {
 			if (current instanceof java.util.concurrent.CancellationException) {
 				return true;
@@ -555,9 +656,12 @@ public final class AiService {
 		return false;
 	}
 
-	private void appendHistory(Session session, String prompt, String reply) {
-		Settings settings = settingsProvider.get();
-		int turns = settings == null ? Settings.DISABLED.historyTurns() : settings.historyTurns();
+	/**
+	 * 追加一轮对话到会话历史。
+	 *
+	 * @param turns 发起请求时的 {@code historyTurns} 快照；{@code <= 0} 表示不带历史
+	 */
+	private static void appendHistory(Session session, String prompt, String reply, int turns) {
 		if (turns <= 0) {
 			// 明确要求「不带历史」：不存，也就没有裁剪问题
 			session.history.clear();
@@ -615,7 +719,18 @@ public final class AiService {
 		if (!base.endsWith("/chat/completions")) {
 			base = base + "/chat/completions";
 		}
-		return URI.create(base);
+		URI uri = URI.create(base);
+		// baseUrl 来自配置文件，可被外部编辑。不校验 scheme 的话，file: / jar: 这类地址
+		// 会一路走到 HttpClient 才失败，用户看到的是「请求失败」，而原因其实是配置写错。
+		String scheme = uri.getScheme();
+		if (scheme == null || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))) {
+			throw new IllegalArgumentException(
+					"AI 地址必须是 http/https：" + (scheme == null ? "缺少协议头" : scheme));
+		}
+		if (uri.getHost() == null || uri.getHost().isEmpty()) {
+			throw new IllegalArgumentException("AI 地址缺少主机名：" + base);
+		}
+		return uri;
 	}
 
 	/** 从 OpenAI 兼容响应里取第一段回复。 */
@@ -708,6 +823,7 @@ public final class AiService {
 		synchronized (session) {
 			session.last = "";
 		}
+		touch();
 	}
 
 	/** 截断过长的输入；按码点边界切，不留半个代理对。 */
@@ -729,6 +845,34 @@ public final class AiService {
 		}
 		String message = error.getMessage();
 		return error.getClass().getSimpleName() + (message == null ? "" : "：" + message);
+	}
+
+	/**
+	 * 限量读取响应体。
+	 *
+	 * <p>用 {@code readNBytes(MAX + 1)} 而不是先看 {@code Content-Length}：后者可被服务端
+	 * 少报，只有真读才算数。超限时抛异常而不是截断——半截 JSON 只会变成一条更难懂的解析错误。</p>
+	 */
+	private static String readBody(HttpResponse<InputStream> response) throws IOException {
+		try (InputStream in = response.body()) {
+			byte[] data = in.readNBytes(MAX_RESPONSE_BYTES + 1);
+			if (data.length > MAX_RESPONSE_BYTES) {
+				throw new IOException("响应超过 " + MAX_RESPONSE_BYTES + " 字节");
+			}
+			return new String(data, StandardCharsets.UTF_8);
+		}
+	}
+
+	/** 异常分支里响应对象仍可能存在；流没被读走就必须显式关，否则占住连接。 */
+	private static void closeQuietly(HttpResponse<InputStream> response) {
+		if (response == null) {
+			return;
+		}
+		try {
+			response.body().close();
+		} catch (IOException | RuntimeException ignored) {
+			// 关不掉不影响结论
+		}
 	}
 
 	private static String truncate(String text, int limit) {

@@ -20,6 +20,14 @@ public final class SelfChatEcho {
 	private static final long WINDOW_MS = 3000L;
 	/** 未回收登记的上限，防止脚本高频刷屏时无限堆积。 */
 	private static final int MAX_PENDING = 16;
+	/**
+	 * 允许「子串命中」的最短文本长度。
+	 *
+	 * <p>短文本一律只认整串相等：脚本发一句 {@code hi}，3 秒窗口内任何含 {@code hi}
+	 * 的消息（{@code this}、{@code hint}）都会被当成回声吞掉。长文本仍保留子串匹配，
+	 * 因为服务端可能给消息加前后缀。</p>
+	 */
+	private static final int MIN_SUBSTRING_LENGTH = 8;
 
 	private record Sent(String text, long at) {
 	}
@@ -54,12 +62,27 @@ public final class SelfChatEcho {
 		prune();
 		for (var iterator = PENDING.iterator(); iterator.hasNext(); ) {
 			Sent sent = iterator.next();
-			if (incoming.contains(sent.text())) {
+			String text = sent.text();
+			// 先整串比（去掉服务端加的「<玩家名> 」前缀后），不中再退回子串。
+			// 子串只对长文本开放：见 MIN_SUBSTRING_LENGTH 的理由。
+			if (stripSender(incoming).equals(text)
+					|| (text.length() >= MIN_SUBSTRING_LENGTH && incoming.contains(text))) {
 				iterator.remove();
 				return true;
 			}
 		}
 		return false;
+	}
+
+	/** 去掉「{@code <玩家名> }」前缀；没有则原样返回。 */
+	private static String stripSender(String incoming) {
+		if (incoming.startsWith("<")) {
+			int close = incoming.indexOf("> ");
+			if (close > 0) {
+				return incoming.substring(close + 2);
+			}
+		}
+		return incoming;
 	}
 
 	private static void prune() {

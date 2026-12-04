@@ -35,6 +35,14 @@ public final class ChatState {
 	private static int next;
 	/** 已存条数，最多 {@link #CAPACITY}。 */
 	private static int size;
+	/**
+	 * 内容版本：每次 {@link #record} / {@link #clear} 自增，只增不减。
+	 *
+	 * <p>给外部缓存当「变了才重建」的判据（例如 {@code SnapshotPublisher} 每 tick 都要
+	 * 一份 chat.history，而它 20 Hz 里绝大多数帧没有变化）。{@code volatile} 是为了让
+	 * 写入方（网络线程）的更新对读取方（渲染/主线程）立即可见，不必再抢 LOCK。</p>
+	 */
+	private static volatile int version;
 
 	private ChatState() {
 	}
@@ -48,7 +56,13 @@ public final class ChatState {
 			if (size < CAPACITY) {
 				size++;
 			}
+			version++;
 		}
+	}
+
+	/** 内容版本；调用方拿它判断「要不要重建缓存」。 */
+	public static int version() {
+		return version;
 	}
 
 	/** 最近一条聊天；从未收到过则为空串。 */
@@ -84,6 +98,7 @@ public final class ChatState {
 			}
 			next = 0;
 			size = 0;
+			version++;
 		}
 	}
 }

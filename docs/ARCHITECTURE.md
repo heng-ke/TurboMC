@@ -436,6 +436,24 @@ TurboWarp 扩展的 opcode 由「扩展 id + 下划线 + 积木名」组成，�
 （新签名），`ChatGate` 管不着，由它按「发送时登记、收到时抵消」拦掉，
 避免「当聊天包含 X → 回复含 X 的聊天」形成无限回路。
 
+**登记在「真正发出那一刻」**（`sendChatNow`），不在入队时：超长文本会分段按间隔发送，
+入队时登记的话，排到第 4 段时第一条早已超出 3 秒窗口。登记上限 16 与队列容量
+（`maxSegments × 2`）对齐。
+
+**判定规则**：先剥掉服务端加的 `<玩家名> ` 前缀做整串比较；不中时，只有文本长度 ≥ 8
+才退回子串匹配。阈值是给 `hi` 这类短句设的——3 秒窗口内任何含 `hi` 的消息（`this`、
+`hint`）都会被误当回声吞掉。命中即抵消一条登记，同一条只吞一次。
+
+**已知限制（有意不修）**：代理服把聊天包成 system 消息下发时，正文常是 `名字: 内容`
+形态，而 `stripSender` 只认 `<名字> `，所以短消息在该通道不再被判为回声。触发条件需
+三者同时成立——开了 `chatFromServerMessages`、代理服消息带名字前缀、脚本发的是短句；
+默认配置下这个通道是关的。修法（词边界匹配）要额外处理 CJK 边界（汉字也是字母，
+`你好` 在 `你好啊` 中不构成边界），收益低于风险，决定保持现状，见 BACKLOG X-51。
+
+**发送者门**：`CHAT` 通道只在 `sender == null || isSelf(sender)` 时才做回声判定——
+别人的消息哪怕包含脚本刚发的内容也不该被吞。`sender` 为空的通道（代理转发、无档案）
+无从判断身份，只能靠文本匹配兜底。
+
 ### 12. 不提供攻击积木
 
 `interactionManager.attackEntity` 发的包和玩家左键完全相同，但**自己选目标**这条路走不通：
@@ -927,6 +945,15 @@ Gson 用 Unsafe 建实例、**不执行字段初始化器**，所以 json 缺 `a
 VM 单帧预算 `vmBudgetMs()`（1–16 ms），HUD 监视器列表行数 `monitorListItems()`（1–20），
 AI 温度保存时归一（非有限值 → 0.7，范围 `[0,2]`）；Origin 白名单读取时去空白、丢弃空项。
 
+**写盘是原子的**：`save()` 先写同目录临时文件，再 `ATOMIC_MOVE` 覆盖；文件系统不支持原子
+移动（部分网络盘 / 非 NTFS）时退回普通覆盖。直接写目标文件时被强杀或崩溃会留下半截 JSON，
+而 `load()` 对半截 JSON 只能回退默认值——与 `PackStore.copyInto` / `writeIndex` 同一套写法。
+
+**损坏的配置先留证再重建**：`load()` 失败时把原文件改名为 `<name>.corrupt-<时间戳>`，
+再写一份干净的默认配置回去。改名失败（被杀软或另一个实例占用）时**不写盘**——宁可这次
+继续失败，也不能把唯一的现场抹掉。不做这一步，下一次保存会把损坏文件整份覆盖，
+用户只会看到「改过的设置过一会儿就变回去」，日志里也只有一行读取失败。
+
 **模组菜单按「作用主题」分页，不按配置段分页**：常规 / 脚本引擎 / 显示 / 聊天 / 寻路 /
 AI 对话 / 开发者 / 按键权限，共八页。同一主题的项必须在同一页——「走向」的显示开关与
 精度参数都在「寻路」，HUD 的位置、气泡、列表、画框与 AI 结论都在「显示」；否则使用者
@@ -1293,6 +1320,17 @@ S→C {"t":"stopped"} | {"t":"pong"} | {"t":"evicted"} | {"t":"snap",...} | {"t"
 **耐久百分比用 `round(remaining * 1000 / max) / 10`**，与游戏内同一算式。浮点除再乘 100
 会差 0.1，「耐久 > 50」这类判断会偶发不成立——这类偏差最难查。
 
+**按版本号分块缓存**：`chat.history` 与 `ai` 两块变化远慢于 20 Hz，数据源各自维护自增版本
+（`ChatState.version()` / `AiService.version()`），版本不变就复用上一帧的 `JsonArray` /
+`JsonObject`。缓存实例跨帧共享，**任何调用方都不得对它们做 `add` / `remove`**。
+其余块（`inv` / `me` / `worldInfo` / `players` / `ents`）本来就按 tick 变化，缓存必然 miss，不做。
+`AiService.version()` 靠人工标脏：任何改写 `session.last` 的方法都要调 `touch()`，漏了会让
+快照停在旧值。
+
+**对端消费不过来时丢帧**：`tick()` 在采集之前先看 `outQueue.size()`，超过
+`MAX_PENDING_SNAPSHOTS`（64 帧 ≈ 3 秒）就跳过这一帧——连采集都省。快照是全量的，
+丢一帧不丢状态；这里不是增量协议。
+
 ### 7.5 事件与帽子
 
 `ScriptEngine.fire / fireScreen / fireKey / fireChat / fireServerChat` 各加一个 `REMOTE` 分支，
@@ -1436,6 +1474,14 @@ opcode(args, util) { return this.__tmc('turbomc_x', [args.A, args.B], 'command',
 | TurboWarp Desktop | RPC **可用**（`tw-editor://.`，p50 0.5ms）；画面 `NotSupportedError`（主进程无 display media handler） |
 | Origin 白名单 | 默认只有 TurboWarp 官方站、桌面版与 `http://localhost:*` / `http://127.0.0.1:*`——**不含任何个人站点，也不含 `null`**（那是 `file://` 页面，等于「下载一个 HTML 双击打开就能接管游戏」，需要时手动加一行）。ModMenu「开发者」页的「允许的来源」列表直接显示这份出厂值，可增删；整份清空后保存回到出厂值。**改动下一 tick 生效，不需要重开监听**：握手读的是主线程维护的快照（`allowedOrigins`），删掉某个来源还会断开它正在用的连接 |
 | 绑定 | 只绑 `127.0.0.1`，不做跨机；单控制者，新连接接管时旧连接收 `evicted` |
+| 入站帧上限 | `Draft_6455` 的 `maxFrameSize` 默认是 `Integer.MAX_VALUE`，**等于不设限**——必须显式传 `MAX_INBOUND_FRAME_BYTES`（1 MB）。该上限只作用于解码路径，出站的全量快照不受影响 |
+| 出站背压 | 见 §7.4：`outQueue` 积压超过 64 帧就丢当帧快照 |
+
+**loopback + Origin 白名单不是对本地原生进程的边界。** Origin 只由浏览器强制，任何本机
+进程都能伪造或干脆不发；白名单挡的是「网页」，不是「程序」。所以入站帧必须有独立的尺寸
+上界、出站必须有背压——这两条不是可选的加固，而是这个威胁模型的直接推论。同理，`baseUrl`
+这类来自配置的地址在进入 `HttpClient` 之前就要校验 scheme 与主机名，并把失败归为
+「配置错误」而不是「请求失败」：真机上两者都只表现为一句「请求失败」，查不出来。
 
 **`permissions.query` 的状态 ≠ 是否被拦**。Desktop 的 `loopback-network` 报 `denied` 却仍能连——
 LNA 在网络栈按地址空间判定，权限查询读的是另一套视图。实测比读文档可靠。
@@ -1545,6 +1591,9 @@ JAVA_HOME=~/.jdks/ms-25.0.5.0.2 ./gradlew build
 | `JsonCoreParityTest` | JSON 唯一实现的回归：运行时副本与源码逐字一致；在 Rhino 1.7.15 里跑 134 条用例并与迁移基线比对（见 §7.6） |
 | `SnapshotJsonTest` | 快照 JSON 形状：键集合与 `*_KEYS` 逐项相等、键顺序、扁平结构、数值格式、转义、空数据给 `{}` / `[]` |
 | `SnapshotKeysDocTest` | 键名三处一致：`Snapshots` 清单 ↔ `turbowarp/README.md` 键行 ↔ 编辑器 stub |
+| `RemoteOriginTest` | Origin 白名单的两种规则形态：精确 / 端口通配、大小写口径一致、`null` 只匹配字面量、空白名单拒绝 |
+| `AiEndpointTest` | AI 端点拼接：尾斜杠、已含 `/chat/completions`、scheme 仅 http/https、缺协议头 / 主机名一律拒绝 |
+| `AiSettingsTest` | `Settings.toString()` 不泄露 `apiKey`，其余分量仍可读 |
 
 > 这张表要跟着测试类一起改：**列漏了就等于「没有」，下一轮盘点会照着它误判缺口**
 > （2026-11-22 的 CI 缺口核查里，三项「无自动化」的误判就是只有 10 个类上榜导致的）。

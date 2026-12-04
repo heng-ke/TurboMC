@@ -12,6 +12,7 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -662,7 +663,35 @@ public final class TurboMCConfig {
 			}
 			TurboMC.LOGGER.info("配置已加载: {}", PATH);
 		} catch (Exception e) {
-			TurboMC.LOGGER.error("配置读取失败，保持默认值: {}", PATH, e);
+			TurboMC.LOGGER.error("配置读取失败: {}", PATH, e);
+			recoverCorrupt();
+		}
+	}
+
+	/**
+	 * 配置损坏时的自救：把原文件改名留证，再写一份可用的默认配置回去。
+	 *
+	 * <p>不这么做的话，损坏文件会被下次 {@link #save()} 整份覆盖——现场证据没了，而用户
+	 * 只会看到「改过的设置过一会儿就变回去」。改名失败（被杀软或另一个实例占用）时
+	 * <b>不写盘</b>：宁可让这次继续失败，也不能把唯一的现场抹掉。</p>
+	 */
+	private static void recoverCorrupt() {
+		Path backup = PATH.resolveSibling(
+				PATH.getFileName() + ".corrupt-" + System.currentTimeMillis());
+		boolean preserved;
+		try {
+			Files.move(PATH, backup, StandardCopyOption.REPLACE_EXISTING);
+			preserved = true;
+			TurboMC.LOGGER.warn("已把损坏的配置移到 {}，回退默认值", backup.getFileName());
+		} catch (IOException moveFailed) {
+			preserved = false;
+			TurboMC.LOGGER.warn("损坏配置备份失败，本次不覆盖原文件: {}", moveFailed.toString());
+		}
+		instance = new TurboMCConfig();
+		instance.normalizeSections();
+		if (preserved) {
+			// 只在证据已保全时才写干净的回去，避免下次启动再走一遍这条路径
+			save();
 		}
 	}
 
@@ -688,21 +717,42 @@ public final class TurboMCConfig {
 	}
 
 	public static void save() {
+		Path temp = null;
 		try {
-			Files.createDirectories(PATH.getParent());
+			Path parent = PATH.getParent();
+			Files.createDirectories(parent);
 			// 非有限温度（手改 json 或历史配置留下的）会让 Gson 直接抛 IllegalArgumentException，
 			// 表现为「点保存就炸」；写盘前先收敛成默认值
 			if (instance.ai != null && instance.ai.temperature != null
 					&& !Double.isFinite(instance.ai.temperature)) {
 				instance.ai.temperature = 0.7;
 			}
-			try (Writer writer = Files.newBufferedWriter(PATH, StandardCharsets.UTF_8)) {
+			// 先写临时文件再原子替换：直接写目标文件时被强杀 / 崩溃会留下半截 JSON，
+			// 而 load() 对半截 JSON 只能回退默认值。与 PackStore.copyInto / writeIndex 同一套写法。
+			temp = Files.createTempFile(parent, ".turbomc-config", ".tmp");
+			try (Writer writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
 				GSON.toJson(instance, writer);
 			}
+			try {
+				Files.move(temp, PATH,
+						StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+			} catch (IOException atomicUnsupported) {
+				// 部分网络盘 / 非 NTFS 不支持原子移动，退回普通覆盖
+				Files.move(temp, PATH, StandardCopyOption.REPLACE_EXISTING);
+			}
+			temp = null; // 已成功移动，不需要清理
 		} catch (IOException e) {
 			TurboMC.LOGGER.error("配置写入失败: {}", PATH, e);
 		} catch (IllegalArgumentException e) {
 			TurboMC.LOGGER.error("配置序列化失败（含非法数值）: {}", PATH, e);
+		} finally {
+			if (temp != null) {
+				try {
+					Files.deleteIfExists(temp);
+				} catch (IOException ignored) {
+					// 临时文件清理失败不影响结论
+				}
+			}
 		}
 	}
 }

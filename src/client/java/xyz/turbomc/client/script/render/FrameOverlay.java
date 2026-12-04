@@ -10,6 +10,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import xyz.turbomc.client.config.TurboMCConfig;
 
+import static xyz.turbomc.client.script.render.LineBox.edge;
+
 /**
  * 「画框」积木的显示层：保存最近若干次调用的范围，并在每帧把它们画成线框。
  *
@@ -42,7 +44,6 @@ public final class FrameOverlay {
 	 */
 	private static final double RENDER_DISTANCE = 256.0;
 	private static final double RENDER_DISTANCE_SQ = RENDER_DISTANCE * RENDER_DISTANCE;
-	private static final float LINE_WIDTH = 2.0f;
 
 	/** 渲染失败后的冷却，理由同 {@link PathRenderer}：一帧抛一次会把日志刷爆。 */
 	private static final long RETRY_COOLDOWN_NANOS = 5_000_000_000L;
@@ -197,13 +198,5 @@ public final class FrameOverlay {
 		edge(vertices, entry, x1, y0, z0, x1, y1, z0, color);
 		edge(vertices, entry, x1, y0, z1, x1, y1, z1, color);
 		edge(vertices, entry, x0, y0, z1, x0, y1, z1, color);
-	}
-
-	private static void edge(VertexConsumer vertices, MatrixStack.Entry entry,
-			double ax, double ay, double az, double bx, double by, double bz, int color) {
-		vertices.vertex(entry, (float) ax, (float) ay, (float) az)
-				.color(color).normal(entry, 0f, 1f, 0f).lineWidth(LINE_WIDTH);
-		vertices.vertex(entry, (float) bx, (float) by, (float) bz)
-				.color(color).normal(entry, 0f, 1f, 0f).lineWidth(LINE_WIDTH);
 	}
 }

@@ -77,7 +77,9 @@ public final class GameActions {
 	 * <p>聊天不走这里了：它由 {@link ChatQueue} 按 tick 排队，间隔可配置，
 	 * 且同帧的第二次调用不再被静默丢弃。</p>
 	 */
-	private static long lastChatSlot = Long.MIN_VALUE;
+	private static long lastChatSlotNanos = Long.MIN_VALUE;
+	/** 聊天节流的时间槽宽度：50 ms，即最多 20 条/秒。 */
+	private static final long CHAT_SLOT_NANOS = 50_000_000L;
 
 	/** 聊天清洗的提示只打一次：模型每轮都可能带换行，逐条刷日志只会淹掉真正的问题。 */
 	private static boolean warnedChatSanitize;
@@ -235,13 +237,17 @@ public final class GameActions {
 	 *
 	 * <p>循环节流关闭时一个 tick 能跑很多轮，若脚本里写「在聊天栏说」，
 	 * 几百条消息会在同一帧涌出，服务端判定为刷屏直接断开连接。</p>
+	 *
+	 * <p><b>用单调时钟</b>：{@code System.currentTimeMillis()} 会被 NTP 校时、手动改时间、
+	 * 休眠唤醒影响。回拨=时间槽倒退，节流直接失效（突发放行）；前跳=时间槽跨过多个 50ms，
+	 * 同样失效。这里要表达的是「每 50ms 一次」，只有 {@code nanoTime} 能保证这一点。</p>
 	 */
 	private static boolean chatThrottled() {
-		long slot = System.currentTimeMillis() / 50L;
-		if (slot == lastChatSlot) {
+		long slot = System.nanoTime() / CHAT_SLOT_NANOS;
+		if (slot == lastChatSlotNanos) {
 			return true;
 		}
-		lastChatSlot = slot;
+		lastChatSlotNanos = slot;
 		return false;
 	}
 

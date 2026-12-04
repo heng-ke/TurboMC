@@ -59,6 +59,15 @@ public final class ScriptHudElement implements HudElement {
 	private String cachedSpeechJson;
 	private JsonArray cachedSpeech;
 
+	/**
+	 * 状态行（含故障原因行）的缓存：内容没变就不重建 Text、不重做 trimToWidth。
+	 *
+	 * <p>与 {@link #pathCacheKey} 同构。key 由「参与这两行渲染的全部值」拼成，
+	 * 状态与原因都不变时命中率接近 100%。</p>
+	 */
+	private String cachedHeaderKey;
+	private List<Row> cachedHeaderRows = List.of();
+
 	/** 列表监视器的解析缓存：名字 → 上一次的原始 JSON 与解析结果。 */
 	private final Map<String, ListCache> listCache = new java.util.HashMap<>();
 
@@ -150,16 +159,27 @@ public final class ScriptHudElement implements HudElement {
 			case LOAD_FAILED, RUNTIME_ERROR -> "\u2715 ";
 			default -> "\u25CB ";
 		};
-		rows.add(new Row(
-				Text.literal(textRenderer.trimToWidth(prefix + engine.hudLine(), MAX_WIDTH)),
-				engine.statusColor()));
 		// 故障原因单独一行：挤在状态行里会被宽度裁掉，等于没显示。
 		// 远程会话的 detail 只有「实例 · 端口」，hudLine() 已经把它拼在状态行里了，
 		// 再单列一行就是同一句话打两遍。
 		String detail = engine.statusDetail().getString();
-		if (!detail.isEmpty() && engine.status() != ScriptEngine.Status.REMOTE) {
-			rows.add(new Row(Text.literal(textRenderer.trimToWidth(detail, MAX_WIDTH)), engine.statusColor()));
+		// 这两行每帧都要 trimToWidth（量宽），而它们绝大多数帧不变。
+		// key 由「参与渲染的全部值」拼成，key 不变就复用上一帧的 Row——与 pathCacheKey 同构。
+		String headerKey = engine.status() + "\u0000" + engine.hudLine() + "\u0000" + detail;
+		if (!headerKey.equals(cachedHeaderKey)) {
+			List<Row> header = new ArrayList<>(2);
+			header.add(new Row(
+					Text.literal(textRenderer.trimToWidth(prefix + engine.hudLine(), MAX_WIDTH)),
+					engine.statusColor()));
+			if (!detail.isEmpty() && engine.status() != ScriptEngine.Status.REMOTE) {
+				header.add(new Row(
+						Text.literal(textRenderer.trimToWidth(detail, MAX_WIDTH)),
+						engine.statusColor()));
+			}
+			cachedHeaderKey = headerKey;
+			cachedHeaderRows = header;
 		}
+		rows.addAll(cachedHeaderRows);
 		addStatsRow(rows, textRenderer);
 
 		// 远程调试：端口是扩展面板唯一要手填的参数，只能在 HUD 拿到。
@@ -343,7 +363,8 @@ public final class ScriptHudElement implements HudElement {
 	}
 
 	/** 统一按 {@link #MAX_WIDTH} 裁剪：行太宽会把整个 HUD 底板撑出屏幕。 */
-	private void addAiRow(List<Row> rows, TextRenderer textRenderer, Text text, int color) {		rows.add(new Row(Text.literal(textRenderer.trimToWidth(text.getString(), MAX_WIDTH)), color));
+	private void addAiRow(List<Row> rows, TextRenderer textRenderer, Text text, int color) {
+		rows.add(new Row(Text.literal(textRenderer.trimToWidth(text.getString(), MAX_WIDTH)), color));
 	}
 
 	/** 按码点截断，避免把 emoji 的代理对切成半个。 */

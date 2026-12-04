@@ -73,6 +73,21 @@ public final class RhinoVm {
 	private int budgetMs = DEFAULT_BUDGET_MS;
 	private long budgetNanos = DEFAULT_BUDGET_MS * 1_000_000L;
 	/**
+	 * 每帧 print 输出上限。
+	 *
+	 * <p>{@code repeat 10000 [print x]} 这类脚本把 print 当循环体用，一条一条打 INFO
+	 * 会在几秒内写出几百 MB，同时把主线程拖在日志 I/O 上。超限后合并成一条 warn，
+	 * 下一帧自动恢复——被抑制的本来就只是调试打印。</p>
+	 */
+	private static final int MAX_PRINT_PER_TICK = 32;
+	/** 本帧已输出的 print 条数；在 {@link #tick} 开头重置。 */
+	private static int printBudget;
+	/** 本帧是否已报过「输出被抑制」，避免抑制本身把日志刷爆。 */
+	private static boolean printSuppressed;
+	/** 静默调用失败的提醒闩：只 warn 一次，之后降为 debug。 */
+	private final java.util.concurrent.atomic.AtomicBoolean callFailureWarned =
+			new java.util.concurrent.atomic.AtomicBoolean();
+	/**
 	 * 冷启动帧豁免计数。
 	 *
 	 * <p>头几帧要跑 dispatch 队列与首次 JIT，耗时会明显高于稳态；用同一预算判定会误杀。</p>
@@ -360,6 +375,8 @@ public final class RhinoVm {
 		if (!ready) {
 			return;
 		}
+		printBudget = 0;
+		printSuppressed = false;
 		ScriptContext context = new ScriptContext(client);
 		// 「等待方块被挖破」靠这个探针判定。不注入的话内核会走默认实现（直接放弃），
 		// 积木会变成立刻通过——看起来没报错，实际一秒都没等。
@@ -585,6 +602,14 @@ public final class RhinoVm {
 		try {
 			return call(cx, functionName, args);
 		} catch (RuntimeException e) {
+			// 允许失败（初始化中途属性还不存在），但不能完全静默：
+			// 「积木数恒为 0」「钩子恒为 false」这类现象会变得没有任何线索。
+			if (callFailureWarned.compareAndSet(false, true)) {
+				LOG.warn("[vm] 内部调用 {} 失败（后续同类失败降为 debug）: {}",
+						functionName, e.toString());
+			} else {
+				LOG.debug("[vm] 内部调用 {} 失败: {}", functionName, e.toString());
+			}
 			return null;
 		} finally {
 			Context.exit();
@@ -601,7 +626,14 @@ public final class RhinoVm {
 			@Override
 			public Object call(Context context, Scriptable s, Scriptable thisObj, Object[] args) {
 				if (args.length > 0) {
-					LOG.info("[vm/js] {}", Context.toString(args[0]));
+					if (printBudget < MAX_PRINT_PER_TICK) {
+						printBudget++;
+						LOG.info("[vm/js] {}", Context.toString(args[0]));
+					} else if (!printSuppressed) {
+						printSuppressed = true;
+						LOG.warn("[vm/js] 本帧 print 超过 {} 条，后续输出抑制到下一帧",
+								MAX_PRINT_PER_TICK);
+					}
 				}
 				return Undefined.instance;
 			}

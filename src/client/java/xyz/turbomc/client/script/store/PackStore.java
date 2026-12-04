@@ -195,7 +195,15 @@ public final class PackStore {
 				return null;
 			}
 			try (InputStream in = zip.getInputStream(entry)) {
-				return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+				// 与 Sb3Importer.read 同一个上限：这份 json 会被解析成完整对象树，
+				// 不设上限时压缩炸弹能把堆顶爆
+				byte[] data = in.readNBytes(Sb3Importer.MAX_PROJECT_JSON_BYTES + 1);
+				if (data.length > Sb3Importer.MAX_PROJECT_JSON_BYTES) {
+					LOG.warn("[pack] {} 的 project.json 超过 {} MB，已拒绝",
+							pack.fileName, Sb3Importer.MAX_PROJECT_JSON_BYTES >> 20);
+					return null;
+				}
+				return new String(data, StandardCharsets.UTF_8);
 			}
 		} catch (IOException e) {
 			LOG.error("[pack] 读取工程失败: {}", pack.fileName, e);

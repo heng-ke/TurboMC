@@ -42,6 +42,19 @@ public final class SnapshotPublisher {
 	/** 快照序号：只增不减，浏览器侧用它判断陈旧与计时。 */
 	private long tick;
 
+	/*
+	 * ---- 分块缓存 ----
+	 * chat.history 只在收到聊天时变，ai 回复表只在会话出结论时变，两者都远慢于 20 Hz。
+	 * 每 tick 重建属于固定税，所以按数据源自增的版本号判断「要不要重建」。
+	 *
+	 * 注意：缓存里的 JsonArray / JsonObject 会直接挂进快照被序列化，**任何调用方都不得
+	 * 对它们做 add / remove**——它们是跨帧共享的实例，改了会污染后面每一帧。
+	 */
+	private int cachedChatVersion = -1;
+	private JsonArray cachedChatHistory;
+	private long cachedAiVersion = -1;
+	private JsonObject cachedAi;
+
 	/**
 	 * 采集一帧。
 	 *
@@ -133,18 +146,12 @@ public final class SnapshotPublisher {
 		// history 是环形缓冲的拷贝（最多 ChatState.CAPACITY 条），last 就是最新一条
 		JsonObject chat = new JsonObject();
 		chat.addProperty("last", ChatState.last());
-		JsonArray history = new JsonArray();
-		for (String message : ChatState.history(ChatState.CAPACITY)) {
-			history.add(message);
-		}
-		chat.add("history", history);
+		chat.add("history", chatHistory());
 		snap.add("chat", chat);
 
 		// AI 会话回复：session → 最后一条回复。远程模式下 AI 在游戏侧跑，
 		// 浏览器拿不到结果，只能靠这份表同步查
-		JsonObject ai = new JsonObject();
-		AiService.get().replies().forEach(ai::addProperty);
-		snap.add("ai", ai);
+		snap.add("ai", aiReplies());
 
 		// 走向终态：远程模式下「上次走向 [结果]？」必须与游戏内读到同一份数据，
 		// 否则调试环境与实机就会分叉——那正是最难查的一类问题。
@@ -163,6 +170,32 @@ public final class SnapshotPublisher {
 
 		addEntities(client, snap);
 		return snap;
+	}
+
+	/** chat.history 的缓存视图：ChatState 收到新消息（或清空）时才重建。 */
+	private JsonArray chatHistory() {
+		int version = ChatState.version();
+		if (cachedChatHistory == null || version != cachedChatVersion) {
+			JsonArray arr = new JsonArray();
+			for (String message : ChatState.history(ChatState.CAPACITY)) {
+				arr.add(message);
+			}
+			cachedChatHistory = arr;
+			cachedChatVersion = version;
+		}
+		return cachedChatHistory;
+	}
+
+	/** ai 回复表的缓存视图：会话出结论 / 失效 / 清空时才重建。 */
+	private JsonObject aiReplies() {
+		long version = AiService.get().version();
+		if (cachedAi == null || version != cachedAiVersion) {
+			JsonObject obj = new JsonObject();
+			AiService.get().replies().forEach(obj::addProperty);
+			cachedAi = obj;
+			cachedAiVersion = version;
+		}
+		return cachedAi;
 	}
 
 	/** 快照里最多带多少个附近实体：再多就是刷怪塔场景，每 tick 十几 KB 不值当。 */

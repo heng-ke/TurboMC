@@ -11,6 +11,9 @@ import org.slf4j.LoggerFactory;
 import xyz.turbomc.client.config.TurboMCConfig;
 import xyz.turbomc.client.script.action.path.PathFollower;
 
+import static xyz.turbomc.client.script.render.LineBox.LINE_WIDTH;
+import static xyz.turbomc.client.script.render.LineBox.edge;
+
 /**
  * 把「走向」的路线画到世界里：折线 + 当前节点框 + 终点框。
  *
@@ -38,7 +41,6 @@ public final class PathRenderer {
 	private static final int CURRENT_COLOR = 0xFFFFFFFF;
 	private static final int END_COLOR = 0xFFFFFF00;
 	private static final double RENDER_DISTANCE = 128.0;
-	private static final float LINE_WIDTH = 2.0f;
 
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
 	/**
@@ -163,14 +165,5 @@ public final class PathRenderer {
 		edge(vertices, entry, x1, y0, z0, x1, y1, z0, color);
 		edge(vertices, entry, x1, y0, z1, x1, y1, z1, color);
 		edge(vertices, entry, x0, y0, z1, x0, y1, z1, color);
-	}
-
-	/** 画一条棱；顶点格式必须写全 POSITION_COLOR_NORMAL_LINE_WIDTH 四项。 */
-	private static void edge(VertexConsumer vertices, MatrixStack.Entry entry,
-			double ax, double ay, double az, double bx, double by, double bz, int color) {
-		vertices.vertex(entry, (float) ax, (float) ay, (float) az)
-				.color(color).normal(entry, 0f, 1f, 0f).lineWidth(LINE_WIDTH);
-		vertices.vertex(entry, (float) bx, (float) by, (float) bz)
-				.color(color).normal(entry, 0f, 1f, 0f).lineWidth(LINE_WIDTH);
 	}
 }
