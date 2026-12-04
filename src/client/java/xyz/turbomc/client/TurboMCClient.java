@@ -19,6 +19,7 @@ import java.util.Base64;
 import java.util.UUID;
 import xyz.turbomc.TurboMC;
 import xyz.turbomc.client.config.TurboMCConfig;
+import xyz.turbomc.client.mixin.MinecraftClientAccessor;
 import xyz.turbomc.client.script.ScriptEngine;
 import xyz.turbomc.client.script.action.ScriptKeys;
 import xyz.turbomc.client.script.action.motion.TurnSession;
@@ -248,6 +249,10 @@ public class TurboMCClient implements ClientModInitializer {
 			// 只有一个备份字段，所以两条件并存时不会互相覆盖；都撤掉才恢复
 			if (!client.isWindowFocused() && client.currentScreen instanceof GameMenuScreen) {
 				client.setScreen(null);
+				// setScreen 只换界面，不会清 paused：它只在 render 里按 currentScreen 重算，
+				// 而失焦后渲染可能不再跑，于是集成服务器整 tick 空转（挖矿不破、走向不动）。
+				// 这里直接复位，「失焦继续游戏」才真的生效。
+				((MinecraftClientAccessor) client).turbomc$setPaused(false);
 			}
 			return;
 		}

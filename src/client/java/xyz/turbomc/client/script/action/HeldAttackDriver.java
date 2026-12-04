@@ -7,6 +7,8 @@ import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * 脚本按住攻击键时的后台挖掘驱动：失焦、限帧、渲染停帧时替原版把挖掘推下去。
@@ -39,7 +41,23 @@ public final class HeldAttackDriver {
 	private static Direction lockedSide;
 	private static int staleTicks;
 
+	/**
+	 * 状态日志：只在分支切换时打一条。
+	 *
+	 * <p>「按下 ESC → 切窗口 → 暂停界面被自动关掉 → 脚本不挖」这类现象在代码上无法复现
+	 * （按条件应该进后台分支），只能靠这条日志判断断点：是没进后台、还是进了但射线没命中。</p>
+	 */
+	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
+	private static String lastState;
+
 	private HeldAttackDriver() {
+	}
+
+	private static void state(String next) {
+		if (!next.equals(lastState)) {
+			lastState = next;
+			LOG.info("[held-attack] {}", next);
+		}
 	}
 
 	/**
@@ -51,21 +69,25 @@ public final class HeldAttackDriver {
 	public static void tick(MinecraftClient client) {
 		if (client == null || client.player == null || client.world == null
 				|| client.interactionManager == null || client.options == null) {
+			state("skip:no-client");
 			reset();
 			return;
 		}
 		// 脚本没按住攻击键，或正在吃东西：都不该由这里推进
 		if (!ScriptKeys.isForced(client.options.attackKey) || client.player.isUsingItem()) {
+			state("idle:not-held");
 			reset();
 			return;
 		}
 		// 界面打开：不代劳（玩家可能在背包里换工具），也清掉锁定，避免关闭后隔空续挖旧块
 		if (client.currentScreen != null) {
+			state("idle:screen=" + client.currentScreen.getClass().getSimpleName());
 			reset();
 			return;
 		}
 		if (client.mouse.isCursorLocked()) {
 			// 前台：原版 handleBlockBreaking 在跑，目标由它自己管
+			state("foreground");
 			if (client.attackCooldown > 0) {
 				client.attackCooldown = 0;
 			}
@@ -86,18 +108,21 @@ public final class HeldAttackDriver {
 			}
 		}
 		if (hitPos != null) {
+			state("background:hit");
 			lockedPos = hitPos;
 			lockedSide = hitSide;
 			staleTicks = 0;
 		} else if (lockedPos != null) {
 			boolean stillThere = !client.world.getBlockState(lockedPos).isAir();
 			if (keepLock(stillThere, distanceSqToCenter(client, lockedPos), staleTicks)) {
+				state("background:stale");
 				staleTicks++;
 			} else {
 				reset();
 			}
 		}
 		if (lockedPos == null) {
+			state("background:no-target");
 			cancelBreaking(client);
 			return;
 		}

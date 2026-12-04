@@ -86,7 +86,8 @@ TurboWarp  ──导出──▶  .sb3  ──投放──▶  config/turbomc/im
 src/client/java/xyz/turbomc/client/
 ├── TurboMCClient.java          入口：按键、事件注册、tick 驱动
 ├── mixin/
-│   └── KeyBindingMixin.java    脚本按下的键在读取端接管（原版每 tick 刷新会覆盖 setPressed）
+│   ├── KeyBindingMixin.java    脚本按下的键在读取端接管（原版每 tick 刷新会覆盖 setPressed）
+│   └── MinecraftClientAccessor.java 复位 `paused`：失焦关掉暂停界面后，单人服务器才能继续 tick
 ├── config/
 │   ├── TurboMCConfig.java      配置数据与持久化
 │   ├── TurboMCConfigScreen.java 模组菜单（需 Cloth Config）
@@ -432,6 +433,14 @@ scratch-vm 的 `installTargets` **不读**工程里的 `extensions` 数组，它
    里更新，后台限帧时可能一秒才刷新。每 tick 主动 `player.getCrosshairTarget(1.0f, camera)`。
 3. **锁定有止损**：射线打空时继续挖上一块（视角抖动、方块刚破），但要求方块仍在、
    距离 ≤ 6 格、连续打空 < 40 tick（2 秒）。超限立即 `cancelBlockBreaking()`。
+
+第四条拦截不在输入层，而在单人游戏的暂停位：`IntegratedServer.tick` 第一句就是
+`this.paused = MinecraftClient.getInstance().isPaused() || 玩家列表为空`，为真时**整 tick 直接 return**，
+方块破坏、实体、作物全部停摆。而客户端的 `paused` 只在 `render()` 里按 `currentScreen.shouldPause()`
+重算——「按 ESC 开菜单 → 切出窗口」会让它停在 true，`guardFocusPause` 虽然关掉了暂停界面，
+失焦后渲染却可能不再跑，没人把它算回 false。所以关掉暂停界面时必须同时
+`((MinecraftClientAccessor) client).turbomc$setPaused(false)`，否则后台发包全落在一个不 tick 的服务器上。
+这也是「失焦继续游戏」配置在单人模式下的既有缺口，不只是挖矿——「走向」同样会被冻住。
 
 已知边界：命中实体时锁定仍会续挖最多 2 秒（`doAttack` 走的是 `wasPressed`，持续语义只有挖方块）。
 界面打开期间不代劳（玩家可能在背包里换工具），关闭后重新射线接上。

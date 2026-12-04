@@ -3,7 +3,8 @@
 	"package": "xyz.turbomc.client.mixin",
 	"compatibilityLevel": "JAVA_21",
 	"client": [
-		"KeyBindingMixin"
+		"KeyBindingMixin",
+		"MinecraftClientAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1
