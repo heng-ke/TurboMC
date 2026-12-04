@@ -98,8 +98,6 @@ public final class ScriptEngine {
 		// 分支同样每帧都会回来，结算才不会漏；它不读写游戏状态，放在这里没有副作用。
 		ActionStats.beginTick();
 		// 聊天队列必须最先推进，且不受任何分支影响。
-		// 它曾经只在 vm.tick 之后调一次，于是「引擎没开」「远程会话中」「停止全部」三种情况下
-		// 冷却永远不减：第一条消息发出去了，后续全部卡在队列里，表现为「说了一次就再也不说」。
 		GameActions.tickChat();
 		if (!healthy) {
 			// 工程读不出来 / 脚本跑崩时 VM 不再推进：先把会话与按键收干净，否则角色会带着
@@ -119,7 +117,7 @@ public final class ScriptEngine {
 				// 这里若写成 NO_WORLD，进世界后就会把内 VM 拉起来跟浏览器抢同一份工程
 				setStatus(Status.NO_WORLD, null);
 			}
-			// 标题界面/加载界面期间把 VM 备好，进世界就不用再付那 0.6 秒
+			// 标题界面/加载界面期间把 VM 备好，进世界就不用再付这一次初始化
 			tryWarmUp();
 			return;
 		}
@@ -137,8 +135,7 @@ public final class ScriptEngine {
 		if (status == Status.REMOTE) {
 			// 内 VM 不推进，但「走向 / 转向」这两个由动作触发、靠 tick 推进的子系统必须继续跑。
 			// 它们不依赖 VM：PathFollower.tick 只读 client、写按键、推进 A* 重算，finish() 也只碰 client。
-			// 曾经跟着一起 return，后果是「走向」永久停在 HUD 的「规划中」——start() 已经建了会话
-			// （nodes == null），而唯一的推进点原本排在那个 return 之后，浏览器那侧的 poll 只能一直拿到 false。
+			// REMOTE 下也必须推进：会话已建但 nodes 仍为 null，唯一的推进点就是这里。
 			PathFollower.tick(client);
 			TurnSession.tick(client);
 			return;
@@ -213,7 +210,7 @@ public final class ScriptEngine {
 	/**
 	 * 兜底初始化 VM 之前的一条动作栏提示。
 	 *
-	 * <p>实测 {@code vm.init} 单次 1140 ms（见 {@code run/logs} 的 vm.init 耗时告警），
+	 * <p>实测 {@code vm.init} 在秒级（{@code run/logs} 里有「vm.init 单次 … ms」告警），
 	 * 整段阻塞在渲染线程上——没有提示时玩家看到的是「进世界第一帧卡死」，很容易当成崩溃。
 	 * 把 {@code preload} 挪到后台线程要先验证 scratch-vm 的构造与 Rhino {@code Context}
 	 * 的线程归属，没验证之前只做提示，不动初始化时机。</p>
@@ -233,8 +230,8 @@ public final class ScriptEngine {
 	 *
 	 * <p><b>只看总开关，不看引擎开关</b>——这条是踩过坑的。{@code disableEngineOnExit}
 	 * 默认开，退出世界会把 {@code scriptEngineEnabled} 复位成 false 并写盘；如果预热也跟着
-	 * 这个开关走，下次启动在标题界面就不预热，玩家进世界后按 F6 才现付
-	 * {@code vm.init} 的 0.7 秒 + 工程冷载 0.4 秒，全部落在渲染线程上，表现为一次 1.1 秒的卡死。
+	 * 这个开关走，下次启动在标题界面就不预热，玩家进世界后按 F6 才现付一次
+	 * VM 初始化 + 工程冷载，全部落在渲染线程上，表现为一次秒级的卡死。
 	 * 预热成本换到标题界面（游戏本来就在加载资源）几乎无感，这个交换是划算的。</p>
 	 *
 	 * <p><b>只在没有玩家时调用</b>，所以不会和 {@code start()} 抢同一帧。</p>
@@ -299,7 +296,7 @@ public final class ScriptEngine {
 			long perf = PerfProbe.begin();
 			if (!vm.isReady()) {
 				// 正常路径已在标题界面预热（见 tryWarmUp）；走到这里是预热没跑成
-				// （标题界面时总开关是关的，或预热抛了异常），兜底要付一次约 1.1 秒的
+				// （标题界面时总开关是关的，或预热抛了异常），兜底要付一次秒级的
 				// VM 脚本解析，全在渲染线程上。先给玩家一句话，别让人以为卡死。
 				warnWarming();
 				vm.init();
@@ -338,8 +335,7 @@ public final class ScriptEngine {
 	/**
 	 * 收集工程里「当按下 [键]」用到的键名。
 	 *
-	 * <p>之前是从编辑器脚本里扫的，编辑层移除后改为扫 sb3 的解析结果——两者用的是同一份
-	 * 帽子积木，只是来源从内存树换成了工程文件。</p>
+	 * <p>来源是 sb3 的解析结果（「当按下」帽子积木的 {@code KEY} 字段）。</p>
 	 */
 	private static Set<String> collectKeys(ScriptPack pack) {
 		Set<String> keys = new HashSet<>();
@@ -562,13 +558,6 @@ public final class ScriptEngine {
 	}
 
 	/**
-	 * 按键触发：按 field 精确匹配，只有对应键的脚本会启动。
-	 *
-	 * <p>链路出问题时现象是「按了没反应」，而三种原因（键名没收集到 / 物理键没读到 /
-	 * startHats 匹配不上）在日志里看起来一模一样：没有这行是前两步的问题，有这行但
-	 * 起 0 个线程是 VM 匹配的问题。所以正常派发走 debug，只有「起了 0 个线程」才告警。</p>
-	 */
-	/**
 	 * 界面打开触发：按 {@code SCREEN} 字段匹配。
 	 *
 	 * <p>宿主把界面归成三类：{@code inventory}（玩家背包）、{@code container}（箱子/熔炉等
@@ -603,6 +592,15 @@ public final class ScriptEngine {
 		}
 	}
 
+	/**
+	 * 按键触发：按 field 精确匹配，只有对应键的脚本会启动。
+	 *
+	 * <p>链路出问题时现象是「按了没反应」，而三种原因（键名没收集到 / 物理键没读到 /
+	 * startHats 匹配不上）在日志里看起来一模一样：没有这行是前两步的问题，有这行但
+	 * 起 0 个线程是 VM 匹配的问题。所以正常派发走 debug，只有「起了 0 个线程」才告警。</p>
+	 *
+	 * @param key 物理键名，与「当按下 [键]」收集到的键名精确匹配
+	 */
 	public void fireKey(String key) {
 		if (key == null || key.isBlank()) {
 			return;
@@ -627,7 +625,8 @@ public final class ScriptEngine {
 	/**
 	 * 聊天触发：按每个「当聊天包含」积木的关键词过滤，只有命中的脚本才启动。
 	 *
-	 * <p>关键词为空视为无条件匹配；消息为 null 时同样全部触发。</p>
+	 * <p>消息为 null 直接丢弃（上游拿不到文本时不必派发）；关键词为空则命中所有
+	 * 「当聊天包含」帽子。</p>
 	 */
 	public void fireChat(String message) {
 		if (message == null) {
@@ -706,8 +705,8 @@ public final class ScriptEngine {
 	 * 引擎阶段。
 	 *
 	 * <p>与「是否运行」分开：{@code running} 只说明 VM 在推进，状态还要说明<b>为什么</b>。
-	 * 之前这四种情况在界面上都是同一句「脚本已停用」，玩家无法判断是自己没开、
-	 * 包坏了，还是脚本把自己跑崩了。</p>
+	 * 这几种情况在界面上若都显示同一句「已停止」，玩家无法判断是自己没开、包坏了，
+	 * 还是脚本把自己跑崩了。</p>
 	 */
 	public enum Status {
 		/** 总开关或引擎开关关闭。 */
@@ -779,7 +778,7 @@ public final class ScriptEngine {
 		return extra.isEmpty() ? base : base + "：" + extra;
 	}
 
-	/** 状态颜色：绿=运行，黄=停止全部，红=故障，灰=未运行。 */
+	/** 状态颜色：绿=运行，黄=停止全部，蓝=浏览器接管，红=故障，灰=未运行。 */
 	public int statusColor() {
 		return switch (status) {
 			case RUNNING -> 0xFF55FF55;

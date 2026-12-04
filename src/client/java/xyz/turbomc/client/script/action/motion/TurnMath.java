@@ -15,10 +15,8 @@ public final class TurnMath {
 	/** 死区：剩余角度小于它就不再转，避免噪声导致的微摆。 */
 	public static final float DEAD_ZONE = 1.5f;
 
-	// ---- 渲染帧级参数（见 ViewSmoother）----
-	//
-	// 原版第一人称的 getYaw(float) 不插值，每 tick 写一次视角就是 20 Hz 台阶；
-	// 改为每渲染帧写一次，步长按帧间隔算，台阶才会消失。单位是度/秒。
+	// ---- 渲染帧级参数（实现见 ViewSmoother）----
+	// 原版 getYaw(float) 不插值，20 Hz 写一次就是台阶；改为逐帧写并按帧间隔算步长。单位：度/秒。
 
 	/** 帧级角速度上限（度/秒）：12°/tick × 20 tick/s。 */
 	public static final float MAX_YAW_SPEED = 240f;

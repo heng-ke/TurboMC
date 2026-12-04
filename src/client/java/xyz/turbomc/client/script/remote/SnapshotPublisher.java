@@ -80,7 +80,7 @@ public final class SnapshotPublisher {
 		// 「暂停」只发生在单机打开暂停菜单时；此时值不变，浏览器侧据此判断脚本该不该推进
 		snap.addProperty("paused", client.isPaused());
 
-		// 1.21.11 起 Entity 不再暴露 getPos()，坐标走分量 getter
+		// 坐标取自分量 getter：getX/getY/getZ 是当前映射下唯一稳定的取值入口
 		snap.addProperty("x", round(player.getX()));
 		snap.addProperty("y", round(player.getY()));
 		snap.addProperty("z", round(player.getZ()));
@@ -287,8 +287,8 @@ public final class SnapshotPublisher {
 			return hand;
 		}
 		hand.addProperty("id", Registries.ITEM.getId(stack.getItem()).toString());
-		// 命名物品的同 id 多实例（三把名字不同的镐）只能靠名字区分，浏览器侧
-		// 「手中的 自定义名称」直接读这个字段，不再走 RPC
+		// 命名物品的同 id 多实例（三把名字不同的镐）只能靠名字区分，浏览器侧的
+		// 「手中的 自定义名称」直接读这个字段：数据取自本 tick 的本地快照，不经过远程调用
 		hand.addProperty("custom_name", stack.getCustomName() == null
 				? "" : stack.getCustomName().getString());
 		hand.addProperty("count", stack.getCount());

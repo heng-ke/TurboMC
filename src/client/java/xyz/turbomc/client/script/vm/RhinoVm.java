@@ -140,7 +140,8 @@ public final class RhinoVm {
 	}
 
 	/**
-	 * 加载全部脚本并实例化 VM，约 0.6–0.7 秒（解析 1.5 MB 的 VM 脚本）。
+	 * 加载全部脚本并实例化 VM：解析 1.5 MB 的 vm.es5.js 再建对象，实测在秒级
+	 * （{@code run/logs} 的 vm.init / vm.preload 告警是唯一准确的数字来源）。
 	 *
 	 * <p>正常路径由 {@link #preload()} 在标题界面调用；若等到进世界才首次初始化，
 	 * 这一下会直接卡在玩家脸上。也不要放在模组初始化阶段——那时做重活会拖慢启动，
@@ -324,11 +325,9 @@ public final class RhinoVm {
 	/**
 	 * 载入期（{@code loadProject} / {@code greenFlag}）的时间上限。
 	 *
-	 * <p>单帧预算只有几毫秒，而载入一次工程要几百毫秒，两者不能共用同一个数。
-	 * 这段时间此前<b>完全没有上限</b>：坏工程的 {@code next} 链成环时，VM 在
-	 * {@code installTargets} / {@code greenFlag} 里无限循环，堆一路涨到 7.9 GB、
-	 * 窗口无响应，只能强杀进程（DEF-04，实测 {@code -Xmx512m} 下 20 秒 OOM）。
-	 * 这里给一个宽松但确定的兜底：宁可让这份工程载入失败，也不能把客户端拖死。</p>
+	 * <p>单帧预算几毫秒、载入工程几百毫秒，两者不能共用一个上限。没有这个兜底时，
+	 * {@code next} 成环的坏工程会在 {@code installTargets} / {@code greenFlag} 里无限循环，
+	 * 只能强杀进程（DEF-04）。宁可让这份工程载入失败，也不能把客户端拖死。</p>
 	 */
 	private static final long LOAD_DEADLINE_MS = 10_000L;
 

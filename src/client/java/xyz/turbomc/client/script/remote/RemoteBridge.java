@@ -361,12 +361,7 @@ public final class RemoteBridge {
 		LOG.info("[remote] 会话已结束，继续监听 127.0.0.1:{}", port);
 	}
 
-	/**
-	 * 探活交给 Java-WebSocket 内置的 connection-lost 机制：服务端发 WS ping 帧、
-	 * 浏览器自动回 pong 帧，超时窗口见 {@link RemoteProtocol#HEARTBEAT_TIMEOUT_MS}（3 秒）。
-	 * 浏览器无法主动发 ping 帧，所以不走「客户端定时 ping」那条路。
-	 * 快照本身也在每 tick 出数据，断线一目了然。
-	 */
+	// 浏览器侧发来的一帧文本（快照请求 / 事件回报）
 	private void onText(String text) {
 		JsonElement parsed;
 		try {
@@ -577,7 +572,9 @@ public final class RemoteBridge {
 					Collections.emptyList(), RemoteProtocol.MAX_INBOUND_FRAME_BYTES)));
 			this.startLatch = startLatch;
 			this.startOk = startOk;
-			// 浏览器无法主动发 WS ping 帧，由服务端探活；3 秒收不到 pong 即断开
+			// 探活交给 Java-WebSocket 内置的 connection-lost 机制：服务端发 WS ping、浏览器
+			// 自动回 pong，超时窗口见 HEARTBEAT_TIMEOUT_MS（3 秒）。浏览器无法主动发 ping
+			// 帧，所以不走「客户端定时 ping」那条路；快照每 tick 都出数据，断线一目了然。
 			setConnectionLostTimeout((int) (RemoteProtocol.HEARTBEAT_TIMEOUT_MS / 1000));
 		}
 

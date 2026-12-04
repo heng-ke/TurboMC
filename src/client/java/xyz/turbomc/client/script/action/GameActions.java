@@ -70,16 +70,11 @@ public final class GameActions {
 			LOG.warn("[script] 按键 \"{}\" 无效：{}", raw, reason);
 		}
 	}
-	/**
-	 * 上一次发送命令的时间槽（50 ms 一个）。同一槽内只放行一条，
-	 * 防止「循环节流关闭」时一个 tick 跑上百轮循环把几百条命令砸进服务器。
-	 *
-	 * <p>聊天不走这里了：它由 {@link ChatQueue} 按 tick 排队，间隔可配置，
-	 * 且同帧的第二次调用不再被静默丢弃。</p>
-	 */
-	private static long lastChatSlotNanos = Long.MIN_VALUE;
-	/** 聊天节流的时间槽宽度：50 ms，即最多 20 条/秒。 */
-	private static final long CHAT_SLOT_NANOS = 50_000_000L;
+	/** 「执行命令」的时间槽（50 ms 一个）：同一槽内只放行一条，防止循环节流关闭时
+	 * 一个 tick 把几百条命令砸进服务器。聊天不走这里，见 {@link ChatQueue}。 */
+	private static long lastCommandSlotNanos = Long.MIN_VALUE;
+	/** 「执行命令」的时间槽宽度：50 ms，即最多 20 条/秒。 */
+	private static final long COMMAND_SLOT_NANOS = 50_000_000L;
 
 	/** 聊天清洗的提示只打一次：模型每轮都可能带换行，逐条刷日志只会淹掉真正的问题。 */
 	private static boolean warnedChatSanitize;
@@ -233,21 +228,21 @@ public final class GameActions {
 	}
 
 	/**
-	 * 同一 50ms 内只允许一条聊天/命令。
+	 * 「执行命令」的节流：同一 50ms 内只放行一条，超出的<b>直接丢弃</b>。
 	 *
-	 * <p>循环节流关闭时一个 tick 能跑很多轮，若脚本里写「在聊天栏说」，
-	 * 几百条消息会在同一帧涌出，服务端判定为刷屏直接断开连接。</p>
+	 * <p>循环节流关闭时一个 tick 能跑很多轮，一段循环里的「执行命令」会把几百条命令
+	 * 压进同一帧，服务端按刷屏断开连接。</p>
 	 *
 	 * <p><b>用单调时钟</b>：{@code System.currentTimeMillis()} 会被 NTP 校时、手动改时间、
 	 * 休眠唤醒影响。回拨=时间槽倒退，节流直接失效（突发放行）；前跳=时间槽跨过多个 50ms，
 	 * 同样失效。这里要表达的是「每 50ms 一次」，只有 {@code nanoTime} 能保证这一点。</p>
 	 */
-	private static boolean chatThrottled() {
-		long slot = System.nanoTime() / CHAT_SLOT_NANOS;
-		if (slot == lastChatSlotNanos) {
+	private static boolean commandThrottled() {
+		long slot = System.nanoTime() / COMMAND_SLOT_NANOS;
+		if (slot == lastCommandSlotNanos) {
 			return true;
 		}
-		lastChatSlotNanos = slot;
+		lastCommandSlotNanos = slot;
 		return false;
 	}
 
@@ -383,7 +378,7 @@ public final class GameActions {
 			LOG.warn("[script] 「执行命令」的内容含换行/格式符或控制字符，已清洗后发送："
 					+ "原始 {} 字 → 发送 {} 字（本提示只出现一次）", body.length(), clean.length());
 		}
-		if (chatThrottled()) {
+		if (commandThrottled()) {
 			return;
 		}
 		client.getNetworkHandler().sendChatCommand(clean);
@@ -420,8 +415,7 @@ public final class GameActions {
 	 */
 	private static void tap(ScriptContext ctx, Object[] args) {
 		int hold = (int) Math.round(ScratchCast.toNumber(args[1]));
-		// 按住与挂起必须用同一个值：早先按住时长被钳到 [1, 200]，挂起却用原始值，
-		// hold=1000 时键 200 tick 后已松、脚本还要白等 800 tick
+		// 按住与挂起必须用同一个值：只钳一边的话，hold=1000 时键 200 tick 就松了、脚本还在等
 		int ticks = Math.max(1, Math.min(200, hold));
 		applyKey(ctx, ScratchCast.toString(args[0]), ticks);
 		ctx.requestWait(ticks);

@@ -30,9 +30,8 @@ import java.util.Set;
  * <p>开关是互斥的——同时只运行一个工程。这样才能把 sb3 原样交给 VM，
  * 不必合并多个工程的角色与舞台变量（那会引入静默的变量错乱）。</p>
  *
- * <p><b>列表按行滚动</b>：包与脚本行都是 20px 高，行数一旦超过可视区，早期版本会让行画到
- * 底部按钮上并变得无法点击。这里改为「首行索引 + 逐行重排」，只显示完整落在可视区内的行——
- * 不用裁剪区（{@code enableScissor}）包住 {@code super.render}，避免连带裁掉背景与 tooltip。</p>
+ * <p><b>列表按行滚动</b>：包与脚本行都是 20px 高。这里用「首行索引 + 逐行重排」，只画完整
+ * 落在可视区内的行——不套 {@code enableScissor}，避免连带裁掉背景与 tooltip。</p>
  */
 public class ScriptListScreen extends Screen {
 	private static final int ROW_HEIGHT = 20;

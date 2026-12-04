@@ -37,7 +37,8 @@ public final class AskScreen extends Screen {
 	/**
 	 * 标题取问题原文；为空时改读角色气泡。
 	 *
-	 * <p>角色可见时，VM 只把问题通过 {@code SAY} 事件画在气泡上，发给宿主的是空串。
+	 * <p>角色可见时，VM 只把问题通过 {@code SAY} 事件画在气泡上，{@code QUESTION} 事件里的
+	 * 问题参数是空串（问题为 null 时干脆不派发）。
 	 * 而弹窗期间 HUD 不绘制，气泡看不到——不补这一步，玩家只会看到一个没有题目的输入框。</p>
 	 */
 	private static String titleFor(String question) {

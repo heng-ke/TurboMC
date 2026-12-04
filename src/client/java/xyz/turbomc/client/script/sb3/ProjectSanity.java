@@ -13,11 +13,9 @@ import java.util.Map;
 /**
  * 载入前的工程结构校验。
  *
- * <p>存在的理由只有一个：scratch-vm 在 Rhino 里遇到结构性缺陷时不报真实原因。
- * 最典型的是「某个 target 的 {@code costumes} 为空」——VM 会在资源加载里抛
- * {@code Error: Non-ascii character in FixedAsciiString}，玩家看到的是
- * 「工程载入失败」加一段和造型毫无关系的英文（DEF-03）。同一条路径上，
- * {@code project.json} 语法错误也会被包成这个错误。</p>
+ * <p>存在的理由只有一个：scratch-vm 在 Rhino 里遇到结构性缺陷时不报真实原因。最典型的是
+ * {@code costumes} 为空——VM 抛的是 {@code Non-ascii character in FixedAsciiString}，
+ * 一句话和造型毫无关系（DEF-03）；{@code project.json} 语法错误也被包成同一个错误。</p>
  *
  * <p>第三种情况更糟：{@code next} 链成环时 VM 不会报错，而是顺着链无限执行，
  * 堆一路涨到数 GB、客户端无响应（DEF-04）。环只能来自手改 JSON、第三方生成器或
@@ -91,10 +89,8 @@ public final class ProjectSanity {
 	/**
 	 * 找 {@code next} 链里的环。
 	 *
-	 * <p>环是 DEF-04 的唯一致命点：VM 顺着 {@code next} 不断执行同一批积木，
-	 * 每一圈都在分配对象，实测 {@code -Xmx512m} 下 20 秒 OOM，默认堆会涨到 7.9 GB。
-	 * 编辑器画不出这种图（Blockly 有连接类型与祖先检查），它只可能来自手改 JSON、
-	 * 第三方生成器或文件损坏——所以这里按「数据是否自相矛盾」判断，不看积木形状。</p>
+	 * <p>环的后果见类注释（DEF-04）。编辑器画不出这种图，它只可能来自手改 JSON、第三方
+	 * 生成器或文件损坏——所以这里按「数据是否自相矛盾」判断，不看积木形状。</p>
 	 *
 	 * <p>用三色标记做一次线性遍历（0 未访问 / 1 在栈上 / 2 已确认无环），
 	 * 已经走过的尾巴不会重复走，几千块工程也是一次 O(n)。</p>

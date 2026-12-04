@@ -40,8 +40,8 @@ import java.util.Set;
 public final class PathPlanner {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
 
-	// 目标上限与到达容差已改为可配置项，见 TurboMCConfig#pathMaxDistance() / #pathAccuracy()。
-	// 上限仍在配置侧钳制到 32–192：客户端视距 16 区块 = 256 格，再远基本超出服务端视距。
+	// 目标上限与到达容差见 TurboMCConfig#pathMaxDistance() / #pathAccuracy()。
+	// 上限在配置侧钳制到 32–192：客户端视距 16 区块 = 256 格，再远基本超出服务端视距。
 
 	/**
 	 * 覆盖半径 = 目标距离 × 该系数 + 余量，同时作为 A\* 的代价上限。

@@ -115,10 +115,8 @@ public final class Sb3Mapping {
 			Map.entry("turbomc_aiSystem", "ai.system"),
 
 			// ---- 世界查询（扩展）----
-			// 合并后的粗粒度积木。被它取代的细粒度 opcode（posX/aimX/nearestEntity* 等）
-			// 已随 2026-11-19 的减块一并删除：含它们的旧工程会出现未知积木（§6.2）
-			// 2026-11-27：玩家的七个读数（health / food / xpLevel / selectedSlot / dimension /
-			// ping / pos）也合并进 playerField 一块，旧 opcode 一并删除。
+			// 合并后的粗粒度积木。被取代的细粒度 opcode（posX/aimX/nearestEntity*、
+			// 玩家的七个读数等）已删除：含它们的旧工程会显示未知积木（§6.2）
 			Map.entry("turbomc_playerField", "world.player_field"),
 			Map.entry("turbomc_aimPos", "world.aim_pos"),
 			Map.entry("turbomc_nearestEntityField", "world.nearest_entity_field"),

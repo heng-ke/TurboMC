@@ -99,10 +99,8 @@ public final class PathMath {
 	 *       用三维的话，垂直下坠会被当成前进，人就绕着原地往下掉。</li>
 	 * </ul>
 	 *
-	 * <p>由此可推出一个容易被注释误导的结论：每 tick 位移在
-	 * {@code [0.02, 0.05)} 之间时计数器根本不动（永不判卡），而低于 0.02 时
-	 * 10 tick 最多攒 0.2 格、够不到 0.5，锚点分支救不回来。也就是说「贴墙蠕动不会被误判」
-	 * 只在每 tick ≥ 0.02 时成立。</p>
+	 * <p>结论：每 tick 位移 ≥ 0.02 格才不会被误判卡住。低于这个值，10 tick 也攒不到
+	 * {@link #ANCHOR_PROGRESS} 的半格，锚点分支救不回来。</p>
 	 */
 	public static Window stuckWindow(double anchorX, double anchorZ,
 			double lastX, double lastY, double lastZ,

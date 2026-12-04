@@ -59,9 +59,8 @@ public final class ChatText {
 	}
 
 	/**
-	 * 只做清洗，<b>不截断</b>：长文本要先完整清洗、再交给 {@link #split} 分段，
-	 * 在分段之前砍到 256 字会让它永远只有一段（真机踩过：1000 字的回复只发出 256 字，
-	 * 日志里没有「已分成 N 段」）。
+	 * 只做清洗，<b>不截断</b>：先完整清洗、再交给 {@link #split} 分段。在分段前砍到 256 字
+	 * 会让它永远只有一段（真机踩过：1000 字只发出 256 字，日志里没有「已分成 N 段」）。
 	 */
 	public static String clean(String raw) {
 		if (raw == null || raw.isEmpty()) {

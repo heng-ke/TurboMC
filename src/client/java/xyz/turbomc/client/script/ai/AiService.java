@@ -436,8 +436,7 @@ public final class AiService {
 	 * 脚本侧等待的帧数上限。
 	 *
 	 * <p>必须比 HTTP 超时<b>大</b>：{@code __tmcWaitUntil} 到点会自行 resolve、不通知 Java，
-	 * 两边相等时脚本会先往下跑，而请求还在飞（架构文档里「走向」踩过同一个坑）。
-	 * 多给 40 tick（2 秒）留出解析与线程调度的时间。</p>
+	 * 两边相等时脚本会先往下跑而请求还在飞。多给 40 tick（2 秒）留解析与线程调度时间。</p>
 	 */
 	public int waitLimitTicks() {
 		Settings settings = settingsProvider.get();
@@ -759,10 +758,10 @@ public final class AiService {
 	/**
 	 * 取（必要时重建）HTTP 客户端。
 	 *
-	 * <p><b>为什么按配置重建</b>：{@code HttpClient} 的线程池与连接超时都只在 build 时生效。
-	 * 早先写死 2 线程，结果是「{@code maxConcurrent} 配到 8，实际并发仍然只有 2」——
-	 * 配置项骗人比没有配置项更糟。现在把「池大小 + 连接超时」作为重建条件：
-	 * 改了配置，下一次请求就换新的 client，不必重启客户端。</p>
+	 * <p><b>为什么按配置重建</b>：{@code HttpClient} 的线程池与连接超时都只在 build 时生效，
+	 * 不在配置变化时重建就会出现「配了 8、实际还是 2」——骗人的配置比没有配置更糟。
+	 * 所以把「池大小 + 连接超时」作为重建条件：改了配置，下一次请求就换新的 client，
+	 * 不必重启客户端。</p>
 	 *
 	 * <p>旧 client 的线程池走 {@code shutdown()} 而不是 {@code shutdownNow()}：
 	 * 在途请求还挂在旧池上，硬砍会让脚本拿到「已取消」而不是它本来能拿到的回复。</p>

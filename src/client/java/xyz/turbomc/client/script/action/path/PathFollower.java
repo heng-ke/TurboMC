@@ -46,8 +46,8 @@ public final class PathFollower {
 	/** 结束后保留约 3 秒，便于回看走了哪条路。 */
 	private static final int FADE_TICKS = 60;
 
-	// 节点推进阈值与站定转向阈值已改为可配置项，见 TurboMCConfig#pathNodeReach() 与
-	// #pathStandTurnDeg()。两者的取舍说明（几何耦合：转弯半径 ≈ 1.03 格）留在配置字段的 javadoc 里。
+	// 节点推进阈值与站定转向阈值见 TurboMCConfig#pathNodeReach() / #pathStandTurnDeg()；
+	// 几何耦合（转弯半径 ≈ 1.03 格）的说明留在配置字段的 javadoc 里。
 	/**
 	 * 半截路的分段上限。被剪断时每段可能只有十几格，128 格最多也就十几段；
 	 * 给 16 是留余量，真正的总闸仍是会话超时（见 {@link PathMath#sessionTicks}）。

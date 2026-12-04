@@ -310,7 +310,7 @@ public final class Sb3Importer {
 			node.next = convert(blocks, nextId(block), scope, unsupported, visiting, depth + 1);
 			return node;
 		} finally {
-			// 所有分支统一清理：原型分支早先是直接 return，id 会永久留在 visiting 里
+			// 所有分支统一清理：漏一条会把 id 永久留在 visiting 里，后续同名块被判成环
 			visiting.remove(id);
 		}
 	}
@@ -546,7 +546,7 @@ public final class Sb3Importer {
 				return body.isEmpty() ? 0 : body.split(",").length;
 			}
 		}
-		// 按实际存在的 P<n> 求最大序号：早先硬编码 1..5，参数 ≥6 会被静默算成 5
+		// 按实际存在的 P<n> 求最大序号，不能硬编码上界（参数 ≥6 会被静默算小）
 		int count = 0;
 		for (String key : node.inputs.keySet()) {
 			if (key.matches("P\\d{1,3}")) {
