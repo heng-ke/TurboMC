@@ -119,6 +119,17 @@ public final class WorldQueries {
 		NativeRegistry.function("world.players_json", WorldQueries::playersJson);
 		NativeRegistry.function("world.scan_json", WorldQueries::scanJson);
 		NativeRegistry.function("world.nearest_block_field", WorldQueries::nearestBlockField);
+		// 「查询落变量」四块：真正写变量在 JS 层（宿主碰不到 VM 的变量表）。这里注册同名
+		// function 有两个用途：协议上每块扩展积木都必须有实现（vmSmoke 会逐块核对），
+		// 以及万一有路径直接走桥时也能拿到正确的值。VAR 是最后一个参数，转发前剔掉。
+		NativeRegistry.function("world.query_block_var",
+				(ctx, args) -> blockAt(ctx, dropLast(args)));
+		NativeRegistry.function("world.query_block_json_var",
+				(ctx, args) -> blockJson(ctx, dropLast(args)));
+		NativeRegistry.function("world.query_scan_var",
+				(ctx, args) -> scanJson(ctx, dropLast(args)));
+		NativeRegistry.function("world.query_nearest_var",
+				(ctx, args) -> nearestBlockField(ctx, dropLast(args)));
 		NativeRegistry.function("world.snapshot_keys", WorldQueries::snapshotKeys);
 		NativeRegistry.function("world.is_mining", WorldQueries::isMining);
 		NativeRegistry.function("world.mining_progress", WorldQueries::miningProgress);
@@ -1080,6 +1091,14 @@ public final class WorldQueries {
 	}
 
 	/** FIELD 取值。未知字段回落 x——比返回空串更容易被发现（坐标恒为 0 很显眼）。 */
+	/** 去掉最后一个参数（「查询落变量」系列的 VAR 槽）：桥只认源积木的参数。 */
+	private static Object[] dropLast(Object[] args) {
+		if (args == null || args.length == 0) {
+			return new Object[0];
+		}
+		return java.util.Arrays.copyOf(args, args.length - 1);
+	}
+
 	private static Object nearestField(Nearest hit, String field) {
 		return switch (field) {
 			case "y" -> hit.y();
