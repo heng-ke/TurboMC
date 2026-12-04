@@ -276,6 +276,14 @@ final class Blocks {
 				BlockParam.number("Y2", "79"),
 				BlockParam.number("Z2", "15"),
 				BlockParam.number("LIMIT", "4096"));
+		// 查询落变量：值取自「坐标处方块」，写变量在 JS 层做（宿主碰不到 VM 变量表）。
+		// Java 侧只登记 opcode 与参数顺序，真实执行见 vm-bootstrap 的 queryBlockVar 特判。
+		regT("world.query_block_var", "world", BlockShape.STACK,
+				"查询 x{X} y{Y} z{Z} 的方块 → 变量 {VAR}",
+				BlockParam.number("X", "0"),
+				BlockParam.number("Y", "64"),
+				BlockParam.number("Z", "0"),
+				BlockParam.text("VAR", "方块"));
 		// 与 scan_json 同族但语义不同：扫描给全集，这块给单目标（按距离最近的一个）。
 		// BLOCK 是文本而非下拉：方块表 1168 项，fieldOption 枚举不了（扩展面板那边才是
 		// blockId 下拉）。查看器里显示原始 id，不像 ITEM 那样转中文名——ParamLabels.value
@@ -292,6 +300,34 @@ final class Blocks {
 				BlockParam.number("X2", "15"),
 				BlockParam.number("Y2", "79"),
 				BlockParam.number("Z2", "15"));
+		// 查询落变量的另外三块：与前面那块同构，值仍取自原积木，写变量在 JS 层。
+		regT("world.query_block_json_var", "world", BlockShape.STACK,
+				"方块快照 x{X} y{Y} z{Z} → 变量 {VAR}",
+				BlockParam.number("X", "0"),
+				BlockParam.number("Y", "64"),
+				BlockParam.number("Z", "0"),
+				BlockParam.text("VAR", "方块数据"));
+		regT("world.query_scan_var", "world", BlockShape.STACK,
+				"扫描 x{X1} y{Y1} z{Z1} 到 x{X2} y{Y2} z{Z2} 限 {LIMIT} → 变量 {VAR}",
+				BlockParam.number("X1", "0"),
+				BlockParam.number("Y1", "64"),
+				BlockParam.number("Z1", "0"),
+				BlockParam.number("X2", "15"),
+				BlockParam.number("Y2", "79"),
+				BlockParam.number("Z2", "15"),
+				BlockParam.number("LIMIT", "4096"),
+				BlockParam.text("VAR", "扫描结果"));
+		regT("world.query_nearest_var", "world", BlockShape.STACK,
+				"最近 {BLOCK} 的 {FIELD} 在 x{X1} y{Y1} z{Z1} 到 x{X2} y{Y2} z{Z2} → 变量 {VAR}",
+				BlockParam.text("BLOCK", "any"),
+				BlockParam.fieldOption("FIELD", "x", "x", "y", "z", "distance", "id", "found"),
+				BlockParam.number("X1", "0"),
+				BlockParam.number("Y1", "64"),
+				BlockParam.number("Z1", "0"),
+				BlockParam.number("X2", "15"),
+				BlockParam.number("Y2", "79"),
+				BlockParam.number("Z2", "15"),
+				BlockParam.text("VAR", "最近方块"));
 
 		// 画框：只影响画面，不改世界状态。category 只决定查看器里的配色（见 ParamLabels），
 		// 与积木面板的分组标题无关——面板分组由扩展 js 里的 LABEL 决定。

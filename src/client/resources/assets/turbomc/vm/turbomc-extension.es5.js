@@ -3105,6 +3105,63 @@ var BLOCK_TABLE = [
 						}
 					},
 					{
+						opcode: 'queryBlockVar',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('block at x[X] y[Y] z[Z] → var [VAR]', '查询 x[X] y[Y] z[Z] 的方块 → 变量 [VAR]'),
+						argOrder: ['X', 'Y', 'Z', 'VAR'],
+						arguments: {
+							X: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							Y: {type: Scratch.ArgumentType.NUMBER, defaultValue: 64},
+							Z: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							VAR: {type: Scratch.ArgumentType.STRING, defaultValue: '方块'}
+						}
+					},
+					{
+						opcode: 'queryBlockJsonVar',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('block snapshot x[X] y[Y] z[Z] → var [VAR]', '方块快照 x[X] y[Y] z[Z] → 变量 [VAR]'),
+						argOrder: ['X', 'Y', 'Z', 'VAR'],
+						arguments: {
+							X: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							Y: {type: Scratch.ArgumentType.NUMBER, defaultValue: 64},
+							Z: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							VAR: {type: Scratch.ArgumentType.STRING, defaultValue: '方块数据'}
+						}
+					},
+					{
+						opcode: 'queryScanVar',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('scan x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] max [LIMIT] → var [VAR]', '扫描 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] 限 [LIMIT] → 变量 [VAR]'),
+						argOrder: ['X1', 'Y1', 'Z1', 'X2', 'Y2', 'Z2', 'LIMIT', 'VAR'],
+						arguments: {
+							X1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							Y1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 64},
+							Z1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							X2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15},
+							Y2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 79},
+							Z2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15},
+							LIMIT: {type: Scratch.ArgumentType.NUMBER, defaultValue: 4096},
+							VAR: {type: Scratch.ArgumentType.STRING, defaultValue: '扫描结果'}
+						}
+					},
+					{
+						opcode: 'queryNearestVar',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('nearest [BLOCK] [FIELD] x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] → var [VAR]', '最近 [BLOCK] 的 [FIELD] 在 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] → 变量 [VAR]'),
+						argOrder: ['BLOCK', 'FIELD', 'X1', 'Y1', 'Z1', 'X2', 'Y2', 'Z2', 'VAR'],
+						arguments: {
+							BLOCK: {type: Scratch.ArgumentType.STRING, defaultValue: 'any', menu: 'blockId'},
+							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'x', menu: 'blockField'},
+							X1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							Y1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 64},
+							Z1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							X2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15},
+							Y2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 79},
+							Z2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15},
+							VAR: {type: Scratch.ArgumentType.STRING, defaultValue: '最近方块'}
+						}
+					},
+					{
 						opcode: 'nearestBlockField',
 						blockType: Scratch.BlockType.REPORTER,
 						text: T('nearest [BLOCK] [FIELD] x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2]', '最近 [BLOCK] 的 [FIELD] 在 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2]'),

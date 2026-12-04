@@ -3120,6 +3120,63 @@ const BLOCK_TABLE = [
 						}
 					},
 					{
+						opcode: 'queryBlockVar',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('block at x[X] y[Y] z[Z] → var [VAR]', '查询 x[X] y[Y] z[Z] 的方块 → 变量 [VAR]'),
+						argOrder: ['X', 'Y', 'Z', 'VAR'],
+						arguments: {
+							X: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							Y: {type: Scratch.ArgumentType.NUMBER, defaultValue: 64},
+							Z: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							VAR: {type: Scratch.ArgumentType.STRING, defaultValue: '方块'}
+						}
+					},
+					{
+						opcode: 'queryBlockJsonVar',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('block snapshot x[X] y[Y] z[Z] → var [VAR]', '方块快照 x[X] y[Y] z[Z] → 变量 [VAR]'),
+						argOrder: ['X', 'Y', 'Z', 'VAR'],
+						arguments: {
+							X: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							Y: {type: Scratch.ArgumentType.NUMBER, defaultValue: 64},
+							Z: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							VAR: {type: Scratch.ArgumentType.STRING, defaultValue: '方块数据'}
+						}
+					},
+					{
+						opcode: 'queryScanVar',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('scan x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] max [LIMIT] → var [VAR]', '扫描 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] 限 [LIMIT] → 变量 [VAR]'),
+						argOrder: ['X1', 'Y1', 'Z1', 'X2', 'Y2', 'Z2', 'LIMIT', 'VAR'],
+						arguments: {
+							X1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							Y1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 64},
+							Z1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							X2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15},
+							Y2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 79},
+							Z2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15},
+							LIMIT: {type: Scratch.ArgumentType.NUMBER, defaultValue: 4096},
+							VAR: {type: Scratch.ArgumentType.STRING, defaultValue: '扫描结果'}
+						}
+					},
+					{
+						opcode: 'queryNearestVar',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('nearest [BLOCK] [FIELD] x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] → var [VAR]', '最近 [BLOCK] 的 [FIELD] 在 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] → 变量 [VAR]'),
+						argOrder: ['BLOCK', 'FIELD', 'X1', 'Y1', 'Z1', 'X2', 'Y2', 'Z2', 'VAR'],
+						arguments: {
+							BLOCK: {type: Scratch.ArgumentType.STRING, defaultValue: 'any', menu: 'blockId'},
+							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'x', menu: 'blockField'},
+							X1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							Y1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 64},
+							Z1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							X2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15},
+							Y2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 79},
+							Z2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15},
+							VAR: {type: Scratch.ArgumentType.STRING, defaultValue: '最近方块'}
+						}
+					},
+					{
 						opcode: 'nearestBlockField',
 						blockType: Scratch.BlockType.REPORTER,
 						text: T('nearest [BLOCK] [FIELD] x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2]', '最近 [BLOCK] 的 [FIELD] 在 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2]'),
@@ -4063,6 +4120,10 @@ const BLOCK_TABLE = [
 		playersJson(args, util) { return this.__tmc('turbomc_playersJson', [], 'reporter', function () { return '[]'; }, util); }
 		worldJson(args, util) { return this.__tmc('turbomc_worldJson', [], 'reporter', function () { return '{"time":0,"day":1,"moon_phase":0,"raining":false,"thundering":false,"dimension":"","biome":"","light":0}'; }, util); }
 		scanJson(args, util) { return this.__tmc('turbomc_scanJson', [args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2, args.LIMIT], 'reporter', function () { return '{"x1":0,"y1":0,"z1":0,"x2":0,"y2":0,"z2":0,"truncated":false,"blocks":[]}'; }, util); }
+		queryBlockVar(args, util) { return this.__tmcIntoVar('turbomc_blockAt', [args.X, args.Y, args.Z], args.VAR, util); }
+		queryBlockJsonVar(args, util) { return this.__tmcIntoVar('turbomc_blockJson', [args.X, args.Y, args.Z], args.VAR, util); }
+		queryScanVar(args, util) { return this.__tmcIntoVar('turbomc_scanJson', [args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2, args.LIMIT], args.VAR, util); }
+		queryNearestVar(args, util) { return this.__tmcIntoVar('turbomc_nearestBlockField', [args.BLOCK, args.FIELD, args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2], args.VAR, util); }
 		nearestBlockField(args, util) { return this.__tmc('turbomc_nearestBlockField', [args.BLOCK, args.FIELD, args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2], 'reporter', function () { return 0; }, util); }
 		snapshotKeys(args, util) { return this.__tmc('turbomc_snapshotKeys', [args.KIND], 'reporter', function () { return '[]'; }, util); }
 		nearestEntityField(args, util) { return this.__tmc('turbomc_nearestEntityField', [args.TYPE, args.FIELD], 'reporter', function () { return 0; }, util); }
@@ -6908,6 +6969,54 @@ function installRemote(Scratch, ext, meta) {
 		}
 		return callRemote(opcode, argv);
 	};
+
+	/**
+	 * 「查询落变量」类积木：先取值，再写入 VM 变量。
+	 *
+	 * <p>写变量必须在 JS 层：变量存在浏览器 VM 的 target 里，游戏侧宿主根本碰不到。
+	 * 所以这类积木不走 {@code __tmc} 的返回值通道，而是拿到值（远程为 Promise）后自己写。</p>
+	 *
+	 * <p><b>只写已存在的变量</b>：与「把列表设为数组」一致，找不到同名变量直接放弃，
+	 * 不自动创建——变量名打错时静默多出一个变量，比查不到更难排查。</p>
+	 */
+	ext.__tmcIntoVar = function (opcode, argv, varName, util) {
+		if (!S.connected) {
+			return undefined;
+		}
+		return callRemote(opcode, argv).then(function (value) {
+			writeVmVariable(String(varName === undefined || varName === null ? '' : varName), value);
+			// 命令积木返回 undefined：VM 不会把它当 Promise 的结果往下传
+			return undefined;
+		});
+	};
+
+	/** 写入同名变量（type 不是 list）；找不到返回 false，不创建。 */
+	function writeVmVariable(name, value) {
+		const found = findVmVariable(name);
+		if (!found) {
+			return false;
+		}
+		found.item.value = value;
+		return true;
+	}
+
+	/** 按名字找变量：先各角色（不含列表），与 findVmList 同一套遍历顺序。 */
+	function findVmVariable(name) {
+		const runtime = Scratch.vm && Scratch.vm.runtime;
+		if (!runtime || !Array.isArray(runtime.targets)) {
+			return null;
+		}
+		for (const target of runtime.targets) {
+			const vars = target.variables || {};
+			for (const id in vars) {
+				const item = vars[id];
+				if (item && item.name === name && item.type !== 'list') {
+					return {item: item, target: target};
+				}
+			}
+		}
+		return null;
+	}
 
 	/**
 	 * 按名字找列表：先各角色，再兼容老的 {@code target.lists}。

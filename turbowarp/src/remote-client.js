@@ -1259,6 +1259,54 @@ function installRemote(Scratch, ext, meta) {
 	};
 
 	/**
+	 * 「查询落变量」类积木：先取值，再写入 VM 变量。
+	 *
+	 * <p>写变量必须在 JS 层：变量存在浏览器 VM 的 target 里，游戏侧宿主根本碰不到。
+	 * 所以这类积木不走 {@code __tmc} 的返回值通道，而是拿到值（远程为 Promise）后自己写。</p>
+	 *
+	 * <p><b>只写已存在的变量</b>：与「把列表设为数组」一致，找不到同名变量直接放弃，
+	 * 不自动创建——变量名打错时静默多出一个变量，比查不到更难排查。</p>
+	 */
+	ext.__tmcIntoVar = function (opcode, argv, varName, util) {
+		if (!S.connected) {
+			return undefined;
+		}
+		return callRemote(opcode, argv).then(function (value) {
+			writeVmVariable(String(varName === undefined || varName === null ? '' : varName), value);
+			// 命令积木返回 undefined：VM 不会把它当 Promise 的结果往下传
+			return undefined;
+		});
+	};
+
+	/** 写入同名变量（type 不是 list）；找不到返回 false，不创建。 */
+	function writeVmVariable(name, value) {
+		const found = findVmVariable(name);
+		if (!found) {
+			return false;
+		}
+		found.item.value = value;
+		return true;
+	}
+
+	/** 按名字找变量：先各角色（不含列表），与 findVmList 同一套遍历顺序。 */
+	function findVmVariable(name) {
+		const runtime = Scratch.vm && Scratch.vm.runtime;
+		if (!runtime || !Array.isArray(runtime.targets)) {
+			return null;
+		}
+		for (const target of runtime.targets) {
+			const vars = target.variables || {};
+			for (const id in vars) {
+				const item = vars[id];
+				if (item && item.name === name && item.type !== 'list') {
+					return {item: item, target: target};
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * 按名字找列表：先各角色，再兼容老的 {@code target.lists}。
 	 *
 	 * <p>与游戏内 {@code __tmcFindList} 同一套查找顺序——两边对「哪个列表」的判断必须一致，

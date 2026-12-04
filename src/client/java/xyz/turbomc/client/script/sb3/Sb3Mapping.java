@@ -155,6 +155,13 @@ public final class Sb3Mapping {
 			Map.entry("turbomc_frontBlock", "world.front_block"),
 			Map.entry("turbomc_blockBelow", "world.block_below"),
 			Map.entry("turbomc_blockAt", "world.block_at"),
+			// 「查询落变量」：值取自 world.block_at，写变量在 JS 层完成（见 vm-bootstrap 的
+			// queryBlockVar 特判与 remote-client 的 __tmcIntoVar）。这里登记到自己的类型，
+			// 让「扩展声明 / Sb3Mapping / BlockRegistry」三处齐全；该类型不会被 __tmc 调用。
+			Map.entry("turbomc_queryBlockVar", "world.query_block_var"),
+			Map.entry("turbomc_queryBlockJsonVar", "world.query_block_json_var"),
+			Map.entry("turbomc_queryScanVar", "world.query_scan_var"),
+			Map.entry("turbomc_queryNearestVar", "world.query_nearest_var"),
 			Map.entry("turbomc_isDay", "world.is_day"),
 			Map.entry("turbomc_inWater", "world.in_water"),
 			Map.entry("turbomc_inLava", "world.in_lava"),

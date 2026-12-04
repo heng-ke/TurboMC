@@ -61,6 +61,19 @@ for (var __i = 0; __i < __tmcInfo.blocks.length; __i++) {
 	__tmcOrder[__b.opcode] = __b.argOrder;
 }
 
+/**
+ * 「查询落变量」系列：积木 opcode → 取值用的桥 opcode。
+ *
+ * <p>这类积木由 JS 层先取值再写 VM 变量（宿主碰不到浏览器/VM 的变量表）；
+ * 值本身仍走桥，参数名与源积木一致，只是最后一个 VAR 不下发。</p>
+ */
+var __tmcIntoVarSources = {
+	queryBlockVar: 'turbomc_blockAt',
+	queryBlockJsonVar: 'turbomc_blockJson',
+	queryScanVar: 'turbomc_scanJson',
+	queryNearestVar: 'turbomc_nearestBlockField'
+};
+
 var __tmcBridge = null;
 function __tmcApi() {
 	if (__tmcBridge === null) {
@@ -249,6 +262,24 @@ for (var __j = 0; __j < __tmcInfo.blocks.length; __j++) {
 					__tmcSetList(__tmcNameArg(args ? args.list : undefined), JSON.stringify(values));
 				}
 				// 命令积木返回 undefined：VM 不会把它当 Promise 去等
+				return undefined;
+			};
+			return;
+		}
+		// 「查询落变量」系列：本机同步取值后写 VM 变量，与浏览器侧 __tmcIntoVar 同语义
+		// （只写已存在的变量；找不到就什么也不做）。VAR 不是源积木的参数，下发前剔掉。
+		var intoVarSource = __tmcIntoVarSources[block.opcode];
+		if (intoVarSource) {
+			Scratch.__instance[block.opcode] = function (args) {
+				var all = __tmcOrder[block.opcode] || [];
+				var valueNames = [];
+				for (var n = 0; n < all.length; n++) {
+					if (all[n] !== 'VAR') {
+						valueNames.push(all[n]);
+					}
+				}
+				var value = __tmcApi().call(intoVarSource, valueNames, args);
+				__tmcSetVariable(__tmcNameArg(args ? args.VAR : undefined), value);
 				return undefined;
 			};
 			return;
@@ -506,6 +537,34 @@ function __tmcFindList(name) {
 		}
 	}
 	return null;
+}
+
+/** 按名字找普通变量（{@code type} 不是 {@code list}），与 __tmcFindList 同一套遍历顺序。 */
+function __tmcFindVariable(name) {
+	if (!__tmcVm) {
+		return null;
+	}
+	var targets = __tmcVm.runtime.targets;
+	for (var t = 0; t < targets.length; t++) {
+		var vars = targets[t].variables || {};
+		for (var id in vars) {
+			var item = vars[id];
+			if (item && item.name === name && item.type !== 'list') {
+				return item;
+			}
+		}
+	}
+	return null;
+}
+
+/** 写同名变量；找不到直接放弃（不创建），与「把列表设为数组」一致。 */
+function __tmcSetVariable(name, value) {
+	var found = __tmcFindVariable(name);
+	if (!found) {
+		return false;
+	}
+	found.value = value;
+	return true;
 }
 
 function __tmcGetList(name) {

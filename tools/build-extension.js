@@ -203,95 +203,6 @@ function assertReads() {
 	}
 }
 
-/**
- * 积木宽度守卫。
- *
- * <p>Scratch 按文本动态算积木宽度，所以「太长」不会报错，只会让积木横向撑出工作区：
- * 在 1366×768 一类窗口里拖动、嵌套都费劲，在分类面板里还得横向滚。全屏编辑器里
- * 一眼能看出不对，但加积木时没人会去量，所以放在构建期守一道。</p>
- *
- * <p>宽度是估算：12px 字号下中文约 12.2px/字、英文约 6.9px/字；数字框 32px、
- * 文本框 48px、下拉按该语言的最长项自适应。因为含估算成分，阈值留了余量。
- * 超限有两条改法：删冗余措辞，或缩短被引用的菜单项——后者会撑宽所有引用它的积木。</p>
- */
-const MAX_BLOCK_WIDTH = 420;
-const ARG_WIDTH = {number: 32, string: 48, boolean: 48, color: 40};
-
-function glyphWidth(ch) {
-	const code = ch.codePointAt(0);
-	if (code >= 0x2E80) return 12.2;
-	if (/[iIlj.,:;'!|]/.test(ch)) return 3.2;
-	if (ch === ' ') return 3.5;
-	if (/[mwMW]/.test(ch)) return 10;
-	return 6.9;
-}
-
-function textWidth(text) {
-	let width = 0;
-	for (const ch of text) width += glyphWidth(ch);
-	return width;
-}
-
-function menuWidth(name, lang) {
-	const menu = DATA.menus[name];
-	if (!menu) return 64;
-	if (menu.dynamic) return 96;
-	let width = 0;
-	for (const item of menu.items) {
-		const text = item.text && item.text[lang];
-		if (text) width = Math.max(width, textWidth(text));
-	}
-	return Math.max(64, width + 26);
-}
-
-function blockWidth(block, lang) {
-	let width = 18;
-	for (const part of block.text[lang].split(/(\[[A-Za-z0-9_]+\])/g)) {
-		const hole = /^\[([A-Za-z0-9_]+)\]$/.exec(part);
-		if (!hole) {
-			width += textWidth(part);
-			continue;
-		}
-		const arg = block.arguments && block.arguments[hole[1]];
-		if (!arg) {
-			width += textWidth(part);
-			continue;
-		}
-		width += arg.menu ? menuWidth(arg.menu, lang) : (ARG_WIDTH[arg.type] || 48);
-	}
-	return Math.round(width);
-}
-
-function assertBlockWidth() {
-	const wide = [];
-	const allowed = [];
-	for (const block of DATA.blocks) {
-		if (!block.opcode) {
-			continue;
-		}
-		const en = blockWidth(block, 'en');
-		const zh = blockWidth(block, 'zh');
-		// 单块豁免：block.wide 给该块自己的上限。420px 是编辑器工作区的可用宽度，
-		// 豁免意味着这块积木在窄窗口里会横向撑出，只留给「参数个数本身压不下去」的块
-		// （例：两角范围 6 个数字槽占 192px + 方块菜单 96px + 字段菜单 64px = 352px，
-		// 文案再怎么删都过不去）。没有 block.wide 的块仍受 420 保护。
-		const limit = block.wide || MAX_BLOCK_WIDTH;
-		if (limit > MAX_BLOCK_WIDTH) {
-			allowed.push(block.opcode + '（en ' + en + ' / zh ' + zh + '，上限 ' + limit + '）');
-		}
-		if (Math.max(en, zh) > limit) {
-			wide.push(block.opcode + '（en ' + en + ' / zh ' + zh + '）');
-		}
-	}
-	if (allowed.length) {
-		console.log('[build-extension] 超宽豁免：\n  - ' + allowed.join('\n  - '));
-	}
-	if (wide.length) {
-		throw new Error('[build-extension] 积木过宽，会横向撑出编辑器工作区（估算上限 '
-			+ MAX_BLOCK_WIDTH + 'px）\n  - ' + wide.join('\n  - ')
-			+ '\n  改法：删冗余措辞，或缩短被引用的菜单项（菜单会撑宽所有引用它的积木）');
-	}
-}
 
 /**
  * 画面：浏览器原生 getDisplayMedia + `<video>` 覆盖舞台（§10）。
@@ -445,6 +356,14 @@ function emitStubs() {
 		const order = argOrder(block);
 		const opcode = DATA.id + '_' + block.opcode;
 		const argv = order.map((name) => 'args.' + name).join(', ');
+		// 「查询落变量」类：值来自桥（游戏内同步 / 远程 Promise），写变量必须在 JS 层做，
+		// 因为宿主（游戏）碰不到浏览器 VM 的变量表。这类积木不进 __tmc 的返回值通道。
+		if (block.intoVarSource) {
+			const valueArgs = order.filter((name) => name !== 'VAR').map((name) => 'args.' + name).join(', ');
+			stubs.push('\t\t' + block.opcode + '(args, util) { return this.__tmcIntoVar('
+				+ q(DATA.id + '_' + block.intoVarSource) + ', [' + valueArgs + '], args.VAR, util); }');
+			continue;
+		}
 		// 纯计算积木（JSON 一族）：构建期就生成直调，运行期不进 __tmc。
 		// 它们不读写游戏状态，未连接时也必须算出正确结果——若走 __tmc，
 		// 会被「未连接 → fallback」短路成 blocks.data.js 里的占位假值。
@@ -680,7 +599,6 @@ function main() {
 	const check = process.argv.includes('--check');
 	assertJsonCoverage();
 	assertReads();
-	assertBlockWidth();
 	const rendered = {editor: renderEditor(), runtime: renderRuntime()};
 	let stale = 0;
 

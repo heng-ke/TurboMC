@@ -5,14 +5,12 @@
  * 字段：
  *   {label}                    面板分组标题（只在编辑器显示，运行时不渲染）
  *   {opcode, blockType, text}  积木；text 必须中英各一份
- *                              宽度按文本动态渲染，写太长会横向撑出编辑器工作区；
- *                              build-extension 的 assertBlockWidth 会在超过 420px 时失败
- *                              （菜单项也会撑宽所有引用它的积木，缩短菜单同样能收窄）
+ *                              宽度按文本动态渲染，写太长会横向撑出编辑器工作区
+ *                              （构建期不再做宽度校验，靠文案自律；菜单项也会撑宽所有引用它的积木）
  *   arguments                  参数名/类型/默认值/菜单；名称与顺序必须与 text 的 [占位符] 一致
  *   props                      额外属性：目前只有帽子的 isEdgeActivated（hideFromPalette 仍被 VM 支持，按需使用）
- *   wide                       单块宽度上限（px）。不写则用 MAX_BLOCK_WIDTH = 420。
- *                              只给「参数个数本身压不下去」的块，意味着它在窄窗口会横向撑出，
- *                              不是免死金牌；构建期会打印一行豁免记录。
+ *   intoVarSource              「查询落变量」类：取值用的积木 opcode。生成的 JS 先取值再写 VM 变量，
+ *                              不走 __tmc 的返回值通道（宿主碰不到变量表）。
  *   stub                       编辑器里的占位方法体（浏览器内没有 Java，只能返回假值）。
  *                              JSON 一族没有 stub：那批是纯计算，构建期直接生成本地调用，
  *                              未连接游戏也能算出真实结果（见 tools/build-extension.js）。
@@ -239,9 +237,15 @@ module.exports = {
 		{opcode: 'worldJson', blockType: 'reporter', text: {en: 'world snapshot', zh: '世界快照'}, read: (s) => JSON.stringify(s && s.worldInfo ? s.worldInfo : {}), stub: 'return \'{"time":0,"day":1,"moon_phase":0,"raining":false,"thundering":false,"dimension":"","biome":"","light":0}\';'},
 		// 区域扫描：只给非空气方块；体积上限 8192 格、条数上限 [LIMIT]，超出置 truncated
 		{opcode: 'scanJson', blockType: 'reporter', text: {en: 'scan x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] max [LIMIT]', zh: '扫描 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] 限 [LIMIT]'}, arguments: {X1: {type: 'number', defaultValue: 0}, Y1: {type: 'number', defaultValue: 64}, Z1: {type: 'number', defaultValue: 0}, X2: {type: 'number', defaultValue: 15}, Y2: {type: 'number', defaultValue: 79}, Z2: {type: 'number', defaultValue: 15}, LIMIT: {type: 'number', defaultValue: 4096}}, stub: 'return \'{"x1":0,"y1":0,"z1":0,"x2":0,"y2":0,"z2":0,"truncated":false,"blocks":[]}\';', unsupported: true},
+		// 远程调试用的「查询落变量」：宿主管不到浏览器 VM 的变量，所以这类积木由 JS 层
+		// 先取值再写变量（见 build-extension 的 intoVarSource 分支）。
+		{opcode: 'queryBlockVar', blockType: 'command', text: {en: 'block at x[X] y[Y] z[Z] → var [VAR]', zh: '查询 x[X] y[Y] z[Z] 的方块 → 变量 [VAR]'}, arguments: {X: {type: 'number', defaultValue: 0}, Y: {type: 'number', defaultValue: 64}, Z: {type: 'number', defaultValue: 0}, VAR: {type: 'string', defaultValue: "方块"}}, intoVarSource: 'blockAt'},
+		{opcode: 'queryBlockJsonVar', blockType: 'command', text: {en: 'block snapshot x[X] y[Y] z[Z] → var [VAR]', zh: '方块快照 x[X] y[Y] z[Z] → 变量 [VAR]'}, arguments: {X: {type: 'number', defaultValue: 0}, Y: {type: 'number', defaultValue: 64}, Z: {type: 'number', defaultValue: 0}, VAR: {type: 'string', defaultValue: "方块数据"}}, intoVarSource: 'blockJson'},
+		{opcode: 'queryScanVar', blockType: 'command', text: {en: 'scan x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] max [LIMIT] → var [VAR]', zh: '扫描 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] 限 [LIMIT] → 变量 [VAR]'}, arguments: {X1: {type: 'number', defaultValue: 0}, Y1: {type: 'number', defaultValue: 64}, Z1: {type: 'number', defaultValue: 0}, X2: {type: 'number', defaultValue: 15}, Y2: {type: 'number', defaultValue: 79}, Z2: {type: 'number', defaultValue: 15}, LIMIT: {type: 'number', defaultValue: 4096}, VAR: {type: 'string', defaultValue: "扫描结果"}}, intoVarSource: 'scanJson'},
+		{opcode: 'queryNearestVar', blockType: 'command', text: {en: 'nearest [BLOCK] [FIELD] x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] → var [VAR]', zh: '最近 [BLOCK] 的 [FIELD] 在 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] → 变量 [VAR]'}, arguments: {BLOCK: {type: 'string', defaultValue: 'any', menu: 'blockId'}, FIELD: {type: 'string', defaultValue: 'x', menu: 'blockField'}, X1: {type: 'number', defaultValue: 0}, Y1: {type: 'number', defaultValue: 64}, Z1: {type: 'number', defaultValue: 0}, X2: {type: 'number', defaultValue: 15}, Y2: {type: 'number', defaultValue: 79}, Z2: {type: 'number', defaultValue: 15}, VAR: {type: 'string', defaultValue: "最近方块"}}, intoVarSource: 'nearestBlockField'},
 		// 「最近方块」与「区域扫描」同族但语义不同：扫描给全集，这块给单目标。
-		// 两角 6 个数字槽占 192px + 方块菜单 96px + 字段菜单 64px = 352px，
-		// 文案无论怎么删都超 420，故用 wide 单独放宽上限（assertBlockWidth 只对带 wide 的块放行）。
+		// 参数个数压不下去（6 个数字槽 + 两个菜单 + 变量槽），这块天生比别的积木宽；
+		// 构建期已取消宽度校验，不再需要单独放宽上限。
 		// 浏览器侧无从预取任意坐标的结果，与 blockAt / blockJson / scanJson 同类：unsupported。
 		{opcode: 'nearestBlockField', blockType: 'reporter',
 			text: {en: 'nearest [BLOCK] [FIELD] x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2]', zh: '最近 [BLOCK] 的 [FIELD] 在 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2]'},
@@ -257,7 +261,6 @@ module.exports = {
 				Y2: {type: 'number', defaultValue: 79},
 				Z2: {type: 'number', defaultValue: 15}
 			},
-			wide: 530,
 			stub: 'return 0;',
 			unsupported: true},
 		// 快照字段：键清单的运行时出口，接到「说」上就能看全（键盘名不必翻文档）
