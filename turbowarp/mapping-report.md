@@ -7,10 +7,10 @@
 
 | 项 | 数量 |
 |---|---|
-| 扩展积木 | 93 |
+| 扩展积木 | 97 |
 | 其中事件帽子（宿主触发） | 4 |
-| 需要动作实现 | 89 |
-| 映射表条目 | 160 |
+| 需要动作实现 | 93 |
+| 映射表条目 | 164 |
 | 其中原生积木 | 67 |
 
 ## 二、扩展积木
@@ -72,59 +72,63 @@
 | 46 | `turbomc_playersJson` | `world.players_json` | REPORTER |
 | 47 | `turbomc_worldJson` | `world.world_json` | REPORTER |
 | 48 | `turbomc_scanJson` | `world.scan_json` | REPORTER |
-| 49 | `turbomc_nearestBlockField` | `world.nearest_block_field` | REPORTER |
-| 50 | `turbomc_snapshotKeys` | `world.snapshot_keys` | REPORTER |
+| 49 | `turbomc_queryBlockVar` | `world.query_block_var` | COMMAND |
+| 50 | `turbomc_queryBlockJsonVar` | `world.query_block_json_var` | COMMAND |
+| 51 | `turbomc_queryScanVar` | `world.query_scan_var` | COMMAND |
+| 52 | `turbomc_queryNearestVar` | `world.query_nearest_var` | COMMAND |
+| 53 | `turbomc_nearestBlockField` | `world.nearest_block_field` | REPORTER |
+| 54 | `turbomc_snapshotKeys` | `world.snapshot_keys` | REPORTER |
 | | **实体查询** | | |
-| 51 | `turbomc_nearestEntityField` | `world.nearest_entity_field` | REPORTER |
-| 52 | `turbomc_entityCount` | `world.entity_count` | REPORTER |
-| 53 | `turbomc_entitiesJson` | `world.entities_json` | REPORTER |
+| 55 | `turbomc_nearestEntityField` | `world.nearest_entity_field` | REPORTER |
+| 56 | `turbomc_entityCount` | `world.entity_count` | REPORTER |
+| 57 | `turbomc_entitiesJson` | `world.entities_json` | REPORTER |
 | | **显示与日志** | | |
-| 54 | `turbomc_drawFrame` | `region.draw_frame` | COMMAND |
-| 55 | `turbomc_clearFrames` | `region.clear_frames` | COMMAND |
-| 56 | `turbomc_log` | `debug.log` | COMMAND |
+| 58 | `turbomc_drawFrame` | `region.draw_frame` | COMMAND |
+| 59 | `turbomc_clearFrames` | `region.clear_frames` | COMMAND |
+| 60 | `turbomc_log` | `debug.log` | COMMAND |
 | | **聊天与 AI** | | |
-| 57 | `turbomc_chat` | `action.chat` | COMMAND |
-| 58 | `turbomc_command` | `action.command` | COMMAND |
-| 59 | `turbomc_chatSource` | `query.chat_source` | REPORTER |
-| 60 | `turbomc_chatHistory` | `query.chat_history` | REPORTER |
-| 61 | `turbomc_aiAsk` | `ai.ask` | COMMAND |
-| 62 | `turbomc_aiReply` | `ai.reply` | REPORTER |
-| 63 | `turbomc_aiSystem` | `ai.system` | COMMAND |
-| 64 | `turbomc_aiReset` | `ai.reset` | COMMAND |
+| 61 | `turbomc_chat` | `action.chat` | COMMAND |
+| 62 | `turbomc_command` | `action.command` | COMMAND |
+| 63 | `turbomc_chatSource` | `query.chat_source` | REPORTER |
+| 64 | `turbomc_chatHistory` | `query.chat_history` | REPORTER |
+| 65 | `turbomc_aiAsk` | `ai.ask` | COMMAND |
+| 66 | `turbomc_aiReply` | `ai.reply` | REPORTER |
+| 67 | `turbomc_aiSystem` | `ai.system` | COMMAND |
+| 68 | `turbomc_aiReset` | `ai.reset` | COMMAND |
 | | **JSON · 校验与新建** | | |
-| 65 | `turbomc_jsonIs` | `json.is` | BOOLEAN |
-| 66 | `turbomc_jsonNew` | `json.new` | REPORTER |
-| 67 | `turbomc_jsonLength` | `json.length` | REPORTER |
-| 68 | `turbomc_jsonHasKey` | `json.has_key` | BOOLEAN |
-| 69 | `turbomc_jsonGetAll` | `json.get_all` | REPORTER |
-| 70 | `turbomc_jsonErrMsg` | `json.err_msg` | REPORTER |
-| 71 | `turbomc_jsonMinify` | `json.minify` | REPORTER |
+| 69 | `turbomc_jsonIs` | `json.is` | BOOLEAN |
+| 70 | `turbomc_jsonNew` | `json.new` | REPORTER |
+| 71 | `turbomc_jsonLength` | `json.length` | REPORTER |
+| 72 | `turbomc_jsonHasKey` | `json.has_key` | BOOLEAN |
+| 73 | `turbomc_jsonGetAll` | `json.get_all` | REPORTER |
+| 74 | `turbomc_jsonErrMsg` | `json.err_msg` | REPORTER |
+| 75 | `turbomc_jsonMinify` | `json.minify` | REPORTER |
 | | **JSON · 对象与路径** | | |
-| 72 | `turbomc_jsonGet` | `json.get` | REPORTER |
-| 73 | `turbomc_jsonSet` | `json.set` | REPORTER |
-| 74 | `turbomc_jsonDelete` | `json.delete` | REPORTER |
-| 75 | `turbomc_jsonGetPath` | `json.get_path` | REPORTER |
-| 76 | `turbomc_jsonSetPath` | `json.set_path` | REPORTER |
+| 76 | `turbomc_jsonGet` | `json.get` | REPORTER |
+| 77 | `turbomc_jsonSet` | `json.set` | REPORTER |
+| 78 | `turbomc_jsonDelete` | `json.delete` | REPORTER |
+| 79 | `turbomc_jsonGetPath` | `json.get_path` | REPORTER |
+| 80 | `turbomc_jsonSetPath` | `json.set_path` | REPORTER |
 | | **JSON · 数组读写** | | |
-| 77 | `turbomc_jsonArrayPush` | `json.array_push` | REPORTER |
-| 78 | `turbomc_jsonArraySet` | `json.array_set` | REPORTER |
-| 79 | `turbomc_jsonArrayInsert` | `json.array_insert` | REPORTER |
-| 80 | `turbomc_jsonArrayDelete` | `json.array_delete` | REPORTER |
-| 81 | `turbomc_jsonArrayRemoveAll` | `json.array_remove_all` | REPORTER |
-| 82 | `turbomc_jsonArrayItemNum` | `json.array_item_num` | REPORTER |
-| 83 | `turbomc_jsonArrayFromTo` | `json.array_fromto` | REPORTER |
-| 84 | `turbomc_jsonArraySetLen` | `json.array_setlen` | REPORTER |
+| 81 | `turbomc_jsonArrayPush` | `json.array_push` | REPORTER |
+| 82 | `turbomc_jsonArraySet` | `json.array_set` | REPORTER |
+| 83 | `turbomc_jsonArrayInsert` | `json.array_insert` | REPORTER |
+| 84 | `turbomc_jsonArrayDelete` | `json.array_delete` | REPORTER |
+| 85 | `turbomc_jsonArrayRemoveAll` | `json.array_remove_all` | REPORTER |
+| 86 | `turbomc_jsonArrayItemNum` | `json.array_item_num` | REPORTER |
+| 87 | `turbomc_jsonArrayFromTo` | `json.array_fromto` | REPORTER |
+| 88 | `turbomc_jsonArraySetLen` | `json.array_setlen` | REPORTER |
 | | **JSON · 数组变换** | | |
-| 85 | `turbomc_jsonArrayConcat` | `json.array_concat` | REPORTER |
-| 86 | `turbomc_jsonArrayMapField` | `json.array_map_field` | REPORTER |
-| 87 | `turbomc_jsonArrayCreate` | `json.array_create` | REPORTER |
-| 88 | `turbomc_jsonArrayJoin` | `json.array_join` | REPORTER |
-| 89 | `turbomc_jsonArraySort` | `json.array_sort` | REPORTER |
-| 90 | `turbomc_jsonArrayTextFilter` | `json.array_textfilter` | REPORTER |
-| 91 | `turbomc_jsonArrayAnalysis` | `json.array_analysis` | REPORTER |
+| 89 | `turbomc_jsonArrayConcat` | `json.array_concat` | REPORTER |
+| 90 | `turbomc_jsonArrayMapField` | `json.array_map_field` | REPORTER |
+| 91 | `turbomc_jsonArrayCreate` | `json.array_create` | REPORTER |
+| 92 | `turbomc_jsonArrayJoin` | `json.array_join` | REPORTER |
+| 93 | `turbomc_jsonArraySort` | `json.array_sort` | REPORTER |
+| 94 | `turbomc_jsonArrayTextFilter` | `json.array_textfilter` | REPORTER |
+| 95 | `turbomc_jsonArrayAnalysis` | `json.array_analysis` | REPORTER |
 | | **JSON · 与列表互通** | | |
-| 92 | `turbomc_jsonVmGetList` | `json.vm_getlist` | REPORTER |
-| 93 | `turbomc_jsonVmSetList` | `json.vm_setlist` | COMMAND |
+| 96 | `turbomc_jsonVmGetList` | `json.vm_getlist` | REPORTER |
+| 97 | `turbomc_jsonVmSetList` | `json.vm_setlist` | COMMAND |
 
 ## 三、原生积木
 
