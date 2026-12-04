@@ -66,6 +66,8 @@
   "config.turbomc.hud_bubble_hold.tooltip": "1-15 s; how long each say/think bubble stays on the HUD",
   "config.turbomc.frame_max_boxes": "Max frames on screen",
   "config.turbomc.frame_max_boxes.tooltip": "16-512; oldest frames are dropped beyond this, raise it if you draw many",
+  "config.turbomc.frame_line_width": "Frame line width (px)",
+  "config.turbomc.frame_line_width.tooltip": "1-10 px; the block's width input overrides this default",
   "hud.turbomc.bubbles_more": "…and %s more",
   "hud.turbomc.remote_listening": "Remote dev listening · port %s (idle)",
   "hud.turbomc.remote_connected": "Remote dev connected · port %s",

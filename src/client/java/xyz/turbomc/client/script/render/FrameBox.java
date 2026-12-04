@@ -12,11 +12,27 @@ package xyz.turbomc.client.script.render;
  * 与用户在积木里填的数字一一对应。</p>
  *
  * @param color 不透明 ARGB（{@code 0xFF______}）
+ * @param lineWidth 线宽，屏幕像素（见 {@link #parseLineWidth}）
  */
-public record FrameBox(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, int color) {
+public record FrameBox(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, int color,
+		float lineWidth) {
 
 	/** 颜色解析失败时的回退色：亮绿，在线框层里对比度最好。 */
 	public static final int DEFAULT_COLOR = 0xFF33FF66;
+
+	/**
+	 * 线宽默认值（屏幕像素），与积木参数、配置项的默认值保持一致。
+	 *
+	 * <p>2 像素是原版准星线框的观感量级：比 1 像素在深色地形前更清楚，
+	 * 又不会在几十格的框上糊掉棱角。</p>
+	 */
+	public static final float DEFAULT_LINE_WIDTH = 2.0f;
+
+	/** 线宽下限：0 像素等于不画，脚本填 0 会让人以为积木坏了。 */
+	public static final float MIN_LINE_WIDTH = 1.0f;
+
+	/** 线宽上限：再粗相邻棱就会互相压盖，框看起来像一团色块。 */
+	public static final float MAX_LINE_WIDTH = 10.0f;
 
 	/**
 	 * 世界坐标绝对上限，与 {@code GameActions#clampCoord} 保持一致。
@@ -31,9 +47,11 @@ public record FrameBox(int minX, int minY, int minZ, int maxX, int maxY, int max
 	 *
 	 * @param rawColor 积木里的颜色字符串（{@code #rrggbb} / {@code #rgb}）；非法时回退
 	 *                 {@link #DEFAULT_COLOR}
+	 * @param rawWidth 积木里的原始线宽；非正数或 NaN 视为「没填」，回落到 {@code fallbackWidth}
+	 * @param fallbackWidth 没填线宽时的默认值（来自配置 {@code frameLineWidth}）
 	 */
 	public static FrameBox of(double x1, double y1, double z1, double x2, double y2, double z2,
-			String rawColor) {
+			String rawColor, double rawWidth, float fallbackWidth) {
 		int ax = clamp(x1);
 		int ay = clamp(y1);
 		int az = clamp(z1);
@@ -43,7 +61,13 @@ public record FrameBox(int minX, int minY, int minZ, int maxX, int maxY, int max
 		return new FrameBox(
 				Math.min(ax, bx), Math.min(ay, by), Math.min(az, bz),
 				Math.max(ax, bx), Math.max(ay, by), Math.max(az, bz),
-				parseColor(rawColor));
+				parseColor(rawColor), parseLineWidth(rawWidth, fallbackWidth));
+	}
+
+	/** 不指定线宽时的构造：用于单测与内部默认路径。 */
+	public static FrameBox of(double x1, double y1, double z1, double x2, double y2, double z2,
+			String rawColor) {
+		return of(x1, y1, z1, x2, y2, z2, rawColor, 0, DEFAULT_LINE_WIDTH);
 	}
 
 	/**
@@ -94,6 +118,33 @@ public record FrameBox(int minX, int minY, int minZ, int maxX, int maxY, int max
 		} catch (NumberFormatException e) {
 			return DEFAULT_COLOR;
 		}
+	}
+
+	/**
+	 * 解析积木给的线宽。
+	 *
+	 * <p>非正数与 NaN 都按「没填」处理，回落到 {@code fallbackWidth}：Scratch 的数字输入
+	 * 留空会变成 0，若把 0 当有效值，框会直接看不见，比用默认值更难查。</p>
+	 *
+	 * @param raw 积木里的原始值
+	 * @param fallbackWidth 配置里的默认线宽
+	 */
+	public static float parseLineWidth(double raw, float fallbackWidth) {
+		float width = (Double.isNaN(raw) || raw <= 0.0) ? fallbackWidth : (float) raw;
+		return clampLineWidth(width);
+	}
+
+	/**
+	 * 线宽钳到 1～10 像素。
+	 *
+	 * <p>非法值（NaN、非正数，含非法默认值）一律回退 {@link #DEFAULT_LINE_WIDTH}：
+	 * 与其画一条看不见的线，不如退回可用的默认值。</p>
+	 */
+	static float clampLineWidth(float width) {
+		if (!(width > 0.0f)) {
+			return DEFAULT_LINE_WIDTH;
+		}
+		return Math.max(MIN_LINE_WIDTH, Math.min(MAX_LINE_WIDTH, width));
 	}
 
 	public int sizeX() {

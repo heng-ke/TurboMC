@@ -166,6 +166,10 @@ public final class FrameOverlay {
 	/**
 	 * 画 12 条棱。
 	 *
+	 * <p>线宽逐框取 {@link FrameBox#lineWidth()}：粗细是脚本给的语义，同屏的框可以不一样，
+	 * 所以必须逐顶点写，不能用一个静态常量。顶点属性 {@code LineWidth} 由着色器在屏幕空间
+	 * 展开，值就是像素宽度，与相机距离无关。</p>
+	 *
 	 * <p>不用 {@code VertexRendering.drawOutline}：那个入口要把范围包成 {@code VoxelShape}，
 	 * 每帧每框一次装箱分配；128 个框在 60 帧下是每秒上万次临时对象，只为画 12 条线。</p>
 	 *
@@ -182,21 +186,22 @@ public final class FrameOverlay {
 		double y1 = box.maxY() + 1.0;
 		double z1 = box.maxZ() + 1.0;
 		int color = box.color();
+		float width = box.lineWidth();
 
 		// 底面 4 条
-		edge(vertices, entry, x0, y0, z0, x1, y0, z0, color);
-		edge(vertices, entry, x1, y0, z0, x1, y0, z1, color);
-		edge(vertices, entry, x1, y0, z1, x0, y0, z1, color);
-		edge(vertices, entry, x0, y0, z1, x0, y0, z0, color);
+		edge(vertices, entry, x0, y0, z0, x1, y0, z0, color, width);
+		edge(vertices, entry, x1, y0, z0, x1, y0, z1, color, width);
+		edge(vertices, entry, x1, y0, z1, x0, y0, z1, color, width);
+		edge(vertices, entry, x0, y0, z1, x0, y0, z0, color, width);
 		// 顶面 4 条
-		edge(vertices, entry, x0, y1, z0, x1, y1, z0, color);
-		edge(vertices, entry, x1, y1, z0, x1, y1, z1, color);
-		edge(vertices, entry, x1, y1, z1, x0, y1, z1, color);
-		edge(vertices, entry, x0, y1, z1, x0, y1, z0, color);
+		edge(vertices, entry, x0, y1, z0, x1, y1, z0, color, width);
+		edge(vertices, entry, x1, y1, z0, x1, y1, z1, color, width);
+		edge(vertices, entry, x1, y1, z1, x0, y1, z1, color, width);
+		edge(vertices, entry, x0, y1, z1, x0, y1, z0, color, width);
 		// 立柱 4 条
-		edge(vertices, entry, x0, y0, z0, x0, y1, z0, color);
-		edge(vertices, entry, x1, y0, z0, x1, y1, z0, color);
-		edge(vertices, entry, x1, y0, z1, x1, y1, z1, color);
-		edge(vertices, entry, x0, y0, z1, x0, y1, z1, color);
+		edge(vertices, entry, x0, y0, z0, x0, y1, z0, color, width);
+		edge(vertices, entry, x1, y0, z0, x1, y1, z0, color, width);
+		edge(vertices, entry, x1, y0, z1, x1, y1, z1, color, width);
+		edge(vertices, entry, x0, y0, z1, x0, y1, z1, color, width);
 	}
 }

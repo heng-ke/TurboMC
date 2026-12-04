@@ -66,6 +66,8 @@
   "config.turbomc.hud_bubble_hold.tooltip": "1～15 秒；每句「说 / 思考」在 HUD 上停留多久",
   "config.turbomc.frame_max_boxes": "画框数量上限",
   "config.turbomc.frame_max_boxes.tooltip": "16～512 个；超出后挤掉最早的，画得多时可调高",
+  "config.turbomc.frame_line_width": "画框线宽（像素）",
+  "config.turbomc.frame_line_width.tooltip": "1～10 像素；积木里的「粗细」按次覆盖此默认值",
   "hud.turbomc.bubbles_more": "…还有 %s 条",
   "hud.turbomc.remote_listening": "远程调试监听 · 端口 %s（未连接）",
   "hud.turbomc.remote_connected": "远程调试已连接 · 端口 %s",

@@ -101,6 +101,7 @@ src/client/java/xyz/turbomc/client/
     │   ├── WorldQueries.java    世界查询（方块、实体、时间……）与快照的取值层
     │   ├── Snapshots.java       快照的 JSON 拼装（只收原语，纯 JVM 单测）
     │   ├── ScriptKeys.java      按键按住 / 释放
+    │   ├── HeldAttackDriver.java 后台挖掘：失焦/限帧时接管左键，主动射线 + 锁定目标
     │   ├── InputKeys.java       Scratch 键名 ↔ Minecraft 按键
     │   ├── NativeRegistry.java  opcode → 动作的注册表
     │   ├── JsonText.java        严格 JSON 解析 + ECMAScript 兼容序列化（快照用；JSON 积木本身在 JS 侧）
@@ -138,7 +139,7 @@ src/client/java/xyz/turbomc/client/
     │   └── ViewSmoother.java    视角平滑：写入必须在渲染帧（tick 内写 50 ms 才一步，看得见台阶）
     ├── render/                  世界渲染出口
     │   ├── PathRenderer.java    「走向」的路线：折线（已走金黄 / 未走青色）+ 当前节点框 + 终点框
-    │   ├── FrameOverlay.java    「画框」：默认最多 128 个线框（`frameMaxBoxes` 可调 16～512），按帧从不可变快照重画
+    │   ├── FrameOverlay.java    「画框」：默认最多 128 个线框（`frameMaxBoxes` 可调 16～512），按帧从不可变快照重画；线宽逐框取积木参数（1～10 屏幕像素，缺省走 `frameLineWidth`）
     │   └── FrameBox.java        框的纯数据（坐标归一化 + 颜色解析，不依赖 MC，可纯 JVM 测试）
     ├── sb3/
     │   ├── Sb3Mapping.java      opcode ↔ 内部类型、字段/输入改名（全项目唯一一份）
@@ -410,6 +411,30 @@ scratch-vm 的 `installTargets` **不读**工程里的 `extensions` 数组，它
 代价与取舍：两个脚本同时按同一个键只算一次，其中一个松开仍会抬键。这是可接受的——
 旧实现同样分不清归属，却多了一个会无限增长的计数器。真正兜底的是引擎停止/切换工程时的
 `releaseEveryKey()`。要做按脚本精确回收，得先让 JS 侧把线程标识带进桥。
+
+### 9.1 后台挖矿：原版路径无解，由 `HeldAttackDriver` 接管
+
+原版的持续挖掘在 `handleInputEvents` 末尾只认一条复合条件：没有界面打开、攻击键按住、
+`mouse.isCursorLocked()`。失焦时第三条**永远不成立**——`Mouse.lockCursor()` 的第一句就是
+`if (!isWindowFocused()) return`。所以「切出窗口继续挖」不可能靠改按键状态实现。
+
+第二条断点来自界面：`MinecraftClient.tick()` 在 `currentScreen != null` 时每 tick 把
+`attackCooldown` 压到 `10000`（防点界面按钮误触攻击），而 `handleBlockBreaking` 开头就是
+这个冷却的早退。玩家松手会走 `handleBlockBreaking(false)` 把它清零，脚本「一直按住」恰好
+绕开唯一的清零路径——表现为关背包后 8 分 20 秒挖不动。
+
+因此 `HeldAttackDriver` 只在「脚本按住 + 无界面 + 光标未锁」时接管，直接驱动
+`ClientPlayerInteractionManager.attackBlock` / `updateBlockBreakingProgress`（每 tick 一次，
+与原版同频；连创造模式的 `blockBreakingCooldown = 5` 也一并继承）。三条约束必须守住：
+
+1. **前台不接管**：光标已锁定时原版在跑，这里只清 `attackCooldown`。两边都推进会让挖掘速度翻倍。
+2. **目标自己算**：不读 `MinecraftClient.crosshairTarget`——它只在 `GameRenderer.renderWorld`
+   里更新，后台限帧时可能一秒才刷新。每 tick 主动 `player.getCrosshairTarget(1.0f, camera)`。
+3. **锁定有止损**：射线打空时继续挖上一块（视角抖动、方块刚破），但要求方块仍在、
+   距离 ≤ 6 格、连续打空 < 40 tick（2 秒）。超限立即 `cancelBlockBreaking()`。
+
+已知边界：命中实体时锁定仍会续挖最多 2 秒（`doAttack` 走的是 `wasPressed`，持续语义只有挖方块）。
+界面打开期间不代劳（玩家可能在背包里换工具），关闭后重新射线接上。
 
 ### 10. 扩展 id 是 `turbomc`，opcode 前缀随之固定
 
@@ -1591,7 +1616,8 @@ Central 排在作者仓库前面时，一拿到 429 就直接失败，走不到�
 | `ChatTextTest` | 聊天清洗与切段：换行 / `§` / 控制字符、256 字符与 768 字节双上限、按标点切、不切代理对 |
 | `SpeechBubbleBookTest` | 气泡登记：到期移除后不被重新登记、被顶掉 / 说新句、上限与非法上限、clear |
 | `TurnMathTest` | 转向步进的限幅 / 死区 / 最短路径，以及 NaN 输入得 0 |
-| `FrameBoxTest` | 画框的坐标换算与颜色回退（写错不抛异常，只会框跑偏 / 变色） |
+| `FrameBoxTest` | 画框的坐标换算、线宽回落与钳制、颜色回退（写错不抛异常，只会框跑偏 / 变色 / 看不见） |
+| `HeldAttackTargetTest` | 后台挖掘的锁定窗口：方块消失、超 6 格、打空满 40 tick 都放弃，边界值仍保留 |
 | `PathMathTest` | 走向的四段纯算术：到达判定（水平/垂直分开）、会话超时公式与钳制、卡住窗口的两个阈值、氧气余量 |
 | `Sb3RenderingTest` | sb3 → 查看器积木树的三条还原规则（错了像面板 bug，其实是导入 bug） |
 | `MergedBlockContractTest` | 合并积木三处登记齐全：扩展声明 / `Sb3Mapping` / `BlockRegistry`，缺一处都静默 |

@@ -167,6 +167,23 @@ public final class TurboMCConfig {
 		return value == null ? 128 : Math.max(16, Math.min(512, value));
 	}
 
+	/**
+	 * 画框线宽（屏幕像素，1～10）。空值按 2 处理。
+	 *
+	 * <p>这个值就是屏幕上的实际像素宽度，与相机距离无关：MC 1.21.11 的线框着色器
+	 * 按顶点 {@code LineWidth} 在屏幕空间把线展开（见 {@code rendertype_lines.vsh}），
+	 * 不是 OpenGL 的 {@code glLineWidth}，所以设多大都真实生效，远处的框也看得清。</p>
+	 *
+	 * <p>积木里的「粗细」按次覆盖此值；这里只负责没填或填了非正数时的默认值。</p>
+	 */
+	public Integer frameLineWidth = 2;
+
+	/** 画框线宽的有效值：钳到 1～10 像素；超过 8 像素后相邻棱会开始互相压盖。 */
+	public int frameWidth() {
+		Integer value = frameLineWidth;
+		return value == null ? 2 : Math.max(1, Math.min(10, value));
+	}
+
 	/** 热重载开关的有效值（空值按开）。 */
 	public boolean shouldAutoReload() {
 		return autoReload == null || autoReload;

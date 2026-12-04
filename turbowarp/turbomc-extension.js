@@ -3180,8 +3180,8 @@ const BLOCK_TABLE = [
 					{
 						opcode: 'drawFrame',
 						blockType: Scratch.BlockType.COMMAND,
-						text: T('frame x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] [COLOR]', '画框 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] [COLOR]'),
-						argOrder: ['X1', 'Y1', 'Z1', 'X2', 'Y2', 'Z2', 'COLOR'],
+						text: T('frame x[X1] y[Y1] z[Z1] → x[X2] y[Y2] z[Z2] [COLOR] w[WIDTH]', '画框 x[X1] y[Y1] z[Z1] → x[X2] y[Y2] z[Z2] [COLOR] 粗细[WIDTH]'),
+						argOrder: ['X1', 'Y1', 'Z1', 'X2', 'Y2', 'Z2', 'COLOR', 'WIDTH'],
 						arguments: {
 							X1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
 							Y1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 64},
@@ -3189,7 +3189,8 @@ const BLOCK_TABLE = [
 							X2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 10},
 							Y2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 70},
 							Z2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 10},
-							COLOR: {type: Scratch.ArgumentType.COLOR, defaultValue: '#33ff66'}
+							COLOR: {type: Scratch.ArgumentType.COLOR, defaultValue: '#33ff66'},
+							WIDTH: {type: Scratch.ArgumentType.NUMBER, defaultValue: 2}
 						}
 					},
 					{
@@ -4067,7 +4068,7 @@ const BLOCK_TABLE = [
 		nearestEntityField(args, util) { return this.__tmc('turbomc_nearestEntityField', [args.TYPE, args.FIELD], 'reporter', function () { return 0; }, util); }
 		entityCount(args, util) { return this.__tmc('turbomc_entityCount', [args.TYPE, args.NAME], 'reporter', function () { return 0; }, util); }
 		entitiesJson(args, util) { return this.__tmc('turbomc_entitiesJson', [args.TYPE, args.RADIUS, args.LIMIT], 'reporter', function () { return '[]'; }, util); }
-		drawFrame(args, util) { return this.__tmc('turbomc_drawFrame', [args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2, args.COLOR], 'command', function () { this.preview('drawFrame ' + args.X1 + ',' + args.Y1 + ',' + args.Z1 + ' -> ' + args.X2 + ',' + args.Y2 + ',' + args.Z2 + ' ' + args.COLOR); }, util); }
+		drawFrame(args, util) { return this.__tmc('turbomc_drawFrame', [args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2, args.COLOR, args.WIDTH], 'command', function () { this.preview('drawFrame ' + args.X1 + ',' + args.Y1 + ',' + args.Z1 + ' -> ' + args.X2 + ',' + args.Y2 + ',' + args.Z2 + ' ' + args.COLOR + ' 粗' + args.WIDTH); }, util); }
 		clearFrames(args, util) { return this.__tmc('turbomc_clearFrames', [], 'command', function () { this.preview('clearFrames'); }, util); }
 		log(args, util) { return this.__tmc('turbomc_log', [args.TEXT], 'command', function () { console.log('[turbomc]', args.TEXT); }, util); }
 		chat(args, util) { return this.__tmc('turbomc_chat', [args.TEXT], 'command', function () { this.preview('chat ' + args.TEXT); }, util); }

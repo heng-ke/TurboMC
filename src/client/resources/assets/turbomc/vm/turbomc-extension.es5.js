@@ -3163,8 +3163,8 @@ var BLOCK_TABLE = [
 					{
 						opcode: 'drawFrame',
 						blockType: Scratch.BlockType.COMMAND,
-						text: T('frame x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] [COLOR]', '画框 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] [COLOR]'),
-						argOrder: ['X1', 'Y1', 'Z1', 'X2', 'Y2', 'Z2', 'COLOR'],
+						text: T('frame x[X1] y[Y1] z[Z1] → x[X2] y[Y2] z[Z2] [COLOR] w[WIDTH]', '画框 x[X1] y[Y1] z[Z1] → x[X2] y[Y2] z[Z2] [COLOR] 粗细[WIDTH]'),
+						argOrder: ['X1', 'Y1', 'Z1', 'X2', 'Y2', 'Z2', 'COLOR', 'WIDTH'],
 						arguments: {
 							X1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
 							Y1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 64},
@@ -3172,7 +3172,8 @@ var BLOCK_TABLE = [
 							X2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 10},
 							Y2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 70},
 							Z2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 10},
-							COLOR: {type: Scratch.ArgumentType.COLOR, defaultValue: '#33ff66'}
+							COLOR: {type: Scratch.ArgumentType.COLOR, defaultValue: '#33ff66'},
+							WIDTH: {type: Scratch.ArgumentType.NUMBER, defaultValue: 2}
 						}
 					},
 					{

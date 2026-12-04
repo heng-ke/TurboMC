@@ -90,4 +90,32 @@ class FrameBoxTest {
 		assertEquals(green, FrameBox.of(0, 64, 0, 1, 65, 1, "#33ff66"));
 		assertEquals(false, green.equals(red));
 	}
+
+	@Test
+	@DisplayName("线宽：0 / 负数 / NaN 都视为没填，回落到配置默认")
+	void lineWidthFallsBackWhenMissing() {
+		assertEquals(2.0f, FrameBox.parseLineWidth(0, 2.0f));
+		assertEquals(3.0f, FrameBox.parseLineWidth(0, 3.0f));
+		assertEquals(3.0f, FrameBox.parseLineWidth(Double.NaN, 3.0f));
+		assertEquals(3.0f, FrameBox.parseLineWidth(-1, 3.0f));
+	}
+
+	@Test
+	@DisplayName("线宽：钳到 1～10 像素，超出不会画出看不见或糊成一片的框")
+	void lineWidthIsClamped() {
+		assertEquals(1.0f, FrameBox.parseLineWidth(0.2, 2.0f));
+		assertEquals(5.0f, FrameBox.parseLineWidth(5, 2.0f));
+		assertEquals(10.0f, FrameBox.parseLineWidth(99, 2.0f));
+		assertEquals(2.0f, FrameBox.parseLineWidth(0, 0f), "没填且默认值非法时回退内置默认");
+	}
+
+	@Test
+	@DisplayName("相等判定覆盖线宽：同位置不同粗细算两个框")
+	void equalityIncludesLineWidth() {
+		FrameBox thin = FrameBox.of(0, 64, 0, 1, 65, 1, "#33ff66", 2, 2f);
+		FrameBox thick = FrameBox.of(0, 64, 0, 1, 65, 1, "#33ff66", 8, 2f);
+		assertEquals(2.0f, thin.lineWidth());
+		assertEquals(8.0f, thick.lineWidth());
+		assertEquals(false, thin.equals(thick));
+	}
 }

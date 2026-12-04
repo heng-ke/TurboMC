@@ -296,14 +296,15 @@ final class Blocks {
 		// 画框：只影响画面，不改世界状态。category 只决定查看器里的配色（见 ParamLabels），
 		// 与积木面板的分组标题无关——面板分组由扩展 js 里的 LABEL 决定。
 		regT("region.draw_frame", "region", BlockShape.STACK,
-				"画框 x{X1} y{Y1} z{Z1} 到 x{X2} y{Y2} z{Z2} {COLOR}",
+				"画框 x{X1} y{Y1} z{Z1} → x{X2} y{Y2} z{Z2} {COLOR} 粗细{WIDTH}",
 				BlockParam.number("X1", "0"),
 				BlockParam.number("Y1", "64"),
 				BlockParam.number("Z1", "0"),
 				BlockParam.number("X2", "10"),
 				BlockParam.number("Y2", "70"),
 				BlockParam.number("Z2", "10"),
-				BlockParam.text("COLOR", "#33ff66"));
+				BlockParam.text("COLOR", "#33ff66"),
+				BlockParam.number("WIDTH", "2"));
 		regT("region.clear_frames", "region", BlockShape.STACK, "清除所有画框");
 
 		// 动作

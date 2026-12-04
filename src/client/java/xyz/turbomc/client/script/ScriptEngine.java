@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import xyz.turbomc.client.config.TurboMCConfig;
 import xyz.turbomc.client.script.action.ActionStats;
 import xyz.turbomc.client.script.action.GameActions;
+import xyz.turbomc.client.script.action.HeldAttackDriver;
 import xyz.turbomc.client.script.action.NativeRegistry;
 import xyz.turbomc.client.script.action.ScriptKeys;
 import xyz.turbomc.client.script.action.motion.TurnSession;
@@ -125,6 +126,9 @@ public final class ScriptEngine {
 		TurboMCConfig config = TurboMCConfig.get();
 		// 脚本按下的键需要按 tick 计数松手，与引擎是否运行无关
 		ScriptKeys.tick();
+		// 背包/聊天/ESC 关闭后，原版会把攻击冷却留在 10000 tick、也不会替脚本锁光标；
+		// 离开窗口时更是完全走不通原版输入路径。脚本按住左键期间由后台驱动接管。
+		HeldAttackDriver.tick(client);
 		// 放在引擎开关判断之前：用户可能先丢文件再按 F6，包列表要能先更新
 		pollAutoReload();
 		// 远程会话期间内 VM 一律不推进：浏览器那侧是主 VM，同一份工程跑两遍会互相踩坐标。
@@ -196,6 +200,7 @@ public final class ScriptEngine {
 			PathFollower.abort("停止全部");
 			TurnSession.abort("停止全部");
 			ScriptKeys.releaseEveryKey();
+			HeldAttackDriver.reset();
 			MonitorStore.clear();
 			LOG.info("[script] 检测到「停止全部」，已收尾，等待玩家按 F6 重新开启");
 			return;
@@ -465,6 +470,8 @@ public final class ScriptEngine {
 		// 必须在这里松手：脚本按住的键由 KeyBindingMixin 从读取端接管，只要表里还登记着
 		// 就恒返回 true。引擎停掉后没人再来松，角色会一直往前走。
 		ScriptKeys.releaseEveryKey();
+		// 后台驱动的锁定目标同样不能留给下一份工程，否则新脚本可能接着挖上一份的方块
+		HeldAttackDriver.reset();
 		// 上一份工程登记的监视器与未交付的回答不该留给下一份
 		MonitorStore.clear();
 		ScriptBridge.clearPendingAnswer();

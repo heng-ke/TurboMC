@@ -11,7 +11,7 @@ import org.slf4j.LoggerFactory;
 import xyz.turbomc.client.config.TurboMCConfig;
 import xyz.turbomc.client.script.action.path.PathFollower;
 
-import static xyz.turbomc.client.script.render.LineBox.LINE_WIDTH;
+import static xyz.turbomc.client.script.render.LineBox.PATH_LINE_WIDTH;
 import static xyz.turbomc.client.script.render.LineBox.edge;
 
 /**
@@ -130,9 +130,9 @@ public final class PathRenderer {
 			// 会在「写下一个顶点」时校验上一个顶点并抛 Missing elements in vertex，
 			// 而那条半成品顶点会留在共用的缓冲里，把原版画准星线框的代码一起带崩。
 			vertices.vertex(entry, points[i - 3], points[i - 2], points[i - 1])
-					.color(color).normal(entry, 0f, 1f, 0f).lineWidth(LINE_WIDTH);
+					.color(color).normal(entry, 0f, 1f, 0f).lineWidth(PATH_LINE_WIDTH);
 			vertices.vertex(entry, points[i], points[i + 1], points[i + 2])
-					.color(color).normal(entry, 0f, 1f, 0f).lineWidth(LINE_WIDTH);
+					.color(color).normal(entry, 0f, 1f, 0f).lineWidth(PATH_LINE_WIDTH);
 		}
 	}
 
@@ -151,19 +151,19 @@ public final class PathRenderer {
 		VertexConsumer vertices = context.consumers().getBuffer(RenderLayers.lines());
 		MatrixStack.Entry entry = matrices.peek();
 		// 底面 4 条
-		edge(vertices, entry, x0, y0, z0, x1, y0, z0, color);
-		edge(vertices, entry, x1, y0, z0, x1, y0, z1, color);
-		edge(vertices, entry, x1, y0, z1, x0, y0, z1, color);
-		edge(vertices, entry, x0, y0, z1, x0, y0, z0, color);
+		edge(vertices, entry, x0, y0, z0, x1, y0, z0, color, PATH_LINE_WIDTH);
+		edge(vertices, entry, x1, y0, z0, x1, y0, z1, color, PATH_LINE_WIDTH);
+		edge(vertices, entry, x1, y0, z1, x0, y0, z1, color, PATH_LINE_WIDTH);
+		edge(vertices, entry, x0, y0, z1, x0, y0, z0, color, PATH_LINE_WIDTH);
 		// 顶面 4 条
-		edge(vertices, entry, x0, y1, z0, x1, y1, z0, color);
-		edge(vertices, entry, x1, y1, z0, x1, y1, z1, color);
-		edge(vertices, entry, x1, y1, z1, x0, y1, z1, color);
-		edge(vertices, entry, x0, y1, z1, x0, y1, z0, color);
+		edge(vertices, entry, x0, y1, z0, x1, y1, z0, color, PATH_LINE_WIDTH);
+		edge(vertices, entry, x1, y1, z0, x1, y1, z1, color, PATH_LINE_WIDTH);
+		edge(vertices, entry, x1, y1, z1, x0, y1, z1, color, PATH_LINE_WIDTH);
+		edge(vertices, entry, x0, y1, z1, x0, y1, z0, color, PATH_LINE_WIDTH);
 		// 立柱 4 条
-		edge(vertices, entry, x0, y0, z0, x0, y1, z0, color);
-		edge(vertices, entry, x1, y0, z0, x1, y1, z0, color);
-		edge(vertices, entry, x1, y0, z1, x1, y1, z1, color);
-		edge(vertices, entry, x0, y0, z1, x0, y1, z1, color);
+		edge(vertices, entry, x0, y0, z0, x0, y1, z0, color, PATH_LINE_WIDTH);
+		edge(vertices, entry, x1, y0, z0, x1, y1, z0, color, PATH_LINE_WIDTH);
+		edge(vertices, entry, x1, y0, z1, x1, y1, z1, color, PATH_LINE_WIDTH);
+		edge(vertices, entry, x0, y0, z1, x0, y1, z1, color, PATH_LINE_WIDTH);
 	}
 }

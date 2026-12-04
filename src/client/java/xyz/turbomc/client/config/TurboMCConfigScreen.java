@@ -191,6 +191,15 @@ public final class TurboMCConfigScreen {
 				.setSaveConsumer(value -> config.frameMaxBoxes = value)
 				.build());
 
+		// 画框线宽：屏幕像素，只影响「画框」积木；寻路轨迹保持固定线宽
+		display.addEntry(entries
+				.startIntSlider(Text.translatable("config.turbomc.frame_line_width"),
+						config.frameWidth(), 1, 10)
+				.setDefaultValue(2)
+				.setTooltip(Text.translatable("config.turbomc.frame_line_width.tooltip"))
+				.setSaveConsumer(value -> config.frameLineWidth = value)
+				.build());
+
 		// AI 的 HUD 展示：只影响界面，不影响请求，因此从 AI 分类移到这里
 		display.addEntry(entries
 				.startIntSlider(Text.translatable("config.turbomc.ai.hud_hold_seconds"),
