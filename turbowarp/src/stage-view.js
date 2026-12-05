@@ -26,7 +26,17 @@ function createStageView(Scratch) {
 		/** 捕获源的原始分辨率，仅用于面板显示 */
 		source: null,
 		observer: null,
-		timer: null
+		timer: null,
+		/**
+		 * 远程推流的画面层。与 `video` 各管各的：本地捕获和远程推流是两条独立路径，
+		 * 互斥的是可见性，不是数据源——同机时两者可能同时在用。
+		 */
+		frameImg: null,
+		frameHost: null,
+		/** 当前 img 的 ObjectURL，换帧时必须 revoke 上一个，否则内存持续增长 */
+		frameUrl: null,
+		/** 最近一帧的字节数，面板显示用 */
+		frameSize: 0
 	};
 
 	function loadMode() {
@@ -65,25 +75,51 @@ function createStageView(Scratch) {
 		return list[0] || null;
 	}
 
-	/** 把 video 对齐到舞台画布；舞台找不到时固定一块区域，至少能看到画面。 */
+	/**
+	 * 重新定位所有覆盖层。
+	 *
+	 * <p>本地捕获与远程画面各自独立：一个不存在时另一个照常定位，
+	 * 所以这里不做「有没有 video」的整体短路。</p>
+	 */
 	function place() {
 		const video = state.video;
-		if (!video || !state.stream) {
+		if (video && state.stream) {
+			video.style.display = state.mode === MODE_STAGE ? 'none' : 'block';
+			positionSurface(video, 'host');
+		}
+		placeFrame();
+	}
+
+	/** 远程画面的定位；与 place 同一套坐标，但记自己的宿主。 */
+	function placeFrame() {
+		const img = state.frameImg;
+		if (!img) {
 			return;
 		}
-		const canvas = findStageCanvas();
-		const style = video.style;
+		img.style.display = state.mode === MODE_STAGE ? 'none' : 'block';
+		positionSurface(img, 'frameHost');
+	}
+
+	/**
+	 * 把任意覆盖元素对齐到舞台画布。
+	 *
+	 * <p>`hostKey` 让 video 与远程画面各自记住挂在哪个宿主上：两者共用 `state.host`
+	 * 会互相把对方 detach 掉（A 挂上 → B 判定 host 不同 → A 被移除 → 下一帧反过来），
+	 * 表现为画面每帧闪一下。</p>
+	 */
+	function positionSurface(el, hostKey) {
+		const style = el.style;
 		style.objectFit = 'contain';
 		style.background = '#000';
 		style.pointerEvents = 'none';
 		style.zIndex = '999';
-		style.display = state.mode === MODE_STAGE ? 'none' : 'block';
 
+		const canvas = findStageCanvas();
 		if (!canvas) {
-			if (video.parentElement !== document.body) {
-				document.body.appendChild(video);
+			if (el.parentElement !== document.body) {
+				document.body.appendChild(el);
 			}
-			state.host = document.body;
+			state[hostKey] = document.body;
 			style.position = 'fixed';
 			style.left = '40px';
 			style.top = '40px';
@@ -93,12 +129,12 @@ function createStageView(Scratch) {
 		}
 
 		const host = canvas.parentElement || document.body;
-		if (state.host !== host) {
-			if (video.parentElement) {
-				video.parentElement.removeChild(video);
+		if (state[hostKey] !== host) {
+			if (el.parentElement) {
+				el.parentElement.removeChild(el);
 			}
-			host.appendChild(video);
-			state.host = host;
+			host.appendChild(el);
+			state[hostKey] = host;
 			// 绝对定位需要一个定位上下文；宿主是 static 时补上
 			if (getComputedStyle(host).position === 'static') {
 				host.style.position = 'relative';
@@ -128,7 +164,8 @@ function createStageView(Scratch) {
 		}
 		if (!state.timer) {
 			state.timer = setInterval(() => {
-				if (state.stream) {
+				// 远程画面同样需要这条兜底：它也可能因为面板开合而位移
+				if (state.stream || state.frameImg) {
 					place();
 				}
 			}, 500);
@@ -234,15 +271,85 @@ function createStageView(Scratch) {
 		state.source = null;
 	}
 
+	/**
+	 * 显示一帧远程画面。
+	 *
+	 * <p>收到的是一段裸 JPEG（没有帧头），所以尺寸、内容全由图片自己决定，
+	 * 这里只负责把它贴到舞台上——用与本地捕获相同的 `object-fit: contain`，
+	 * 两条路切换时观感不会跳变。</p>
+	 *
+	 * <p>换帧顺序刻意是「先解码、后替换」：直接改 `src` 会在解码完成前保留旧内容
+	 * 或闪空白；连续推流时这种闪烁比画质更刺眼。</p>
+	 *
+	 * @param {ArrayBuffer} buffer 裸 JPEG 字节
+	 */
+	async function showFrame(buffer) {
+		if (!buffer || !buffer.byteLength) {
+			return {ok: false, error: '空帧'};
+		}
+		const url = URL.createObjectURL(new Blob([buffer], {type: 'image/jpeg'}));
+
+		let img = state.frameImg;
+		if (!img) {
+			img = document.createElement('img');
+			img.alt = '';
+			// 与 video 同层同尺寸；它后插入，会盖在本地捕获之上
+			img.style.zIndex = '999';
+			img.style.display = 'none';
+			state.frameImg = img;
+		}
+
+		// 预解码：坏帧不换上去，避免舞台上出现一个破图图标
+		const ok = await new Promise((resolve) => {
+			const probe = new Image();
+			probe.onload = () => resolve(true);
+			probe.onerror = () => resolve(false);
+			probe.src = url;
+		});
+		if (!ok) {
+			URL.revokeObjectURL(url);
+			return {ok: false, error: '解码失败'};
+		}
+
+		const previous = state.frameUrl;
+		img.src = url;
+		state.frameUrl = url;
+		state.frameSize = buffer.byteLength;
+		// 上一帧的 URL 立即释放：每帧新建一个而不释放，内存会一直涨
+		if (previous) {
+			URL.revokeObjectURL(previous);
+		}
+
+		place();
+		return {ok: true, bytes: buffer.byteLength};
+	}
+
+	/** 关掉远程画面层（不影响本地捕获）。 */
+	function hideFrame() {
+		if (state.frameImg && state.frameImg.parentElement) {
+			state.frameImg.parentElement.removeChild(state.frameImg);
+		}
+		if (state.frameUrl) {
+			URL.revokeObjectURL(state.frameUrl);
+			state.frameUrl = null;
+		}
+		state.frameImg = null;
+		state.frameHost = null;
+		state.frameSize = 0;
+	}
+
 	/** 画面 ↔ 舞台。舞台模式下隐藏覆盖层，原生舞台与变量监视器完全可见。 */
 	function setMode(mode) {
 		state.mode = mode === MODE_STAGE ? MODE_STAGE : MODE_VIDEO;
 		saveMode(state.mode);
 		if (state.video) {
 			state.video.style.display = state.mode === MODE_STAGE ? 'none' : 'block';
-			if (state.mode === MODE_VIDEO) {
-				place();
-			}
+		}
+		if (state.frameImg) {
+			state.frameImg.style.display = state.mode === MODE_STAGE ? 'none' : 'block';
+		}
+		if (state.mode === MODE_VIDEO) {
+			place();
 		}
 		return state.mode;
 	}
@@ -260,6 +367,11 @@ function createStageView(Scratch) {
 		getMode: () => state.mode,
 		lastError: () => state.lastError,
 		source: () => state.source,
-		place: place
+		place: place,
+		// 远程画面：与本地捕获并列的第二条路径
+		showFrame: showFrame,
+		hideFrame: hideFrame,
+		hasFrame: () => !!state.frameImg,
+		frameSize: () => state.frameSize
 	};
 }

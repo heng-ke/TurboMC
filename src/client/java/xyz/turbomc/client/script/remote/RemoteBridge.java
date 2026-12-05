@@ -22,9 +22,16 @@ import xyz.turbomc.client.script.ScriptEngine;
 import xyz.turbomc.client.script.action.Snapshots;
 import xyz.turbomc.client.script.sb3.Sb3Mapping;
 
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
+import java.net.SocketException;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -49,11 +56,52 @@ public final class RemoteBridge {
 	private static final RemoteBridge INSTANCE = new RemoteBridge();
 	/** 启动失败后的重试间隔。取 5 秒：够躲开「端口刚被释放」这类瞬时冲突，又不会让人等太久。 */
 	private static final long RETRY_MS = 5_000L;
+	/** 默认与回退用的绑定地址。 */
+	private static final String LOOPBACK = "127.0.0.1";
+	/** 同一来源连续失败几次后暂停受理。 */
+	private static final int MAX_AUTH_FAILURES = 5;
+	/** 暂停受理的时长。 */
+	private static final long AUTH_BLOCK_MS = 60_000L;
+	/**
+	 * 连上后多久没发 {@code hello} 就关掉。
+	 *
+	 * <p>不加这条的话，一个只建连接不说话的程序可以一直占着一个待认证槽位：它不会超时，
+	 * 因为服务端发的 WS ping 它照样会回 pong。</p>
+	 */
+	private static final long HELLO_TIMEOUT_MS = 5_000L;
+	/** 出站队列超过这个长度就丢弃画面帧：画面必须让路给快照。 */
+	private static final int MAX_PENDING_FRAMES = 2;
 
 	private Server server;
 	private int port;
 	/** 本次监听使用的配置端口（{@code 0} = 自动）。运行中配置变了要重开监听（B12）。 */
 	private int wantedPort;
+	/**
+	 * 本次监听的地址（原文，未经回退）。
+	 *
+	 * <p>与 {@link #wantedPort} 同一用途：运行中改了绑定地址就要重开监听，
+	 * 否则用户填了 {@code 0.0.0.0} 却仍然只有本机能连。</p>
+	 */
+	private String wantedAddress = "";
+	/**
+	 * HUD / F7 展示用的主机部分。
+	 *
+	 * <p><b>必须缓存</b>：绑定 {@code 0.0.0.0} 时用户要知道的是「这台机器的内网 IP」，
+	 * 而枚举网卡（{@code NetworkInterface}）在 Windows 上并不便宜；HUD 每帧都渲染，
+	 * 在那里现算会直接掉帧。绑定成功时算一次即可。</p>
+	 */
+	private volatile String displayHost = "127.0.0.1";
+	/** 上一次因非法绑定地址而告警的内容；避免每 tick 刷一条同样的 WARN。 */
+	private String warnedBindAddress;
+	/** 待认证连接建立时刻，用于 {@link #HELLO_TIMEOUT_MS} 超时。 */
+	private volatile long pendingSince;
+	/**
+	 * 各来源的认证失败计数。
+	 *
+	 * <p>键是来源 IP。自动生成的 60 bit 令牌并不需要限速，但<b>手动设置</b>的令牌可以很短，
+	 * 那时这层就是唯一的防线。表本身也要防滥用：公网扫描会给每个来源留一条记录。</p>
+	 */
+	private final Map<String, AuthFailure> authFailures = new ConcurrentHashMap<>();
 	private volatile WebSocket controller;
 	/**
 	 * 启动失败后的冷却截止时刻（{@link System#currentTimeMillis()}）。
@@ -84,6 +132,25 @@ public final class RemoteBridge {
 	private volatile List<String> allowedOrigins = List.of();
 	/** 当前控制者的 Origin，用于「来源被移除后断开它」。{@code null} 表示握手没带。 */
 	private volatile String controllerOrigin;
+	/**
+	 * 生效中的令牌，由主线程每 tick 从配置刷新。
+	 *
+	 * <p>与 {@link #allowedOrigins} 同一套理由：{@code hello} 跑在 WebSocket I/O 线程上，
+	 * 不能去读配置对象（界面随时在改）；也不能在那里调「懒生成」，因为那会写盘——I/O
+	 * 线程上做文件写入会把整个连接的握手卡住。</p>
+	 */
+	private volatile String activeToken = "";
+	/**
+	 * 已连接但尚未通过 {@code hello} 认证的连接。
+	 *
+	 * <p><b>为什么要有这个字段</b>：认证失败不能影响已有会话。若在 {@code onOpen} 就把
+	 * {@code controller} 指向新连接，任何一个错误的连接都会走 {@code onClose} →
+	 * {@code endRemoteSession()}，把用户正在跑的内 VM 或正常远程会话顶掉——那是无需令牌
+	 * 就能触发的拒绝服务。所以新连接先进 {@code pending}，认证通过才接管。</p>
+	 *
+	 * <p>只保留最近一条：同一时刻不需要两个待认证连接，多余的直接关掉。</p>
+	 */
+	private volatile WebSocket pending;
 	private final SnapshotPublisher snapshotPublisher = new SnapshotPublisher();
 	private final RemoteExecutor executor = new RemoteExecutor();
 
@@ -102,6 +169,24 @@ public final class RemoteBridge {
 	/** 实际监听的端口；未监听时为 0。HUD 用它显示「远程调试 127.0.0.1:端口」。 */
 	public int port() {
 		return port;
+	}
+
+	/**
+	 * 展示用的接入点，如 {@code 127.0.0.1:35671} 或 {@code 192.168.1.5:35671}。
+	 *
+	 * <p>HUD 与 F7 面板都显示它而不是裸端口：非回环绑定时用户要填进浏览器的是
+	 * 「地址 + 端口」两段，只给端口等于让他自己去查 IP。</p>
+	 */
+	public String endpoint() {
+		if (!running()) {
+			return "";
+		}
+		return displayHost + ":" + port;
+	}
+
+	/** 当前是否只监听回环（HUD 据此决定措辞）。 */
+	public boolean loopbackOnly() {
+		return RemoteAuth.isLoopback(wantedAddress) || wantedAddress.isEmpty();
 	}
 
 	/** 最近一次启动失败的原因；正常监听时为空串。 */
@@ -128,26 +213,53 @@ public final class RemoteBridge {
 		TurboMCConfig config = TurboMCConfig.get();
 		int wanted = config.remotePort();
 		wantedPort = wanted;
+		wantedAddress = config.remoteBindAddress();
 		// 先把白名单拍一份快照：监听可能在下一 tick 之前就收到连接，那时 tick 还没来得及刷新
 		allowedOrigins = config.remoteAllowedOrigins();
+		// 地址在这里定一次，整个 bind 循环用同一个值：中途读配置可能拿到半改状态
+		String host = resolveBindHost(wantedAddress);
 
 		if (wanted > 0) {
-			if (bind(wanted)) {
-				return started(wanted, "固定端口");
+			if (bind(host, wanted)) {
+				return started(host, wanted, "固定端口");
 			}
 			return failed("端口 " + wanted + " 被占用或无法绑定");
 		}
 
 		for (int i = 0; i < RemoteProtocol.MAX_PORT_TRIES; i++) {
 			int candidate = RemoteProtocol.BASE_PORT + i;
-			if (bind(candidate)) {
-				return started(candidate, "自动分配");
+			if (bind(host, candidate)) {
+				return started(host, candidate, "自动分配");
 			}
 		}
 		return failed(RemoteProtocol.BASE_PORT + " 起的 " + RemoteProtocol.MAX_PORT_TRIES + " 个端口都不可用");
 	}
 
-	private boolean started(int boundPort, String how) {
+	/**
+	 * 把配置里的绑定地址解析成可直接交给 {@code InetSocketAddress} 的主机串。
+	 *
+	 * <p>非法值回退到回环并告警一次——不是静默忽略：用户填了 {@code 192.168.1.5 }（尾随空格）
+	 * 或 {@code 192.168.1.256} 时，若只是「没生效」，他会以为模组坏了。</p>
+	 */
+	private String resolveBindHost(String configured) {
+		String value = configured == null ? "" : configured.trim();
+		if (value.isEmpty()) {
+			return LOOPBACK;
+		}
+		if (value.equalsIgnoreCase("localhost")) {
+			return LOOPBACK;
+		}
+		if (RemoteAuth.isValidBindAddress(value)) {
+			return value;
+		}
+		if (!value.equals(warnedBindAddress)) {
+			warnedBindAddress = value;
+			LOG.warn("[remote] 绑定地址 \"{}\" 不是合法的 IP 字面量，按 127.0.0.1 处理", value);
+		}
+		return LOOPBACK;
+	}
+
+	private boolean started(String host, int boundPort, String how) {
 		port = boundPort;
 		retryAfter = 0L;
 		lastError = "";
@@ -155,8 +267,93 @@ public final class RemoteBridge {
 		// 万一握手在下一帧 tick 之前就到了，读到的也不是空串
 		cachedWorld = currentWorld();
 		cachedInstance = instanceName();
-		LOG.info("[remote] 监听 127.0.0.1:{}（{}）", boundPort, how);
+		activeToken = ensureToken();
+		displayHost = displayHostFor(host);
+		LOG.info("[remote] 监听 {}:{}（{}）{}", host, boundPort, how,
+				RemoteAuth.isLoopback(host) ? "" : "—— 局域网可访问，连接需要令牌");
 		return true;
+	}
+
+	/**
+	 * 展示用的主机部分。
+	 *
+	 * <p>绑定 {@code 0.0.0.0} 时它本身对用户毫无操作意义——他要填的是「这台机器在局域网里
+	 * 的地址」，所以换成第一个非回环 IPv4。</p>
+	 */
+	private static String displayHostFor(String host) {
+		if (RemoteAuth.isLoopback(host)) {
+			return LOOPBACK;
+		}
+		if (host.equals("0.0.0.0") || host.equals("::")) {
+			String local = firstNonLoopbackIpv4();
+			return local.isEmpty() ? host : local;
+		}
+		return host;
+	}
+
+	/**
+	 * 第一个非回环、非链路本地、非虚拟网卡的 IPv4。
+	 *
+	 * <p>跳过虚拟网卡（VMware / VirtualBox / Hyper-V / WSL）是必要的：那些地址在局域网里
+	 * 根本不可达，显示出来只会让用户填一个永远连不上的 IP。</p>
+	 */
+	private static String firstNonLoopbackIpv4() {
+		try {
+			Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+			if (interfaces == null) {
+				return "";
+			}
+			while (interfaces.hasMoreElements()) {
+				NetworkInterface nic = interfaces.nextElement();
+				if (!nic.isUp() || nic.isLoopback() || nic.isVirtual()) {
+					continue;
+				}
+				Enumeration<InetAddress> addresses = nic.getInetAddresses();
+				while (addresses.hasMoreElements()) {
+					InetAddress address = addresses.nextElement();
+					if (address instanceof Inet4Address
+							&& !address.isLoopbackAddress()
+							&& !address.isLinkLocalAddress()) {
+						return address.getHostAddress();
+					}
+				}
+			}
+		} catch (SocketException e) {
+			LOG.debug("[remote] 枚举网卡失败: {}", e.toString());
+		}
+		return "";
+	}
+
+	/**
+	 * 确保存在可用令牌；没有就生成一份并落盘。
+	 *
+	 * <p>日志只在<b>生成 / 轮换</b>时打一次完整值，之后每次启动都不再打：
+	 * {@code latest.log} 是最容易被整份贴出去的排障材料，凭据出现一次已足够，
+	 * 每次启动都刷一遍等于持续扩大泄露面。</p>
+	 *
+	 * <p>生成前先重读磁盘：多开时两个客户端共享同一份配置，几乎同时首启会各自生成
+	 * 一份并互相覆盖，症状是「同一个令牌，一个实例能连、另一个连不上」。以磁盘为准即可收敛。</p>
+	 */
+	private String ensureToken() {
+		if (!TurboMCConfig.get().remoteToken().isEmpty()) {
+			return TurboMCConfig.get().remoteToken();
+		}
+		// 多开并发：另一个实例可能已经写好了一份
+		TurboMCConfig.load();
+		String existing = TurboMCConfig.get().remoteToken();
+		if (!existing.isEmpty()) {
+			return existing;
+		}
+		String token = RemoteAuth.newToken();
+		TurboMCConfig.get().setRemoteToken(token);
+		logTokenCreated(token);
+		return token;
+	}
+
+	/** 生成 / 轮换后把完整令牌写一次日志，附一句该说什么。 */
+	private static void logTokenCreated(String token) {
+		LOG.info("[remote] 远程桥令牌：{}", RemoteAuth.format(token));
+		LOG.info("[remote] 此令牌用于远程桥认证，请勿连同日志一并分享；随时可在 F7 运行面板查看");
 	}
 
 	/** 启动失败：记原因并进入冷却，避免每 tick 重试把主线程卡在绑定等待上。 */
@@ -175,11 +372,15 @@ public final class RemoteBridge {
 		port = 0;
 		controller = null;
 		controllerOrigin = null;
+		// 待认证连接随服务端一起关掉（server.stop 会断开所有连接，这里只是清引用）
+		pending = null;
 		// 关掉再开（或改了端口）应当立刻重试，不继承上一次失败的冷却
 		retryAfter = 0L;
 		lastError = "";
 		// 断线前积压的按键/移动请求不能带到下一次连接
 		executor.clear();
+		// 停监听后继续取帧只是白白截图：没有连接可发
+		StreamPublisher.get().stopStream();
 		// controller 已置空，onClose 的「controller == conn」不再成立；这里必须显式收尾，
 		// 否则引擎会永久停在 REMOTE（HUD 一直写「远程调试中」，F6 也改不回来）
 		if (hadController) {
@@ -203,10 +404,10 @@ public final class RemoteBridge {
 	 * 所以这里用 latch 等一小会儿，否则「端口被占」会被当成启动成功，
 	 * 后续所有连接都石沉大海。</p>
 	 */
-	private boolean bind(int candidate) {
+	private boolean bind(String host, int candidate) {
 		CountDownLatch latch = new CountDownLatch(1);
 		AtomicBoolean ok = new AtomicBoolean(false);
-		Server instance = new Server(new InetSocketAddress("127.0.0.1", candidate), latch, ok);
+		Server instance = new Server(new InetSocketAddress(host, candidate), latch, ok);
 		try {
 			instance.start();
 			if (!latch.await(2, TimeUnit.SECONDS) || !ok.get()) {
@@ -231,6 +432,34 @@ public final class RemoteBridge {
 		return true;
 	}
 
+	/**
+	 * 应用新的令牌；若已有连接则断开它。
+	 *
+	 * <p>必须显式收尾：{@code controller} 置空后 {@code onClose} 里「controller == conn」
+	 * 不再成立，不在这里调 {@code endRemoteSession()} 的话，引擎会永久停在 REMOTE，
+	 * HUD 一直写「远程调试中」而浏览器那边已经断了。</p>
+	 */
+	private void applyToken(String token) {
+		activeToken = token;
+		WebSocket socket = controller;
+		if (socket == null) {
+			return;
+		}
+		LOG.info("[remote] 令牌已变更，断开当前连接");
+		controller = null;
+		controllerOrigin = null;
+		// 旧令牌的会话积压的按键/移动不能在新令牌的会话里执行
+		executor.clear();
+		StreamPublisher.get().stopStream();
+		try {
+			socket.send("{\"t\":\"" + RemoteProtocol.T_STOPPED + "\"}");
+			socket.close(1008, "token rotated");
+		} catch (RuntimeException e) {
+			LOG.warn("[remote] 断开旧令牌连接失败: {}", e.toString());
+		}
+		onMainThread(() -> ScriptEngine.get().endRemoteSession());
+	}
+
 	/** 当前是否已有控制者。 */
 	public boolean hasController() {
 		return controller != null && controller.isOpen();
@@ -245,8 +474,12 @@ public final class RemoteBridge {
 	public void tick(MinecraftClient client) {
 		// 端口只在 start() 时读一次（bind 会阻塞），这里补一次变化检测：运行中改了端口，
 		// 不重开监听的话 HUD 还显示旧端口、新端口永远不生效（B12）
-		if (running() && TurboMCConfig.get().remotePort() != wantedPort) {
-			LOG.info("[remote] 端口配置已变更，重启监听");
+		// 绑定地址同理：改了 0.0.0.0 却不重启，用户会以为「设了没反应」
+		String configuredAddress = TurboMCConfig.get().remoteBindAddress();
+		boolean portChanged = TurboMCConfig.get().remotePort() != wantedPort;
+		boolean addressChanged = !configuredAddress.equals(wantedAddress == null ? "" : wantedAddress);
+		if (running() && (portChanged || addressChanged)) {
+			LOG.info("[remote] 监听参数已变更，重启监听");
 			stop();
 			start();
 		}
@@ -258,7 +491,25 @@ public final class RemoteBridge {
 		cachedInstance = instanceName();
 		// 白名单同理：模组菜单里改完，下一次握手就用新的一份，不必重开监听
 		allowedOrigins = TurboMCConfig.get().remoteAllowedOrigins();
+		// 令牌同理；空值不回退到「放行」，见 RemoteAuth.matches 的约定
+		String configuredToken = TurboMCConfig.get().remoteToken();
+		if (configuredToken.isEmpty()) {
+			// 字段被清空 = 要求换一个新的（配置界面的「重新生成」就是这个操作）。
+			// 不当作「保持不变」：那会让用户以为换了令牌，实际旧令牌还在生效
+			if (!activeToken.isEmpty()) {
+				String token = RemoteAuth.newToken();
+				TurboMCConfig.get().setRemoteToken(token);
+				logTokenCreated(token);
+				applyToken(token);
+			}
+		} else if (!configuredToken.equals(activeToken)) {
+			// 令牌变了：已建立的连接仍在用旧令牌，必须断开。否则「换令牌」在
+			// 已经被人接管的情况下毫无作用——那是这个功能唯一的意义所在
+			applyToken(configuredToken);
+		}
 		revokeRemovedOrigin();
+		// 连上却不发 hello 的连接要按时收掉，见 expirePending 的注释
+		expirePending();
 
 		WebSocket socket = controller;
 		if (socket == null || !socket.isOpen()) {
@@ -267,6 +518,8 @@ public final class RemoteBridge {
 		// 先执行动作、再采快照：本 tick 的动作效果要能出现在同一帧快照里，
 		// 否则浏览器侧会看到「动作已返回、坐标还没变」，读与写错开一帧
 		executor.tick(client, this::reply);
+		// 画面取帧放在动作执行之后：本 tick 的动作效果能出现在这一帧里
+		StreamPublisher.get().tick(client);
 		// 对端消费不过来（断点、标签页被节流、长时间 GC）时丢掉这一帧：先判再采，连采集都省。
 		// 快照是全量的，下一帧仍带完整状态，所以丢帧不丢状态；这里不是增量协议。
 		if (socket instanceof WebSocketImpl impl
@@ -345,6 +598,7 @@ public final class RemoteBridge {
 		controllerOrigin = null;
 		// 会话结束后队列里的请求已无人认领，继续执行只会在新会话里按下旧按键
 		executor.clear();
+		StreamPublisher.get().stopStream();
 		// 会话没了，内 VM 的让位也要撤：否则引擎永远停在 REMOTE，玩家按 F6 也没反应
 		onMainThread(() -> ScriptEngine.get().endRemoteSession());
 		if (socket == null) {
@@ -362,7 +616,7 @@ public final class RemoteBridge {
 	}
 
 	// 浏览器侧发来的一帧文本（快照请求 / 事件回报）
-	private void onText(String text) {
+	private void onText(WebSocket conn, String text) {
 		JsonElement parsed;
 		try {
 			parsed = JsonParser.parseString(text);
@@ -376,9 +630,22 @@ public final class RemoteBridge {
 		JsonObject message = parsed.getAsJsonObject();
 		String type = optString(message, "t");
 
+		// 认证之前只放行 hello 与 ping。STOP / CALL / POLL 若提前放行，一个拿着错误
+		// 令牌的探测连接就能停掉用户正在跑的脚本——那等于令牌只防了「接管」没防「破坏」。
+		if (RemoteProtocol.T_HELLO.equals(type)) {
+			handleHello(conn, message);
+			return;
+		}
+		if (RemoteProtocol.T_PING.equals(type)) {
+			replyTo(conn, "{\"t\":\"" + RemoteProtocol.T_PONG + "\"}");
+			return;
+		}
+		if (conn != controller) {
+			LOG.debug("[remote] 未认证连接发来 {}，已忽略", type);
+			return;
+		}
+
 		switch (type) {
-			case RemoteProtocol.T_HELLO -> handleHello();
-			case RemoteProtocol.T_PING -> reply("{\"t\":\"" + RemoteProtocol.T_PONG + "\"}");
 			case RemoteProtocol.T_STOP -> {
 				// 浏览器点了红停止：线程在那边清了，游戏侧的动作（按住的键、寻路、待发聊天）
 				// 只有这里能收。先回包再收手，扩展侧才不会等
@@ -396,6 +663,22 @@ public final class RemoteBridge {
 				executor.offer(optString(message, "id"), optString(message, "op"), argv);
 			}
 			case RemoteProtocol.T_POLL -> executor.offerPoll(optString(message, "id"), optString(message, "key"));
+			case RemoteProtocol.T_FRAME -> {
+				// 只置一个标志，真正取帧在主线程的 tick 里做：截图必须读 framebuffer，
+				// 而上一帧是否已经提交完，只有 tick 边界能确定
+				applyWidth(message);
+				StreamPublisher.get().request();
+			}
+			case RemoteProtocol.T_STREAM -> {
+				// 宽度对两条路径都生效：用户选一次，拍照与推流用同一个分辨率
+				applyWidth(message);
+				boolean on = message.has("on") && message.get("on").getAsBoolean();
+				if (on) {
+					StreamPublisher.get().startStream(intOr(message, "fps", 5));
+				} else {
+					StreamPublisher.get().stopStream();
+				}
+			}
 			case RemoteProtocol.T_CANCEL -> {
 				// 取消是浏览器侧不再等：轮询由它发起，它不再发就自然停了。
 				// 这里只回确认，避免扩展侧一直挂着等回包。
@@ -411,7 +694,33 @@ public final class RemoteBridge {
 		}
 	}
 
-	private void handleHello() {
+	private void handleHello(WebSocket conn, JsonObject message) {
+		// 暂停受理期直接关，不回 denied：任何回包都在向对方确认「这里有一个服务」
+		if (blocked(conn)) {
+			LOG.debug("[remote] 来源 {} 处于暂停受理期，直接关闭", ipOf(conn));
+			conn.close(1008, "blocked");
+			return;
+		}
+		int version;
+		try {
+			version = message.has("v") ? message.get("v").getAsInt() : 0;
+		} catch (RuntimeException e) {
+			// 非数字的 v 当作 0：旧扩展可能压根没带这个字段
+			version = 0;
+		}
+		if (version != RemoteProtocol.VERSION) {
+			// 版本先于令牌检查：旧扩展一定同时缺 key，报「扩展过旧」才对得上真实原因，
+			// 报「密钥错误」会把用户引向一个根本不存在的配置项
+			deny(conn, RemoteProtocol.E_VERSION,
+					"协议版本 " + version + "，本端需要 " + RemoteProtocol.VERSION);
+			return;
+		}
+		if (!RemoteAuth.matches(optString(message, "key"), activeToken)) {
+			deny(conn, RemoteProtocol.E_AUTH, "令牌不匹配或缺失");
+			return;
+		}
+		activate(conn);
+
 		JsonObject welcome = new JsonObject();
 		welcome.addProperty("t", RemoteProtocol.T_WELCOME);
 		welcome.addProperty("v", RemoteProtocol.VERSION);
@@ -421,6 +730,8 @@ public final class RemoteBridge {
 		welcome.addProperty("instance", cachedInstance);
 		welcome.addProperty("world", cachedWorld);
 		welcome.addProperty("port", port);
+		// 恒定 true：v2 起令牌是必需的，客户端据此决定是否显示密钥输入框
+		welcome.addProperty("auth", true);
 		welcome.addProperty("pid", ProcessHandle.current().pid());
 		welcome.addProperty("tickRate", 20);
 		welcome.addProperty("snapshotHz", RemoteProtocol.SNAPSHOT_HZ);
@@ -429,11 +740,165 @@ public final class RemoteBridge {
 		welcome.add("opcodes", opcodes());
 		welcome.add("hats", hats());
 		welcome.add("snapshotKeys", snapshotKeys());
-		reply(GSON.toJson(welcome));
+		replyTo(conn, GSON.toJson(welcome));
 		LOG.info("[remote] 握手完成");
 		// 会话建立即让位：本方法跑在 WebSocket I/O 线程上，收尾动作必须回主线程
 		onMainThread(() -> ScriptEngine.get()
-				.suspendForRemote(cachedInstance + " · 端口 " + port));
+				.suspendForRemote(cachedInstance + " · " + displayHost + ":" + port));
+	}
+
+	/**
+	 * 拒绝握手并断开。
+	 *
+	 * <p>用 1008（policy violation）而不是 1000：浏览器控制台会把它显示成策略拒绝，
+	 * 与「服务端正常关闭」区分得开，排查时不必猜是端口不通还是被拒。</p>
+	 */
+	private void deny(WebSocket conn, String code, String reason) {
+		recordFailure(conn);
+		JsonObject message = new JsonObject();
+		message.addProperty("t", RemoteProtocol.T_DENIED);
+		message.addProperty("code", code);
+		try {
+			conn.send(GSON.toJson(message));
+			conn.close(1008, code);
+		} catch (RuntimeException e) {
+			LOG.debug("[remote] 拒绝连接时出错: {}", e.toString());
+		}
+		LOG.warn("[remote] 拒绝连接（{}）：{} 来自 {}", code, reason, conn.getRemoteSocketAddress());
+	}
+
+	/**
+	 * 发送一张画面（裸 JPEG）。
+	 *
+	 * <p>在编码线程上调用。**画面是可丢弃的低优先级流量**：出站队列已经有积压时直接丢掉
+	 * 这一帧——积压意味着对端消费不过来，再排一帧只会把快照推到更后面，而快照是玩家
+	 * 实际在用的数据。丢一帧画面没有任何后果，下一张图仍是完整的一幅。</p>
+	 */
+	public void sendBinary(byte[] data) {
+		WebSocket socket = controller;
+		if (data == null || data.length == 0) {
+			return;
+		}
+		if (socket == null || !socket.isOpen()) {
+			// 没有会话时静默丢弃：取帧可能比断线晚一步
+			return;
+		}
+		if (socket instanceof WebSocketImpl impl && impl.outQueue.size() > MAX_PENDING_FRAMES) {
+			LOG.debug("[frame] 出站积压 {} 条，丢弃本帧", impl.outQueue.size());
+			return;
+		}
+		try {
+			socket.send(data);
+		} catch (RuntimeException e) {
+			LOG.debug("[frame] 发送失败：{}", e.toString());
+		}
+	}
+
+	/**
+	 * 把一条已认证的连接设为当前控制者，并踢掉旧的。
+	 *
+	 * <p>只在 {@code hello} 通过后调用。抢占用「先发 evicted 再关」而不是直接关：
+	 * 旧标签页看到 evicted 才能提示「被其他地方接管」，否则它只会显示「连接断开」
+	 * 并自动重连，形成两个标签页互踢的死循环。</p>
+	 */
+	private void activate(WebSocket conn) {
+		WebSocket previous = controller;
+		Object origin = conn.getAttachment();
+		controller = conn;
+		controllerOrigin = origin instanceof String value ? value : null;
+		pending = null;
+		clearFailures(conn);
+		if (previous != null && previous != conn && previous.isOpen()) {
+			try {
+				previous.send("{\"t\":\"" + RemoteProtocol.T_EVICTED + "\"}");
+				previous.close(1000, "evicted");
+			} catch (RuntimeException e) {
+				LOG.warn("[remote] 踢掉旧连接失败: {}", e.toString());
+			}
+			LOG.info("[remote] 新连接接管，旧连接已断开");
+		}
+	}
+
+	// ---- 认证限速 ----
+
+	/** 一条来源的失败记录。字段都在 {@code synchronized} 块内改。 */
+	private static final class AuthFailure {
+		int count;
+		long blockedUntil;
+		long lastSeen;
+	}
+
+	private static String ipOf(WebSocket conn) {
+		java.net.SocketAddress address = conn.getRemoteSocketAddress();
+		if (address instanceof InetSocketAddress inet && inet.getAddress() != null) {
+			return inet.getAddress().getHostAddress();
+		}
+		return String.valueOf(address);
+	}
+
+	/** 该来源是否处于暂停受理期。 */
+	private boolean blocked(WebSocket conn) {
+		AuthFailure failure = authFailures.get(ipOf(conn));
+		if (failure == null) {
+			return false;
+		}
+		synchronized (failure) {
+			return failure.blockedUntil > System.currentTimeMillis();
+		}
+	}
+
+	private void recordFailure(WebSocket conn) {
+		String ip = ipOf(conn);
+		long now = System.currentTimeMillis();
+		AuthFailure failure = authFailures.computeIfAbsent(ip, key -> new AuthFailure());
+		synchronized (failure) {
+			failure.count++;
+			failure.lastSeen = now;
+			if (failure.count >= MAX_AUTH_FAILURES && failure.blockedUntil <= now) {
+				failure.blockedUntil = now + AUTH_BLOCK_MS;
+				LOG.warn("[remote] 来源 {} 连续 {} 次认证失败，暂停受理 {} 秒",
+						ip, failure.count, AUTH_BLOCK_MS / 1000);
+			}
+		}
+		// 公网扫描会给每个来源留一条记录：超过上限就清掉过期的，仍超就整表清空。
+		// 整表清空的代价是攻击者能重置自己的计数，但那要先制造 128 个不同源地址
+		if (authFailures.size() > 128) {
+			authFailures.entrySet().removeIf(entry -> {
+				synchronized (entry.getValue()) {
+					return now - entry.getValue().lastSeen > AUTH_BLOCK_MS;
+				}
+			});
+			if (authFailures.size() > 128) {
+				authFailures.clear();
+			}
+		}
+	}
+
+	private void clearFailures(WebSocket conn) {
+		authFailures.remove(ipOf(conn));
+	}
+
+	/**
+	 * 关掉「连上但不发 hello」的连接。
+	 *
+	 * <p>由 {@link #tick} 每帧调一次：Java-WebSocket 没有「握手后定时器」这种钩子，
+	 * 而这条超时又必须有，否则待认证槽位可以被无限期占住。</p>
+	 */
+	private void expirePending() {
+		WebSocket conn = pending;
+		if (conn == null) {
+			return;
+		}
+		if (System.currentTimeMillis() - pendingSince <= HELLO_TIMEOUT_MS) {
+			return;
+		}
+		pending = null;
+		try {
+			conn.close(1008, "hello timeout");
+		} catch (RuntimeException e) {
+			LOG.debug("[remote] 关闭超时待认证连接失败: {}", e.toString());
+		}
+		LOG.info("[remote] 连接 {} 秒内未完成认证，已关闭", HELLO_TIMEOUT_MS / 1000);
 	}
 
 	/** 把手上的活丢回客户端主线程；已经在线程上就直接执行。 */
@@ -544,19 +1009,44 @@ public final class RemoteBridge {
 	}
 
 	private void reply(String text) {
-		WebSocket socket = controller;
-		if (socket != null && socket.isOpen()) {
-			try {
-				socket.send(text);
-			} catch (RuntimeException e) {
-				LOG.warn("[remote] 发送失败: {}", e.toString());
-			}
+		replyTo(controller, text);
+	}
+
+	/** 发往指定连接：认证阶段的应答不能走 {@code controller}（那时还没接管）。 */
+	private void replyTo(WebSocket socket, String text) {
+		if (socket == null || !socket.isOpen()) {
+			return;
+		}
+		try {
+			socket.send(text);
+		} catch (RuntimeException e) {
+			LOG.warn("[remote] 发送失败: {}", e.toString());
 		}
 	}
 
 	private static String optString(JsonObject object, String key) {
 		JsonElement element = object.get(key);
 		return element == null || element.isJsonNull() ? "" : element.getAsString();
+	}
+
+	/** 读一个整数参数；缺失或类型不对时回退，不抛异常（协议来自非可信输入）。 */
+	private static int intOr(JsonObject object, String key, int fallback) {
+		JsonElement element = object.get(key);
+		if (element == null || element.isJsonNull()) {
+			return fallback;
+		}
+		try {
+			return element.getAsInt();
+		} catch (RuntimeException e) {
+			return fallback;
+		}
+	}
+
+	/** 应用消息里带的输出宽度；没带就保持上一次的值。 */
+	private void applyWidth(JsonObject message) {
+		if (message.has("width")) {
+			StreamPublisher.get().setTargetWidth(intOr(message, "width", 960));
+		}
 	}
 
 	/** 单连接的服务端；每次换端口都会新建一个实例。 */
@@ -605,25 +1095,28 @@ public final class RemoteBridge {
 
 		@Override
 		public void onOpen(WebSocket conn, ClientHandshake handshake) {
-			WebSocket previous = controller;
-			controller = conn;
-			// 记下来源：白名单里删掉它之后，要把这条已经建立的连接一并断开
-			controllerOrigin = handshake == null ? null : handshake.getFieldValue("origin");
-			if (previous != null && previous != conn && previous.isOpen()) {
-				// 单控制者：旧连接先收手再断开，避免两个标签页来回抢占
+			// 认证前不接管 controller（见 pending 字段注释）。Origin 顺手存进 attachment：
+			// onMessage 阶段拿不到 ClientHandshake，而「来源被移除后断开」需要它
+			conn.setAttachment(handshake == null ? null : handshake.getFieldValue("origin"));
+			WebSocket stale = pending;
+			pending = conn;
+			pendingSince = System.currentTimeMillis();
+			if (stale != null && stale != conn && stale.isOpen()) {
+				// 同一时刻只留一条待认证连接：多余的那条一直不发 hello 会白占一个连接槽
 				try {
-					previous.send("{\"t\":\"" + RemoteProtocol.T_EVICTED + "\"}");
-					previous.close(1000, "evicted");
+					stale.close(1008, "superseded");
 				} catch (RuntimeException e) {
-					LOG.warn("[remote] 踢掉旧连接失败: {}", e.toString());
+					LOG.debug("[remote] 关闭上一个待认证连接失败: {}", e.toString());
 				}
-				LOG.info("[remote] 新连接接管，旧连接已断开");
 			}
-			LOG.info("[remote] 已连接：{}", conn.getRemoteSocketAddress());
+			LOG.info("[remote] 已连接（待认证）：{}", conn.getRemoteSocketAddress());
 		}
 
 		@Override
 		public void onClose(WebSocket conn, int code, String reason, boolean remote) {
+			if (pending == conn) {
+				pending = null;
+			}
 			if (controller == conn) {
 				controller = null;
 				controllerOrigin = null;
@@ -631,6 +1124,8 @@ public final class RemoteBridge {
 				// 只清当前控制者——新连接接管时旧连接的 onClose 也会进来，
 				// 那时 controller 已换人，不能把新会话的请求一起清掉
 				executor.clear();
+				// 没人接收时继续截图只是空转
+				StreamPublisher.get().stopStream();
 				// 断线同样要让位撤销：否则 HUD 一直写「远程调试中」，而浏览器已经走了
 				onMainThread(() -> ScriptEngine.get().endRemoteSession());
 			}
@@ -639,7 +1134,7 @@ public final class RemoteBridge {
 
 		@Override
 		public void onMessage(WebSocket conn, String message) {
-			onText(message);
+			onText(conn, message);
 		}
 	}
 }

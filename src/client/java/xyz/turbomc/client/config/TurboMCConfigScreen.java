@@ -5,6 +5,8 @@ import me.shedaniel.clothconfig2.api.ConfigCategory;
 import me.shedaniel.clothconfig2.api.ConfigEntryBuilder;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
+import xyz.turbomc.TurboMC;
+import xyz.turbomc.client.script.remote.RemoteAuth;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -507,6 +509,55 @@ public final class TurboMCConfigScreen {
 				.setDefaultValue("")
 				.setTooltip(Text.translatable("config.turbomc.dev_instance_name.tooltip"))
 				.setSaveConsumer(value -> dev.instanceName = value == null ? "" : value.trim())
+				.build());
+
+		// 监听地址：默认回环。改成 0.0.0.0 才允许局域网接入——那时令牌是唯一准入控制，
+		// 因为 Origin 只是浏览器自报的字段，非浏览器客户端可任意伪造
+		developer.addEntry(entries
+				.startStrField(Text.translatable("config.turbomc.dev_bind"),
+						dev.bindAddress == null || dev.bindAddress.isBlank() ? "127.0.0.1" : dev.bindAddress)
+				.setDefaultValue("127.0.0.1")
+				.setTooltip(Text.translatable("config.turbomc.dev_bind.tooltip"))
+				.setSaveConsumer(value -> {
+					String text = value == null ? "" : value.trim();
+					if (text.isEmpty()) {
+						dev.bindAddress = "127.0.0.1";
+						return;
+					}
+					if (RemoteAuth.isValidBindAddress(text)) {
+						// localhost 归一化成字面量：下标比较与 HUD 显示都只看字面量
+						dev.bindAddress = text.equalsIgnoreCase("localhost") ? "127.0.0.1" : text;
+						return;
+					}
+					// 非法值不写入：留着原来的，重开界面就能看到真正生效的那个
+					TurboMC.LOGGER.warn("监听地址 \"{}\" 不是 IP 字面量，已忽略", text);
+				})
+				.build());
+
+		// 令牌：明文显示，不学 AI 密钥的遮码。它是唯一「可复制」的渠道——
+		// 游戏内 F7 面板的文本无法选中，日志只在生成时写一次。
+		// 「重新生成」不单独做按钮（Cloth 21.11 的 ConfigEntryBuilder 没有按钮 API），
+		// 而是定义为「把这个字段清空」：清空 → 下一次 tick 生成新的并落盘，
+		// 语义与「留空 = 让模组自己定」一致，也不需要理解一个额外的控件。
+		developer.addEntry(entries
+				.startStrField(Text.translatable("config.turbomc.dev_token"),
+						RemoteAuth.format(dev.token))
+				.setDefaultValue("")
+				.setTooltip(Text.translatable("config.turbomc.dev_token.tooltip"))
+				.setSaveConsumer(value -> {
+					String text = value == null ? "" : value.trim();
+					if (text.isEmpty()) {
+						// 清空 = 重新生成：交给 RemoteBridge 在 tick 里处理并落盘
+						dev.token = "";
+						return;
+					}
+					if (!RemoteAuth.isAcceptableManual(text)) {
+						TurboMC.LOGGER.warn("令牌不合格（至少 "
+								+ RemoteAuth.MIN_MANUAL_LENGTH + " 位字母数字），已忽略");
+						return;
+					}
+					dev.token = RemoteAuth.normalize(text);
+				})
 				.build());
 
 		// 「允许的来源」：远程桥只校验 WebSocket 的 Origin，所以自建 TurboWarp 站点

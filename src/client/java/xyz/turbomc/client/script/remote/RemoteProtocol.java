@@ -9,8 +9,14 @@ import java.util.List;
  * 纯函数，便于单独测试：{@link #originAllowed} 是唯一有分支逻辑的部分。</p>
  */
 public final class RemoteProtocol {
-	/** 协议版本。字段或语义不兼容时递增。 */
-	public static final int VERSION = 1;
+	/**
+	 * 协议版本。字段或语义不兼容时递增。
+	 *
+	 * <p>2：{@code hello} 必须带 {@code key}，无令牌一律拒绝。这是<b>语义不兼容</b>的改动
+	 * ——旧扩展不带 {@code key}，连回环也会被拒，所以服务端要能回 {@code version} 错误，
+	 * 否则用户只会看到「密钥填错了」，而真正的原因是扩展产物没更新。</p>
+	 */
+	public static final int VERSION = 2;
 
 	/** 自动分配端口的起点。 */
 	public static final int BASE_PORT = 35671;
@@ -68,11 +74,42 @@ public final class RemoteProtocol {
 	public static final String T_CANCEL = "cancel";
 	public static final String T_STOP = "stop";
 	public static final String T_STOPPED = "stopped";
+	/**
+	 * 请求一张画面快照。
+	 *
+	 * <p>请求走文本、应答走<b>二进制裸 JPEG</b>（无帧头）：只有这一种二进制消息，
+	 * 浏览器靠 {@code MessageEvent.data} 的类型就能区分，宽高由图片本身携带。</p>
+	 */
+	public static final String T_FRAME = "frame";
+
+	/**
+	 * 连续推流的开关与帧率。
+	 *
+	 * <p>与 {@link #T_FRAME} 分开：`frame` 是「要一张」，`stream` 是「一直发」。
+	 * 前者不受帧率节流，后者按 {@code fps} 补帧。</p>
+	 */
+	public static final String T_STREAM = "stream";
+
+	/**
+	 * 连续推流的帧率上限。
+	 *
+	 * <p>不是「能跑多快」，而是「960×540 @ q0.6 每帧 45–80 KB，再高就没有网络能承受」。
+	 * 5 fps 约 1.8–3.2 Mbps，10 fps 约 3.6–6.4 Mbps；隧道场景下 10 已经吃紧。</p>
+	 */
+	public static final int MAX_STREAM_FPS = 10;
 	public static final String T_SNAP = "snap";
 	public static final String T_EVENT = "event";
 	public static final String T_PING = "ping";
 	public static final String T_PONG = "pong";
 	public static final String T_EVICTED = "evicted";
+
+	/**
+	 * 握手被拒（认证或版本不符）。
+	 *
+	 * <p>与 {@link #T_EVICTED} 分开：evicted 是「另一处接管了，你可能想切回去」，
+	 * denied 是「你根本没被授权」。混成一个消息时，前端只能显示一句含糊的「连接失败」。</p>
+	 */
+	public static final String T_DENIED = "denied";
 
 	// ---- 错误码（{@code code} 字段的取值） ----
 
@@ -80,6 +117,10 @@ public final class RemoteProtocol {
 	public static final String E_RATE = "rate";
 	public static final String E_NOTFOUND = "notfound";
 	public static final String E_INTERNAL = "internal";
+	/** 令牌缺失或错误。前端应提示「检查密钥」。 */
+	public static final String E_AUTH = "auth";
+	/** 协议版本不符。前端应提示「扩展过旧，请更新」。 */
+	public static final String E_VERSION = "version";
 
 	private RemoteProtocol() {
 	}

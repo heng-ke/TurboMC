@@ -227,6 +227,37 @@ public final class TurboMCConfig {
 	}
 
 	/**
+	 * 监听地址原文；空或非法由调用方回退到回环。
+	 *
+	 * <p>校验刻意不放在这里：合法字面量的判断在 {@code RemoteAuth}，配置类保持「零依赖、
+	 * 可脱离运行时加载」的定位（见类注释）。</p>
+	 */
+	public String remoteBindAddress() {
+		String value = dev == null ? null : dev.bindAddress;
+		return value == null ? "" : value.trim();
+	}
+
+	/** 连接令牌；空表示尚未生成。生成策略在 {@code RemoteBridge}，配置只负责存。 */
+	public String remoteToken() {
+		String value = dev == null ? null : dev.token;
+		return value == null ? "" : value.trim();
+	}
+
+	/**
+	 * 写入令牌并立即落盘。
+	 *
+	 * <p>必须立刻写：令牌在下次启动时若不在文件里，会被当成「尚未生成」再生成一份，
+	 * 用户的扩展侧就会莫名其妙地认证失败。</p>
+	 */
+	public void setRemoteToken(String token) {
+		if (dev == null) {
+			dev = new Dev();
+		}
+		dev.token = token == null ? "" : token.trim();
+		save();
+	}
+
+	/**
 	 * 生效的 Origin 白名单：配置非空就用配置，否则用内置默认值。
 	 *
 	 * <p><b>必须返回快照</b>：握手在 WebSocket I/O 线程上遍历这份列表，而模组菜单会在
@@ -396,6 +427,21 @@ public final class TurboMCConfig {
 		public Integer port = 0;
 		/** 实例名，多开窗口时用于区分；空表示取 gameDir 的目录名。 */
 		public String instanceName = "";
+		/**
+		 * 监听地址。默认回环，只有本机能连。
+		 *
+		 * <p>填 {@code 0.0.0.0} 或本机内网 IP 可以让局域网内的其它机器接入——此时
+		 * 令牌是唯一的准入控制（<b>Origin 不是认证</b>，非浏览器客户端可任意伪造）。
+		 * 只接受 IP 字面量与 {@code localhost}：解析域名要发 DNS 查询，而绑定跑在主线程上。</p>
+		 */
+		public String bindAddress = "127.0.0.1";
+		/**
+		 * 连接令牌。空表示尚未生成，首次监听成功时自动生成并落盘。
+		 *
+		 * <p>明文存放与 {@code ai.apiKey} 同口径：两者都只在本机可读的配置文件里，
+		 * 加密存储在没有系统级密钥保护的前提下只是换个地方放钥匙。</p>
+		 */
+		public String token = "";
 		/** Origin 白名单；空表示用 {@link TurboMCConfig#DEFAULT_DEV_ORIGINS}。 */
 		public List<String> allowedOrigins = new ArrayList<>();
 	}
@@ -736,6 +782,9 @@ public final class TurboMCConfig {
 	private void normalizeSections() {
 		if (ai == null) {
 			ai = new Ai();
+		}
+		if (dev == null) {
+			dev = new Dev();
 		}
 		if (pathing == null) {
 			pathing = new Pathing();

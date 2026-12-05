@@ -5445,7 +5445,17 @@ function createStageView(Scratch) {
 		/** 捕获源的原始分辨率，仅用于面板显示 */
 		source: null,
 		observer: null,
-		timer: null
+		timer: null,
+		/**
+		 * 远程推流的画面层。与 `video` 各管各的：本地捕获和远程推流是两条独立路径，
+		 * 互斥的是可见性，不是数据源——同机时两者可能同时在用。
+		 */
+		frameImg: null,
+		frameHost: null,
+		/** 当前 img 的 ObjectURL，换帧时必须 revoke 上一个，否则内存持续增长 */
+		frameUrl: null,
+		/** 最近一帧的字节数，面板显示用 */
+		frameSize: 0
 	};
 
 	function loadMode() {
@@ -5484,25 +5494,51 @@ function createStageView(Scratch) {
 		return list[0] || null;
 	}
 
-	/** 把 video 对齐到舞台画布；舞台找不到时固定一块区域，至少能看到画面。 */
+	/**
+	 * 重新定位所有覆盖层。
+	 *
+	 * <p>本地捕获与远程画面各自独立：一个不存在时另一个照常定位，
+	 * 所以这里不做「有没有 video」的整体短路。</p>
+	 */
 	function place() {
 		const video = state.video;
-		if (!video || !state.stream) {
+		if (video && state.stream) {
+			video.style.display = state.mode === MODE_STAGE ? 'none' : 'block';
+			positionSurface(video, 'host');
+		}
+		placeFrame();
+	}
+
+	/** 远程画面的定位；与 place 同一套坐标，但记自己的宿主。 */
+	function placeFrame() {
+		const img = state.frameImg;
+		if (!img) {
 			return;
 		}
-		const canvas = findStageCanvas();
-		const style = video.style;
+		img.style.display = state.mode === MODE_STAGE ? 'none' : 'block';
+		positionSurface(img, 'frameHost');
+	}
+
+	/**
+	 * 把任意覆盖元素对齐到舞台画布。
+	 *
+	 * <p>`hostKey` 让 video 与远程画面各自记住挂在哪个宿主上：两者共用 `state.host`
+	 * 会互相把对方 detach 掉（A 挂上 → B 判定 host 不同 → A 被移除 → 下一帧反过来），
+	 * 表现为画面每帧闪一下。</p>
+	 */
+	function positionSurface(el, hostKey) {
+		const style = el.style;
 		style.objectFit = 'contain';
 		style.background = '#000';
 		style.pointerEvents = 'none';
 		style.zIndex = '999';
-		style.display = state.mode === MODE_STAGE ? 'none' : 'block';
 
+		const canvas = findStageCanvas();
 		if (!canvas) {
-			if (video.parentElement !== document.body) {
-				document.body.appendChild(video);
+			if (el.parentElement !== document.body) {
+				document.body.appendChild(el);
 			}
-			state.host = document.body;
+			state[hostKey] = document.body;
 			style.position = 'fixed';
 			style.left = '40px';
 			style.top = '40px';
@@ -5512,12 +5548,12 @@ function createStageView(Scratch) {
 		}
 
 		const host = canvas.parentElement || document.body;
-		if (state.host !== host) {
-			if (video.parentElement) {
-				video.parentElement.removeChild(video);
+		if (state[hostKey] !== host) {
+			if (el.parentElement) {
+				el.parentElement.removeChild(el);
 			}
-			host.appendChild(video);
-			state.host = host;
+			host.appendChild(el);
+			state[hostKey] = host;
 			// 绝对定位需要一个定位上下文；宿主是 static 时补上
 			if (getComputedStyle(host).position === 'static') {
 				host.style.position = 'relative';
@@ -5547,7 +5583,8 @@ function createStageView(Scratch) {
 		}
 		if (!state.timer) {
 			state.timer = setInterval(() => {
-				if (state.stream) {
+				// 远程画面同样需要这条兜底：它也可能因为面板开合而位移
+				if (state.stream || state.frameImg) {
 					place();
 				}
 			}, 500);
@@ -5653,15 +5690,85 @@ function createStageView(Scratch) {
 		state.source = null;
 	}
 
+	/**
+	 * 显示一帧远程画面。
+	 *
+	 * <p>收到的是一段裸 JPEG（没有帧头），所以尺寸、内容全由图片自己决定，
+	 * 这里只负责把它贴到舞台上——用与本地捕获相同的 `object-fit: contain`，
+	 * 两条路切换时观感不会跳变。</p>
+	 *
+	 * <p>换帧顺序刻意是「先解码、后替换」：直接改 `src` 会在解码完成前保留旧内容
+	 * 或闪空白；连续推流时这种闪烁比画质更刺眼。</p>
+	 *
+	 * @param {ArrayBuffer} buffer 裸 JPEG 字节
+	 */
+	async function showFrame(buffer) {
+		if (!buffer || !buffer.byteLength) {
+			return {ok: false, error: '空帧'};
+		}
+		const url = URL.createObjectURL(new Blob([buffer], {type: 'image/jpeg'}));
+
+		let img = state.frameImg;
+		if (!img) {
+			img = document.createElement('img');
+			img.alt = '';
+			// 与 video 同层同尺寸；它后插入，会盖在本地捕获之上
+			img.style.zIndex = '999';
+			img.style.display = 'none';
+			state.frameImg = img;
+		}
+
+		// 预解码：坏帧不换上去，避免舞台上出现一个破图图标
+		const ok = await new Promise((resolve) => {
+			const probe = new Image();
+			probe.onload = () => resolve(true);
+			probe.onerror = () => resolve(false);
+			probe.src = url;
+		});
+		if (!ok) {
+			URL.revokeObjectURL(url);
+			return {ok: false, error: '解码失败'};
+		}
+
+		const previous = state.frameUrl;
+		img.src = url;
+		state.frameUrl = url;
+		state.frameSize = buffer.byteLength;
+		// 上一帧的 URL 立即释放：每帧新建一个而不释放，内存会一直涨
+		if (previous) {
+			URL.revokeObjectURL(previous);
+		}
+
+		place();
+		return {ok: true, bytes: buffer.byteLength};
+	}
+
+	/** 关掉远程画面层（不影响本地捕获）。 */
+	function hideFrame() {
+		if (state.frameImg && state.frameImg.parentElement) {
+			state.frameImg.parentElement.removeChild(state.frameImg);
+		}
+		if (state.frameUrl) {
+			URL.revokeObjectURL(state.frameUrl);
+			state.frameUrl = null;
+		}
+		state.frameImg = null;
+		state.frameHost = null;
+		state.frameSize = 0;
+	}
+
 	/** 画面 ↔ 舞台。舞台模式下隐藏覆盖层，原生舞台与变量监视器完全可见。 */
 	function setMode(mode) {
 		state.mode = mode === MODE_STAGE ? MODE_STAGE : MODE_VIDEO;
 		saveMode(state.mode);
 		if (state.video) {
 			state.video.style.display = state.mode === MODE_STAGE ? 'none' : 'block';
-			if (state.mode === MODE_VIDEO) {
-				place();
-			}
+		}
+		if (state.frameImg) {
+			state.frameImg.style.display = state.mode === MODE_STAGE ? 'none' : 'block';
+		}
+		if (state.mode === MODE_VIDEO) {
+			place();
 		}
 		return state.mode;
 	}
@@ -5679,7 +5786,12 @@ function createStageView(Scratch) {
 		getMode: () => state.mode,
 		lastError: () => state.lastError,
 		source: () => state.source,
-		place: place
+		place: place,
+		// 远程画面：与本地捕获并列的第二条路径
+		showFrame: showFrame,
+		hideFrame: hideFrame,
+		hasFrame: () => !!state.frameImg,
+		frameSize: () => state.frameSize
 	};
 }
 
@@ -5711,6 +5823,11 @@ function installRemote(Scratch, ext, meta) {
 	/** 扩展期望的快照字段版本；与客户端 RemoteProtocol.SNAPSHOT_SCHEMA 必须一致。 */
 	const SNAP_SCHEMA = 7;
 	/**
+	 * 协议版本；与客户端 RemoteProtocol.VERSION 必须一致。
+	 * v2 起 hello 必须带 key，服务端不再接受无令牌连接。
+	 */
+	const PROTOCOL_VERSION = 2;
+	/**
 	 * 画面：浏览器原生捕获（stage-view.js，构建时拼在同一作用域里）。
 	 * 缺失时面板不显示画面按钮，其余功能不受影响。
 	 */
@@ -5739,14 +5856,36 @@ function installRemote(Scratch, ext, meta) {
 		missingReporters: new Set(),
 		/** 画面捕获的失败原因（面板上显示一行） */
 		viewError: '',
+		/** 握手被拒的原因（认证/版本）；非空时状态行显示它，并且不再自动重连 */
+		authError: '',
+		/** 已经发出取帧请求、还没收到图 */
+		framePending: false,
+		/** 连续推流中 */
+		streaming: false,
+		/** 上一帧还在解码：解码跟不上时丢弃新帧，避免堆一队待解码的 URL */
+		frameBusy: false,
+		/** 最近一帧的到达时刻与字节数，状态行显示用 */
+		lastFrameAt: 0,
+		lastFrameSize: 0,
 		config: loadConfig()
 	};
+
+	/**
+	 * 参数区是否展开。
+	 *
+	 * <p>默认折叠，只留状态与一行按钮：面板压在编辑器左下角，展开时高约 310px，
+	 * 正好挡住积木区的下沿。首次使用（还没配过密钥）时展开——否则用户面对的
+	 * 是一块只有「连接」按钮、没有任何输入框的面板。</p>
+	 */
+	S.expanded = !S.config.key;
 
 	// ---- 配置 ----
 
 	function loadConfig() {
 		const fallback = {
-			address: '127.0.0.1', port: 35671, name: '', autoReconnect: true,
+			address: '127.0.0.1', port: 35671, key: '', name: '', autoReconnect: true,
+			// 画面参数：宽度是「期望值」，实际输出受降采样整除约束（见 StreamPublisher）
+			width: 960, fps: 5,
 			panelX: null, panelY: null
 		};
 		try {
@@ -5758,7 +5897,12 @@ function installRemote(Scratch, ext, meta) {
 			return {
 				address: parsed.address || fallback.address,
 				port: Number(parsed.port) || fallback.port,
+				// 密钥与地址同存 localStorage：两者都是「这台机器的调试入口」，
+				// 分开存只会让用户在两处填同一件事
+				key: parsed.key || '',
 				name: parsed.name || '',
+				width: Number(parsed.width) || fallback.width,
+				fps: Number(parsed.fps) || fallback.fps,
 				autoReconnect: parsed.autoReconnect !== false,
 				// 面板位置：拖过一次才记，没记过就按默认的左下角（CSS 的 bottom:12px）
 				panelX: Number.isFinite(parsed.panelX) ? parsed.panelX : null,
@@ -5786,7 +5930,8 @@ function installRemote(Scratch, ext, meta) {
 		const root = document.createElement('div');
 		root.style.cssText = [
 			'position:fixed', 'left:12px', 'bottom:12px', 'z-index:1000000',
-			'width:340px', 'border-radius:8px', 'overflow:hidden',
+			// 304 而不是 340：面板压在积木区左缘，窄一点就能露出更多积木
+			'width:304px', 'border-radius:8px', 'overflow:hidden',
 			'background:rgba(18,18,22,0.96)', 'color:#e8e8ea',
 			'font:12px/1.5 ui-monospace,Consolas,monospace',
 			'box-shadow:0 6px 24px rgba(0,0,0,0.45)',
@@ -5799,13 +5944,32 @@ function installRemote(Scratch, ext, meta) {
 			+ 'padding:6px 10px;background:rgba(255,255,255,0.06);font-weight:600';
 		const title = document.createElement('span');
 		title.textContent = 'TurboMC 远程调试';
+		const tools = document.createElement('span');
+		tools.style.cssText = 'display:flex;align-items:center;gap:6px';
+
+		// 折叠开关。放标题栏而不是内容区：收起后内容区只剩状态和按钮，
+		// 展开入口必须在收起状态下也够得着
+		const fold = document.createElement('button');
+		fold.textContent = S.expanded ? '▾' : '⚙';
+		fold.title = S.expanded ? '收起参数' : '展开参数（地址 / 密钥 / 画质）';
+		fold.style.cssText = 'background:none;border:none;color:#e8e8ea;font-size:13px;'
+			+ 'line-height:1;cursor:pointer;padding:0 2px;opacity:0.8';
+		fold.addEventListener('click', () => {
+			S.expanded = !S.expanded;
+			fold.textContent = S.expanded ? '▾' : '⚙';
+			fold.title = S.expanded ? '收起参数' : '展开参数（地址 / 密钥 / 画质）';
+			renderPanel();
+		});
+
 		const close = document.createElement('button');
 		close.textContent = '×';
 		close.style.cssText = 'background:none;border:none;color:#e8e8ea;font-size:16px;'
 			+ 'line-height:1;cursor:pointer;padding:0 2px';
 		close.addEventListener('click', () => { root.style.display = 'none'; });
+		tools.appendChild(fold);
+		tools.appendChild(close);
 		head.appendChild(title);
-		head.appendChild(close);
+		head.appendChild(tools);
 
 		const body = document.createElement('div');
 		body.style.padding = '8px 10px';
@@ -5829,7 +5993,7 @@ function installRemote(Scratch, ext, meta) {
 	/**
 	 * 让面板可拖动。
 	 *
-	 * <p>面板固定 340px 宽、压在编辑器左下角，遮住积木区时没有任何办法挪开——这是
+	 * <p>面板固定 304px 宽、压在编辑器左下角，遮住积木区时没有任何办法挪开——这是
 	 * 「远程调试按下去就挡住工作区」的直接原因。改成拖标题栏移动，位置记进 localStorage，
 	 * 下次打开还在原处；双击标题栏回到默认位置。</p>
 	 *
@@ -5921,7 +6085,7 @@ function installRemote(Scratch, ext, meta) {
 		if (!root || !Number.isFinite(S.config.panelX) || !Number.isFinite(S.config.panelY)) {
 			return;
 		}
-		const width = root.offsetWidth || 340;
+		const width = root.offsetWidth || 304;
 		const height = root.offsetHeight || 0;
 		const maxX = Math.max(0, window.innerWidth - width);
 		const maxY = Math.max(0, window.innerHeight - height);
@@ -5939,7 +6103,7 @@ function installRemote(Scratch, ext, meta) {
 		row.style.cssText = 'display:flex;gap:6px;align-items:center;margin-bottom:6px';
 		const text = document.createElement('span');
 		text.textContent = label;
-		text.style.cssText = 'flex:0 0 48px;opacity:0.75';
+		text.style.cssText = 'flex:0 0 36px;opacity:0.75';
 		const input = document.createElement('input');
 		input.type = type || 'text';
 		input.value = value;
@@ -5949,6 +6113,59 @@ function installRemote(Scratch, ext, meta) {
 		input.addEventListener('change', () => onChange(input.value));
 		row.appendChild(text);
 		row.appendChild(input);
+		return row;
+	}
+
+	/**
+	 * 下拉选择行。
+	 *
+	 * <p>用下拉而不是数字输入：降采样只能按整数因子（1/2/4），用户填 700 会得到 480，
+	 * 那种「填了没生效」的困惑比少一个自由度更麻烦。档位都是经过实测的取值。</p>
+	 */
+	function picker(label, options, value, onChange) {
+		const row = document.createElement('div');
+		row.style.cssText = 'display:flex;gap:6px;align-items:center;margin-bottom:6px';
+		const text = document.createElement('span');
+		text.textContent = label;
+		text.style.cssText = 'flex:0 0 36px;opacity:0.75';
+		const select = document.createElement('select');
+		select.style.cssText = 'flex:1 1 auto;min-width:0;background:rgba(255,255,255,0.08);'
+			+ 'border:1px solid rgba(255,255,255,0.15);border-radius:4px;color:#e8e8ea;'
+			+ 'padding:2px 6px;font:inherit';
+		options.forEach((option) => {
+			const item = document.createElement('option');
+			item.value = String(option.value);
+			item.textContent = option.label;
+			// 深色面板里的下拉列表由系统绘制，这里只能尽量压暗背景
+			item.style.background = '#2a2a30';
+			if (String(option.value) === String(value)) {
+				item.selected = true;
+			}
+			select.appendChild(item);
+		});
+		select.addEventListener('change', () => onChange(select.value));
+		row.appendChild(text);
+		row.appendChild(select);
+		return row;
+	}
+
+	/**
+	 * 把若干行内控件并排放进一行。
+	 *
+	 * <p>field / picker 各自已经是一行（标签 + 控件），直接并排会让它们各占半宽，
+	 * 所以这里把外层 margin 收掉、并让每个子项的 flex 均分。宽度不足时输入框内部的
+	 * 横向滚动仍然可用，不会撑破面板。</p>
+	 */
+	function rowOf(children) {
+		const row = document.createElement('div');
+		row.style.cssText = 'display:flex;gap:6px;align-items:center;margin-bottom:6px';
+		children.forEach((child) => {
+			child.style.flex = '1 1 0';
+			child.style.minWidth = '0';
+			// 子项自带 margin-bottom，放进这一行会叠成双倍间距
+			child.style.marginBottom = '0';
+			row.appendChild(child);
+		});
 		return row;
 	}
 
@@ -5968,57 +6185,118 @@ function installRemote(Scratch, ext, meta) {
 		const body = S.panelBody;
 		body.textContent = '';
 
-		body.appendChild(field('地址', S.config.address, (v) => {
-			S.config.address = v.trim() || '127.0.0.1';
+		if (S.expanded) {
+		// 地址与端口并排：两者是同一个接入点的两段，各占一行纯属浪费
+		body.appendChild(rowOf([
+			field('地址', S.config.address, (v) => {
+				S.config.address = v.trim() || '127.0.0.1';
+				saveConfig();
+			}),
+			field('端口', String(S.config.port), (v) => {
+				const n = Number(v);
+				S.config.port = Number.isFinite(n) && n > 0 && n < 65536 ? Math.trunc(n) : 35671;
+				saveConfig();
+				renderPanel();
+			}, 'number')
+		]));
+
+		// 密钥：从 F7 运行面板抄（游戏内文本不可复制，所以固定 12 字符、分三段显示）。
+		// 空着连不上，服务端对 v2 一律要求携带
+		body.appendChild(field('密钥', S.config.key, (v) => {
+			S.config.key = v.trim();
 			saveConfig();
+			// 改了密钥就清掉上次的拒因：否则面板一直挂着「密钥错误」，
+			// 即使这次填对了也要等下一次握手才看得出来
+			S.authError = '';
+			refreshStatus();
 		}));
-		body.appendChild(field('端口', String(S.config.port), (v) => {
-			const n = Number(v);
-			S.config.port = Number.isFinite(n) && n > 0 && n < 65536 ? Math.trunc(n) : 35671;
-			saveConfig();
-			renderPanel();
-		}, 'number'));
+
+		// 画面参数：两个档位。宽度决定清晰度与单帧体积，帧率决定带宽。
+		// 960 @ 5fps ≈ 1.8–3.2 Mbps；1920 @ 10fps ≈ 10 Mbps 以上，按网络自选。
+		// 画质与帧率并排。选项文案压到最短：并排后每格只有约 140px，
+		// 「1920 清晰」这类长标签在下拉里会被截断成省略号
+		body.appendChild(rowOf([
+			picker('画质', [
+				{value: 480, label: '480 省流'},
+				{value: 960, label: '960'},
+				{value: 1920, label: '1920 清晰'}
+			], S.config.width, (value) => {
+				S.config.width = Number(value) || 960;
+				saveConfig();
+				// 推流中改画质：必须重发一次，服务端才会更新目标宽度
+				if (S.streaming) {
+					sendStream(true);
+				}
+			}),
+			picker('帧率', [
+				{value: 2, label: '2 fps'},
+				{value: 5, label: '5 fps'},
+				{value: 8, label: '8 fps'},
+				{value: 10, label: '10 fps'}
+			], S.config.fps, (value) => {
+				S.config.fps = Number(value) || 5;
+				saveConfig();
+				if (S.streaming) {
+					sendStream(true);
+				}
+			})
+		]));
+
+
+			// 画面：捕获的是系统窗口，与连接状态无关——断线后画面仍在，用户自己决定何时停
+			if (STAGE_VIEW) {
+				const viewRow = document.createElement('div');
+				viewRow.style.cssText = 'display:flex;gap:6px;margin:8px 0';
+				viewRow.appendChild(button(STAGE_VIEW.isCapturing() ? '停止捕获' : '开始捕获', async () => {
+					if (STAGE_VIEW.isCapturing()) {
+						STAGE_VIEW.stop();
+						S.viewError = '';
+					} else {
+						// 必须由用户手势触发：页面加载时自动调用会被浏览器拒绝
+						const result = await STAGE_VIEW.start();
+						S.viewError = result.ok ? '' : result.error;
+						if (!result.ok) {
+							console.warn('[turbomc] 画面捕获失败：' + result.error);
+						}
+					}
+					renderPanel();
+				}));
+				viewRow.appendChild(button(STAGE_VIEW.getMode() === 'video' ? '切到舞台' : '切到画面', () => {
+					STAGE_VIEW.toggleMode();
+					renderPanel();
+				}));
+				// 远程画面的关闭与本地捕获无关：断线后那张图还在，用户得能自己收掉
+				if (STAGE_VIEW.hasFrame()) {
+					viewRow.appendChild(button('关闭画面', () => {
+						STAGE_VIEW.hideFrame();
+						renderPanel();
+					}));
+				}
+				body.appendChild(viewRow);
+			}
+
+			const hint = document.createElement('div');
+			hint.style.cssText = 'margin-top:6px;font-size:11px;opacity:0.55;line-height:1.4';
+			hint.textContent = '密钥在游戏内按 F7 查看';
+			body.appendChild(hint);
+		}
 
 		const row = document.createElement('div');
 		row.style.cssText = 'display:flex;gap:6px;margin:8px 0';
 		if (S.connected) {
 			row.appendChild(button('断开', () => disconnect(true)));
+			// 两条并列的画面来源：拍一张（按需）与连续推流（持续）。
+			// 本地窗口捕获收在 ⚙ 里——它只能在游戏同机时用
+			row.appendChild(button('拍一帧', () => requestFrame()));
+			row.appendChild(button(S.streaming ? '停止推流' : '开始推流', () => setStreaming(!S.streaming)));
 		} else {
 			row.appendChild(button('连接', () => {
 				// 首次连接必须由用户手势触发：LNA 的权限请求要求这样
 				connect();
 			}));
 		}
-		row.appendChild(button('打开目录说明', () => {
-			window.alert('端口在游戏的 HUD 或 logs/latest.log 里（搜索「远程调试」）。\n'
-				+ '首次连接浏览器会询问是否允许访问本地网络，选「允许」。');
-		}));
 		body.appendChild(row);
 
-		// 画面：捕获的是系统窗口，与连接状态无关——断线后画面仍在，用户自己决定何时停
-		if (STAGE_VIEW) {
-			const viewRow = document.createElement('div');
-			viewRow.style.cssText = 'display:flex;gap:6px;margin:8px 0';
-			viewRow.appendChild(button(STAGE_VIEW.isCapturing() ? '停止捕获' : '开始捕获', async () => {
-				if (STAGE_VIEW.isCapturing()) {
-					STAGE_VIEW.stop();
-					S.viewError = '';
-				} else {
-					// 必须由用户手势触发：页面加载时自动调用会被浏览器拒绝
-					const result = await STAGE_VIEW.start();
-					S.viewError = result.ok ? '' : result.error;
-					if (!result.ok) {
-						console.warn('[turbomc] 画面捕获失败：' + result.error);
-					}
-				}
-				renderPanel();
-			}));
-			viewRow.appendChild(button(STAGE_VIEW.getMode() === 'video' ? '切到舞台' : '切到画面', () => {
-				STAGE_VIEW.toggleMode();
-				renderPanel();
-			}));
-			body.appendChild(viewRow);
-		}
 
 		const status = document.createElement('div');
 		status.style.cssText = 'white-space:pre-wrap;word-break:break-all;opacity:0.9';
@@ -6030,21 +6308,48 @@ function installRemote(Scratch, ext, meta) {
 
 	function statusText() {
 		if (S.connected && S.welcome) {
+			// 两行封顶：面板默认折叠，每多一行就多挡一块积木
 			return '● 已连接 ' + (S.welcome.instance || '?')
-				+ '\n  世界 ' + (S.welcome.world || '—')
-				+ ' · ' + S.tick + ' tick'
-				+ (S.snapshot ? '\n  (' + S.snapshot.x + ', ' + S.snapshot.y + ', ' + S.snapshot.z + ')' : '')
+				+ ' · ' + (S.welcome.world || '—')
+				+ '\n  ' + S.tick + ' tick'
+				+ (S.snapshot
+					? ' · (' + S.snapshot.x + ', ' + S.snapshot.y + ', ' + S.snapshot.z + ')'
+					: '')
 				+ (S.schemaSeen !== undefined && S.schemaSeen !== SNAP_SCHEMA
-					? '\n  ⚠ 客户端快照版本旧（' + (S.schemaSeen || 0) + ' < ' + SNAP_SCHEMA
-						+ '）：请更新模组，否则新积木恒为空'
+					? '\n  ⚠ 客户端快照版本旧（' + (S.schemaSeen || 0) + ' < ' + SNAP_SCHEMA + '）'
 					: '')
 				+ (S.lastHat ? '\n  ' + S.lastHat : '')
+				+ frameLine()
 				+ viewLine();
+		}
+		// 握手被拒优先于「连接中」：denied 到达后服务端才 close，两者之间有几十毫秒
+		// 的窗口，先显示拒因才不会让用户以为还在连
+		if (S.authError) {
+			return '✕ ' + S.authError;
 		}
 		if (S.ws) {
 			return '○ 连接中…';
 		}
-		return '○ 未连接\n  端口见游戏 HUD 或 logs/latest.log';
+		return '○ 未连接\n  点标题栏 ⚙ 填地址与密钥';
+	}
+
+	/** 远程画面那一行：推流中 / 等待中 / 上一帧的时间与体积。 */
+	function frameLine() {
+		if (S.framePending) {
+			return '\n  正在取帧…';
+		}
+		if (!S.lastFrameAt) {
+			return '';
+		}
+		const kb = Math.max(1, Math.round(S.lastFrameSize / 1024));
+		if (S.streaming) {
+			// 只报每帧体积与设定的帧率，不报换算出来的码率：
+			// 用户能从「KB × fps」自己估，多一个数字就要多解释一次口径
+			return '\n  推流中 · ' + S.config.fps + ' fps · ' + kb + ' KB/帧';
+		}
+		const seconds = Math.max(0, (performance.now() - S.lastFrameAt) / 1000);
+		// 秒数只有面板打开时才刷得动；面板关着时不显示也不影响判断
+		return '\n  画面 ' + seconds.toFixed(1) + ' 秒前 · ' + kb + ' KB';
 	}
 
 	/** 画面那一行：失败原因优先，其次显示捕获源分辨率。 */
@@ -6093,6 +6398,8 @@ function installRemote(Scratch, ext, meta) {
 
 	function connect() {
 		disconnect(false);
+		// 新的一次尝试：清掉上次的拒因，否则面板会一直停在旧结论上
+		S.authError = '';
 		const url = 'ws://' + S.config.address + ':' + S.config.port;
 		let ws;
 		try {
@@ -6103,11 +6410,25 @@ function installRemote(Scratch, ext, meta) {
 		}
 		S.ws = ws;
 		S.reconnectWanted = true;
+		// 画面帧是二进制：不设这个，收到的是 Blob，仍需再读一次才能给 img
+		ws.binaryType = 'arraybuffer';
 
 		ws.onopen = () => {
-			ws.send(JSON.stringify({t: 'hello', v: 1, client: 'turbowarp'}));
+			// 令牌在 hello 里带，不在握手头：浏览器 WebSocket 只能改 subprotocol，
+			// 用它会引入「101 成功但立刻断开」的黑盒状态（见 ARCHITECTURE §7.2）
+			ws.send(JSON.stringify({
+				t: 'hello',
+				v: PROTOCOL_VERSION,
+				client: 'turbowarp',
+				key: S.config.key || ''
+			}));
 		};
 		ws.onmessage = (event) => {
+			// 二进制只有一种含义：一帧裸 JPEG（协议里没有别的二进制消息，故无帧头）
+			if (event.data instanceof ArrayBuffer) {
+				handleFrame(event.data);
+				return;
+			}
 			let message;
 			try {
 				message = JSON.parse(event.data);
@@ -6125,6 +6446,10 @@ function installRemote(Scratch, ext, meta) {
 			S.connected = false;
 			S.welcome = null;
 			S.ws = null;
+			// 服务端在断线时也会停推流，这里同步本地状态，免得按钮还写着「停止推流」
+			S.streaming = false;
+			S.framePending = false;
+			S.frameBusy = false;
 			rejectAllPending();
 			refreshStatus();
 			if (wasConnected) {
@@ -6206,13 +6531,109 @@ function installRemote(Scratch, ext, meta) {
 		}, RECONNECT_MS);
 	}
 
+	// ---- 画面 ----
+
+	/**
+	 * 发一条推流控制消息。
+	 *
+	 * <p>宽度一并带上：服务端把「目标宽度」作为单帧与推流共用的画面参数，
+	 * 所以改画质不需要断开重连。</p>
+	 */
+	function sendStream(on) {
+		if (!S.connected || !S.ws) {
+			S.streaming = false;
+			return;
+		}
+		try {
+			S.ws.send(JSON.stringify({
+				t: 'stream',
+				on: on,
+				fps: S.config.fps,
+				width: S.config.width
+			}));
+		} catch (e) {
+			S.streaming = false;
+		}
+	}
+
+	/** 开/关连续推流。参数来自面板上的两个档位，改动时重发即可生效。 */
+	function setStreaming(on) {
+		if (!S.connected || !S.ws) {
+			return;
+		}
+		S.streaming = on;
+		sendStream(on);
+		renderPanel();
+	}
+
+	/**
+	 * 请求一帧游戏画面。
+	 *
+	 * <p>游戏端拿到请求后要等下一个 tick 才取帧（截图必须读 framebuffer，而上一帧
+	 * 是否已提交完只有 tick 边界能确定），所以这里天然是「发出去、过一会儿回来」，
+	 * 面板上要有等待态，否则用户会以为按钮没反应而连点。</p>
+	 */
+	function requestFrame() {
+		if (!S.connected || !S.ws) {
+			return;
+		}
+		if (S.framePending) {
+			return;
+		}
+		S.framePending = true;
+		try {
+			// 带上当前画质档：服务端的「目标宽度」是单帧与推流共用的参数
+			S.ws.send(JSON.stringify({t: 'frame', width: S.config.width}));
+		} catch (e) {
+			S.framePending = false;
+		}
+		refreshStatus();
+	}
+
+	/** 收到一帧裸 JPEG（无帧头，尺寸由图片自身携带）。 */
+	function handleFrame(buffer) {
+		S.framePending = false;
+		S.lastFrameAt = performance.now();
+		S.lastFrameSize = buffer.byteLength;
+		if (!STAGE_VIEW) {
+			console.warn('[turbomc] 收到画面帧，但此环境没有画面层');
+			refreshStatus();
+			return;
+		}
+		// 推流时解码可能跟不上（标签页被节流、机器慢）。忙就丢这一帧：
+		// 画面可丢，积压不可接受——排队解码只会让显示越来越滞后于真实状态
+		if (S.frameBusy) {
+			return;
+		}
+		S.frameBusy = true;
+		STAGE_VIEW.showFrame(buffer).then((result) => {
+			if (!result.ok) {
+				console.warn('[turbomc] 画面显示失败：' + result.error);
+			}
+		}).finally(() => {
+			S.frameBusy = false;
+			refreshStatus();
+		});
+	}
+
 	// ---- 消息 ----
 
 	function handleMessage(message) {
 		switch (message.t) {
+			case 'denied':
+				// 认证失败不自动重连：密钥不对时每 3 秒重连一次只会刷满控制台，
+				// 服务端也会为每次尝试记一条 WARN
+				S.reconnectWanted = false;
+				S.authError = message.code === 'version'
+					? '扩展与模组协议不一致（需要 v' + PROTOCOL_VERSION + '）：请更新扩展'
+					: '密钥被拒：按 F7 抄令牌，点 ⚙ 填入';
+				console.warn('[turbomc] 握手被拒：' + (message.code || 'unknown'));
+				refreshStatus();
+				return;
 			case 'welcome':
 				S.welcome = message;
 				S.connected = true;
+				S.authError = '';
 				// VM 可能比扩展晚就绪（沙箱/加载顺序），每次连上都补挂一次，函数内部幂等
 				hookStopAll();
 				checkCoverage(message);

@@ -1338,13 +1338,16 @@ RemoteBridge.tick      → 先执行队列，再采集快照
 
 ### 7.2 协议
 
-一条连接纯文本 JSON，没有二进制帧、没有 Token。`Origin` 只在 WebSocket 握手头校验。
+一条连接纯文本 JSON，没有二进制帧。**控制面没有加密**：`Origin` 在 WebSocket 握手头校验，
+令牌在 `hello` 里带（浏览器 API 无法自定义握手头，用 subprotocol 传会引入「101 成功但
+立刻断开」的黑盒状态）。两者是串联关系，任一不过都不放行。
 
 ```
-C→S {"t":"hello","v":1,"client":"turbowarp"}
-S→C {"t":"welcome","v":1,"build":"1.6.1","instance":"run","world":"...","port":35671,
-     "tickRate":20,"snapshotHz":20,"schema":6,"maxCallsPerTick":64,"queue":1024,
+C→S {"t":"hello","v":2,"client":"turbowarp","key":"A7K2-9XMD-3QRF"}
+S→C {"t":"welcome","v":2,"build":"1.7.0","instance":"run","world":"...","port":35671,
+     "auth":true,"pid":1234,"tickRate":20,"snapshotHz":20,"maxPerTick":64,"queue":1024,
      "opcodes":[...],"hats":[...],"snapshotKeys":{...}}
+S→C {"t":"denied","code":"auth"}      → 随后 close(1008)；code 另有 "version"
 
 C→S {"t":"call","id":"41","op":"turbomc_key","argv":["w","true"]}
 S→C {"t":"ret","id":"41","ok":true,"v":null,"wait":0,"check":"","limit":0}
@@ -1356,13 +1359,20 @@ C→S {"t":"cancel","id":"42"} | {"t":"stop","reason":"user"} | {"t":"ping"}
 S→C {"t":"stopped"} | {"t":"pong"} | {"t":"evicted"} | {"t":"snap",...} | {"t":"event",...}
 ```
 
+- **版本先于令牌检查**：旧扩展一定同时缺 `key`，先报 `version` 才对得上真实原因
+  （「扩展过旧，请更新」）；报 `auth` 会把用户引向一个根本不存在的配置项。
+- **认证之前的连接只允许 `hello` 与 `ping`**。`stop` / `call` / `poll` 若提前放行，
+  一个拿错令牌的连接就能停掉用户正在跑的脚本——那等于令牌只防了「接管」，没防「破坏」。
+- **`denied` 与 `evicted` 分开**：`evicted` 是「另一处接管了，你可能想切回去」，
+  `denied` 是「你根本没被授权」。混成一个消息时前端只能显示一句含糊的「连接失败」。
+
 - **`argv` 是有序数组，不是对象**。动作层按位置读（`GameActions.key` 里是 `args[0]`），
   对象没有顺序，按原设计的 `args: {KEY: ...}` 实现会静默取到 `undefined`。
 - **枚举参数用菜单的 `value`，不是显示文本**。`turbomc_key` 的「按下/松开」实际是字符串布尔
   `"true"` / `"false"`；传 `"up"` 会经 `Cast.toBoolean` 判为**真**（非空字符串），表现为「再按一次」。
 - **`wait` / `check` / `limit` 是三元组**，对应 `ScriptContext` 的三个 `takeWaitXxx`。
   缺 `limit` 时「等条件但最多等 N 帧」会退化成无限等。
-- **`welcome` 下发服务端自己的参数**（`snapshotHz` / `maxCallsPerTick` / `queue` / `schema`），
+- **`welcome` 下发服务端自己的参数**（`snapshotHz` / `maxPerTick` / `queue` / `auth`），
   客户端不硬编码，换版本不会对不上。
 - **`instance` / `world` 读的是主线程缓存**（`RemoteBridge.cachedInstance` / `cachedWorld`，每 tick 刷新）。
   握手在 WebSocket I/O 线程上，直接读 `client.world` 会撞上主线程切维度，欢迎包里就可能出现旧维度或空串。
@@ -1560,18 +1570,52 @@ opcode(args, util) { return this.__tmc('turbomc_x', [args.A, args.B], 'command',
 
 ### 7.8 画面
 
-`getDisplayMedia` + `<video>` 覆盖舞台，**游戏端零代码**：画面由系统合成器直供浏览器，
-不走 socket、不占带宽、不影响游戏帧率。原设计的「FBO 缩放 + JPEG + WS 二进制帧」需要
-约 1000 行且全项目无离屏渲染先例，已否决——它的唯一正当场景是跨机与无人值守录制。
+两条**独立**路径，面板上并列，互不替代：
+
+| | 本地捕获 | 远程推流 |
+|---|---|---|
+| 适用 | 浏览器与游戏同一台机器 | 跨机、无头、无人值守 |
+| 来源 | `getDisplayMedia` 抓系统窗口 | 游戏端 `takeScreenshot` → JPEG |
+| 传输 | 不走 socket，系统合成器直供 | WS 二进制帧（同一连接，继承令牌认证） |
+| 带宽 | 0 | 960×540 @ 5 fps ≈ 1.8–3.2 Mbps |
+| 游戏开销 | 0 | 读回 7.9 MB/帧 + 编码 3–5 ms（独立线程） |
+
+**本地捕获**
 
 | 项 | 做法 |
 |---|---|
 | 舞台定位 | 优先 `runtime.renderer.canvas`，回退页面上面积最大的 canvas |
-| 比例 | `object-fit: contain`（游戏 16:9 / 舞台默认 4:3），建议把舞台设 640×360 消黑边 |
+| 比例 | `object-fit: contain`（游戏窗口比例任意，舞台默认 4:3；建议舞台设 640×360 消黑边） |
 | 切到舞台 | 只 `display:none`，**不停止捕获**（停了再开要重新选源） |
 | 源被外部停止 | 监听 track 的 `ended` 收尾，不留一个黑掉的 video |
 
-已知限制：游戏窗口**最小化会黑屏**（捕获跟随窗口可见性，与遮挡无关）；每次会话要选一次捕获源。
+**远程推流**
+
+`{"t":"frame","width":960}` 要一张；`{"t":"stream","on":true,"fps":5,"width":960}` 连续发。
+应答是**裸 JPEG 二进制帧、无帧头**——只有这一种二进制消息，浏览器靠 `MessageEvent.data`
+的类型即可区分，宽高由图片自身携带。`width` 是目标上限，单帧与推流共用同一个值。
+
+| 环节 | 做法 | 为什么 |
+|---|---|---|
+| 取帧时机 | **tick 开头**（`ClientTickEvents`），不是渲染事件 | 上一帧的绘制命令已完全提交，framebuffer 内容确定；不必引入渲染事件依赖，也没有 render pass 归属问题。代价是延迟一帧（约 50 ms） |
+| 降采样 | `takeScreenshot(fb, d)`，`d` 取「输出宽度不超过目标」的最大档 | 它**不减少 GPU→CPU 读回**（缓冲按全尺寸 `w×h×pixelSize` 分配），只省读回之后的 CPU 抽样与 NativeImage 体积 |
+| 降采样约束 | 宽高必须都能被 `d` 整除，否则抛 `IllegalArgumentException` | 所以实际输出不等于所选档：4K 窗口选 480 也只能到 960，1440p 选 960 会落到 640 |
+| 编码 | `TYPE_INT_RGB` + `ImageWriteParam`（质量 0.6），独立单线程 | `ImageIO.write` 对 ARGB **返回 false 且不抛异常**，会得到 0 字节流且两端无报错；它也没有质量参数入口（固定 0.75） |
+| 背压 | 编码队列长 1（覆盖旧的）；发送前 `outQueue.size() > 2` 丢弃；前端 `frameBusy` 忙则丢新帧 | 画面是可丢弃的低优先级流量，**绝不能挤掉快照**——`MAX_PENDING_SNAPSHOTS` 的判断假设队列里只有快照 |
+| 收尾 | `stop` / `applyToken` / `endSession` / `onClose` 四处调 `stopStream()` | 没人接收时继续截图是空转 |
+| `NativeImage` | 拷完像素立刻 `close()`（异常路径也要） | native 内存，不关每帧漏一块 |
+
+**当初否决、现在又做的理由**：原判断是「同机开发时窗口就在旁边，推流是把眼前的东西
+搬进浏览器，却要付掉帧与带宽」。跨机与无头场景下这个前提不成立——浏览器那台机器根本没有
+游戏窗口可选。两条路因此并存。
+
+**实测结论（1.21.11）**：窗口**最小化时仍在持续渲染**（F3 的 fps 跳动、实体走动可见），
+framebuffer 不是残留帧。所以最小化形态可用于推流，无头部署不必强制虚拟显示。
+原「最小化会黑屏」只对**本地捕获**成立——那是捕获跟随窗口可见性，与渲染无关。
+
+**面板**：默认折叠，只留两行状态与一行按钮（约 128 px）；参数收进标题栏 ⚙，
+地址/端口、画质/帧率各并排一行，标签宽度 36 px 把空间让给输入框。首次使用
+（配置里还没有密钥）默认展开，配过之后每次打开都是折叠态。
 
 ### 7.9 宿主、授权与安全
 
@@ -1581,15 +1625,24 @@ opcode(args, util) { return this.__tmc('turbomc_x', [args.A, args.B], 'command',
 | LNA（本地网络访问） | https 页面连 `ws://127.0.0.1` 需一次 `loopback-network` 授权，且**首次必须由用户手势触发**（故「保存后自动连接」被禁止）；`file://` 与桌面自定义协议属同地址空间，不触发 |
 | TurboWarp Desktop | RPC **可用**（`tw-editor://.`，p50 0.5ms）；画面 `NotSupportedError`（主进程无 display media handler） |
 | Origin 白名单 | 默认只有 TurboWarp 官方站、桌面版与 `http://localhost:*` / `http://127.0.0.1:*`——**不含任何个人站点，也不含 `null`**（那是 `file://` 页面，等于「下载一个 HTML 双击打开就能接管游戏」，需要时手动加一行）。ModMenu「开发者」页的「允许的来源」列表直接显示这份出厂值，可增删；整份清空后保存回到出厂值。**改动下一 tick 生效，不需要重开监听**：握手读的是主线程维护的快照（`allowedOrigins`），删掉某个来源还会断开它正在用的连接 |
-| 绑定 | 只绑 `127.0.0.1`，不做跨机；单控制者，新连接接管时旧连接收 `evicted` |
+| 绑定 | 默认只绑 `127.0.0.1`；填 `0.0.0.0` 或本机内网 IP 可让局域网接入。只接受 IP 字面量（域名要发 DNS 查询，而绑定发生在主线程）；运行中改地址或端口都会重开监听 |
+| **令牌（唯一准入控制）** | v2 起**任何连接都必须携带**。12 位 Crockford Base32（60 bit，字母表去掉 `I/L/O/U` 以便 F7 面板手抄），`SecureRandom` 生成，`MessageDigest.isEqual` 常量时间比较。期望值为空一律拒绝——`RemoteAuth.matches` 的这条约定保证「配置写入失败」不会静默退化成无认证 |
+| 令牌的可见性 | 日志**只在生成/轮换时写一次**（`latest.log` 是最容易被整份贴出去的排障材料）；F7 运行面板常驻显示（按需打开，暴露时间窗小）；HUD 只显示「已监听」，不显示值。模组菜单里的令牌字段明文显示，是唯一可 `Ctrl+C` 的渠道 |
+| 令牌轮换 | 改配置里的令牌、或在菜单里清空该字段并保存 → 下一 tick 生成新的并**立即断开现有连接**。不断开的话，「换令牌」在已经被人接管的情况下毫无作用 |
+| 抗滥用 | 同一来源连续 5 次认证失败后暂停受理 60 秒（手动设置的令牌可能很短，这是唯一防线）；连上 5 秒未发 `hello` 直接关闭；**待认证连接不接管 `controller`**——否则拿错令牌连一次就能把正常会话顶掉，是无需凭据的拒绝服务 |
 | 入站帧上限 | `Draft_6455` 的 `maxFrameSize` 默认是 `Integer.MAX_VALUE`，**等于不设限**——必须显式传 `MAX_INBOUND_FRAME_BYTES`（1 MB）。该上限只作用于解码路径，出站的全量快照不受影响 |
 | 出站背压 | 见 §7.4：`outQueue` 积压超过 64 帧就丢当帧快照 |
 
-**loopback + Origin 白名单不是对本地原生进程的边界。** Origin 只由浏览器强制，任何本机
-进程都能伪造或干脆不发；白名单挡的是「网页」，不是「程序」。所以入站帧必须有独立的尺寸
-上界、出站必须有背压——这两条不是可选的加固，而是这个威胁模型的直接推论。同理，`baseUrl`
-这类来自配置的地址在进入 `HttpClient` 之前就要校验 scheme 与主机名，并把失败归为
-「配置错误」而不是「请求失败」：真机上两者都只表现为一句「请求失败」，查不出来。
+**`Origin` 不是认证，令牌也不是本机边界。** Origin 只由浏览器强制，任何原生进程都能伪造
+或干脆不发——白名单挡的是「网页」，不是「程序」。绑定放开到局域网后，这层只会退化成
+「减少误连」；真正的准入是令牌。而令牌同样挡不住「已经能读配置文件的人」：明文存储 +
+明文 `ws://`，读得到配置就抄得到令牌。**这个方案的目标是挡住扫描器、误连和局域网内的
+顺手尝试，不是挡住同网段主动抓包者或本机恶意进程**——后者需要 TLS，不属于模组职责。
+
+同理，入站帧必须有独立的尺寸上界、出站必须有背压：这两条不是可选的加固，而是这个
+威胁模型的直接推论。`baseUrl` 这类来自配置的地址在进入 `HttpClient` 之前就要校验 scheme
+与主机名，并把失败归为「配置错误」而不是「请求失败」：真机上两者都只表现为一句
+「请求失败」，查不出来。
 
 **`permissions.query` 的状态 ≠ 是否被拦**。Desktop 的 `loopback-network` 报 `denied` 却仍能连——
 LNA 在网络栈按地址空间判定，权限查询读的是另一套视图。实测比读文档可靠。
@@ -1598,12 +1651,13 @@ LNA 在网络栈按地址空间判定，权限查询读的是另一套视图。�
 
 | 文件 | 职责 |
 |---|---|
-| `script/remote/RemoteBridge.java` | 端口绑定与自动分配、Origin 校验、握手、心跳、单控制者、tick 入口 |
-| `script/remote/RemoteProtocol.java` | 协议常量、错误码、`originAllowed()` |
+| `script/remote/RemoteBridge.java` | 端口绑定与自动分配、Origin 校验、令牌校验、握手、心跳、单控制者、认证限速、tick 入口 |
+| `script/remote/RemoteProtocol.java` | 协议常量、消息类型、错误码、`originAllowed()` |
+| `script/remote/RemoteAuth.java` | 令牌生成 / 归一化 / 常量时间比较、绑定地址校验（纯函数，可脱离运行时单测） |
 | `script/remote/RemoteExecutor.java` | FIFO 队列、每 tick 预算、`call` / `poll` 执行与回包 |
 | `script/remote/SnapshotPublisher.java` | 每 tick 采集快照（**采集留在主线程**，序列化与发送异步入队） |
 | `script/ScriptEngine` | `Status.REMOTE`、`suspendForRemote` / `endRemoteSession`、事件转发分支 |
-| `config/TurboMCConfig` | `dev` 段：开关、端口、实例名、Origin 白名单 |
+| `config/TurboMCConfig` | `dev` 段：开关、监听地址、端口、实例名、令牌、Origin 白名单 |
 | `TurboMCClient` | 每 tick 跟随配置起停监听、`guardFocusPause` |
 | `turbowarp/src/remote-client.js` 等 | 扩展侧实现，见 §7.7 |
 

@@ -4,8 +4,11 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
+import xyz.turbomc.client.config.TurboMCConfig;
 import xyz.turbomc.client.script.ScriptEngine;
 import xyz.turbomc.client.script.ai.AiService;
+import xyz.turbomc.client.script.remote.RemoteAuth;
+import xyz.turbomc.client.script.remote.RemoteBridge;
 import xyz.turbomc.client.script.vm.RhinoVm;
 import xyz.turbomc.client.script.vm.ScriptBridge;
 
@@ -186,9 +189,51 @@ public class RuntimePanelScreen extends Screen {
 				0xFFFFFFFF, 0));
 		lines.add(Line.blank());
 
+		addRemoteLines(lines);
 		addAiLines(lines);
 		addVariableLines(lines, vm, ready);
 		return lines;
+	}
+
+	/**
+	 * 远程桥区块。
+	 *
+	 * <p>令牌放在<b>这里</b>而不是 HUD：HUD 是常驻可见的（直播、录屏、旁边的人都看得到），
+	 * 而这个面板要主动按 F7 才打开，暴露的时间窗小得多。代价是游戏内文本无法复制，
+	 * 所以令牌按 4 字符分段显示，配合去掉了 I/L/O/U 的字符表，手抄不容易错。</p>
+	 *
+	 * <p>这也是「日志只在生成时写一次」之后唯一的长期查看渠道：错过那次日志不会导致
+	 * 令牌永久不可见。</p>
+	 */
+	private void addRemoteLines(List<Line> lines) {
+		lines.add(new Line(Text.translatable("screen.turbomc.runtime.remote").getString(), 0xFF80D8FF, 0));
+
+		RemoteBridge bridge = RemoteBridge.get();
+		if (!bridge.running()) {
+			// 没监听多半是开关没开；若因端口被占而失败，HUD 已经显示了原因，这里不重复
+			lines.add(new Line(Text.translatable("screen.turbomc.runtime.remote_off").getString(),
+					0xFF808080, INDENT));
+			return;
+		}
+
+		boolean connected = bridge.hasController();
+		lines.add(new Line(Text.translatable(
+				connected ? "screen.turbomc.runtime.remote_connected"
+						: "screen.turbomc.runtime.remote_listening",
+				bridge.endpoint()).getString(),
+				connected ? 0xFF55DDFF : 0xFFFFFFFF, INDENT));
+
+		String token = RemoteAuth.format(TurboMCConfig.get().remoteToken());
+		if (!token.isEmpty()) {
+			lines.add(new Line(Text.translatable("screen.turbomc.runtime.remote_token", token).getString(),
+					0xFFFFD54F, INDENT));
+			lines.add(new Line(Text.translatable("screen.turbomc.runtime.remote_token_hint").getString(),
+					0xFF808080, INDENT));
+		}
+		if (bridge.loopbackOnly()) {
+			lines.add(new Line(Text.translatable("screen.turbomc.runtime.remote_loopback").getString(),
+					0xFF808080, INDENT));
+		}
 	}
 
 	private void addAiLines(List<Line> lines) {

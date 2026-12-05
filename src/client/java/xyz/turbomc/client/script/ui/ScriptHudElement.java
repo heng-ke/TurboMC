@@ -187,9 +187,10 @@ public final class ScriptHudElement implements HudElement {
 		RemoteBridge bridge = RemoteBridge.get();
 		if (bridge.running() && engine.status() != ScriptEngine.Status.REMOTE) {
 			boolean connected = bridge.hasController();
+			// 显示「地址:端口」而不是裸端口：绑定非回环时用户要填的是两段
 			Text line = Text.translatable(
 					connected ? "hud.turbomc.remote_connected" : "hud.turbomc.remote_listening",
-					bridge.port());
+					bridge.endpoint());
 			rows.add(new Row(
 					Text.literal(textRenderer.trimToWidth(
 							(connected ? "\u25CF " : "\u25CB ") + line.getString(), MAX_WIDTH)),
