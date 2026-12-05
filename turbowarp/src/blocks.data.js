@@ -103,6 +103,78 @@ module.exports = {
 		{opcode: 'clickSlot', blockType: 'command', text: {en: 'click slot [INDEX] with [BUTTON]', zh: '点击槽位 [INDEX] 用 [BUTTON]'}, arguments: {INDEX: {type: 'number', defaultValue: 0}, BUTTON: {type: 'string', defaultValue: "left", menu: 'slotButton'}}, stub: 'this.preview(\'clickSlot\');'},
 		{opcode: 'quickMoveSlot', blockType: 'command', text: {en: 'quick move slot [INDEX]', zh: '快速移动槽位 [INDEX]'}, arguments: {INDEX: {type: 'number', defaultValue: 0}}, stub: 'this.preview(\'quickMoveSlot\');'},
 		{opcode: 'closeContainer', blockType: 'command', text: {en: 'close container', zh: '关闭界面'}, stub: 'this.preview(\'closeContainer\');'},
+		{label: {en: 'GUI widgets', zh: '界面控件'}},
+		// 界面控件树来自 Screen.children()，与上面「容器」的槽位不是同一套：
+		// 槽位有 syncId 与 revision 校验，控件只有几何与事件链。两者索引互不通用，
+		// 所以分在两组——把槽位号当控件号用，会点到界面里完全无关的地方。
+		{opcode: 'screenWidgets', blockType: 'reporter', text: {en: 'widgets JSON', zh: '控件 JSON'}, stub: "return '{}';",
+			read: (s) => (s && s.gui ? JSON.stringify(s.gui) : '{}')
+		},
+		{opcode: 'widgetField', blockType: 'reporter', text: {en: 'widget [INDEX] [FIELD]', zh: '控件 [INDEX] 的 [FIELD]'},
+			arguments: {INDEX: {type: 'number', defaultValue: 0}, FIELD: {type: 'string', defaultValue: "label", menu: 'widgetField'}},
+			stub: "return '';",
+			// 序号只在枚举当帧内有效：界面重排或滚动后同一个 i 会指向别的控件。
+			// 所以这里按 i 精确查找，查不到就给该字段的缺省值，不做「按位置猜」。
+			read: (s, a) => {
+				const index = Number((a && a[0]) === undefined ? 0 : a[0]);
+				const field = String((a && a[1]) || 'label').trim().toLowerCase();
+				const widgets = s && s.gui && Array.isArray(s.gui.widgets) ? s.gui.widgets : [];
+				const item = widgets.find((entry) => entry.i === index) || null;
+				switch (field) {
+					case 'label': return item ? item.label : '';
+					case 'text': return item ? item.text : '';
+					case 'kind': return item ? item.kind : '';
+					case 'x': return item ? item.x : 0;
+					case 'y': return item ? item.y : 0;
+					case 'width': return item ? item.w : 0;
+					case 'height': return item ? item.h : 0;
+					case 'depth': return item ? item.depth : 0;
+					case 'value': return item ? item.value : 0;
+					case 'active': return item ? item.active : false;
+					case 'visible': return item ? item.visible : false;
+					case 'clickable': return item ? item.clickable : false;
+					default: return item ? item.type : '';
+				}
+			}
+		},
+		{opcode: 'screenClass', blockType: 'reporter', text: {en: 'screen class', zh: '界面类名'}, stub: "return '';",
+			read: (s) => (s && s.gui ? s.gui['class'] : '')
+		},
+		// 点击一律「按下 + 松开」成对发送：滑块与滚动容器的状态收尾都在 release，
+		// 只发按下会让界面停在「按住」，随后鼠标一动值就跳。
+		{opcode: 'clickWidget', blockType: 'command', text: {en: 'click widget [INDEX]', zh: '点击控件 [INDEX]'},
+			arguments: {INDEX: {type: 'number', defaultValue: 0}},
+			stub: 'this.preview(\'clickWidget \' + args.INDEX);'
+		},
+		{opcode: 'clickWidgetLabel', blockType: 'command', text: {en: 'click widget named [LABEL]', zh: '点击名为 [LABEL] 的控件'},
+			arguments: {LABEL: {type: 'string', defaultValue: "确定"}},
+			stub: 'this.preview(\'clickWidgetLabel \' + args.LABEL);'
+		},
+		{opcode: 'clickGuiAt', blockType: 'command', text: {en: 'click GUI at x[X] y[Y] with [BUTTON]', zh: '点击界面坐标 x[X] y[Y] 用 [BUTTON]'},
+			arguments: {X: {type: 'number', defaultValue: 0}, Y: {type: 'number', defaultValue: 0}, BUTTON: {type: 'string', defaultValue: "left", menu: 'mouseButton'}},
+			stub: 'this.preview(\'clickGuiAt \' + args.X + \',\' + args.Y);'
+		},
+		{opcode: 'setWidgetText', blockType: 'command', text: {en: 'set widget [INDEX] text to [TEXT]', zh: '把控件 [INDEX] 的文字设为 [TEXT]'},
+			arguments: {INDEX: {type: 'number', defaultValue: 0}, TEXT: {type: 'string', defaultValue: ""}},
+			stub: 'this.preview(\'setWidgetText \');'
+		},
+		// VALUE 是归一化 0~1，不是显示值：applyValue 是抽象方法，各子类映射不同，
+		// 反向映射在 API 层不存在。想设「视距 16」要自己算 (16-2)/30。
+		{opcode: 'setSlider', blockType: 'command', text: {en: 'set slider [INDEX] to [VALUE] (0~1)', zh: '把滑块 [INDEX] 设为 0~1 的 [VALUE]'},
+			arguments: {INDEX: {type: 'number', defaultValue: 0}, VALUE: {type: 'number', defaultValue: 0}},
+			stub: 'this.preview(\'setSlider \');'
+		},
+		{opcode: 'setScroll', blockType: 'command', text: {en: 'scroll screen to [Y]', zh: '界面滚动到 [Y]'},
+			arguments: {Y: {type: 'number', defaultValue: 0}},
+			stub: 'this.preview(\'setScroll \' + args.Y);'
+		},
+		{opcode: 'guiKey', blockType: 'command', text: {en: 'GUI key [KEY]', zh: '界面按键 [KEY]'},
+			arguments: {KEY: {type: 'string', defaultValue: "enter", menu: 'guiKeyName'}},
+			stub: 'this.preview(\'guiKey \' + args.KEY);'
+		},
+		{opcode: 'widgetResult', blockType: 'reporter', text: {en: 'last widget result', zh: '上次控件操作结果'}, stub: "return 'idle';",
+			read: (s) => (s && s.gui && s.gui.result ? s.gui.result : 'idle')
+		},
 		{label: {en: 'Player', zh: '玩家状态'}},
 		// 玩家的数值/文本字段全部走这一块下拉。sb3 里存的是 opcode，被合并掉的细粒度
 		// opcode 在旧工程里表现为未知积木（迁移策略见 ARCHITECTURE §6.2）。
@@ -480,6 +552,39 @@ module.exports = {
 			{text: {en: 'max durability', zh: '最大耐久'}, value: 'max_durability'},
 			{text: {en: 'damage', zh: '已损耗'}, value: 'damage'},
 			{text: {en: 'custom name', zh: '自定义名称'}, value: 'custom_name'}
+		]},
+		// 控件字段：菜单不接受报告器。拼错的字段名过去会静默退回「类型」，
+		// 那会让作者以为「名称读出来怎么是 button」而查很久。
+		widgetField: {acceptReporters: false, items: [
+			{text: {en: 'label', zh: '名称'}, value: 'label'},
+			{text: {en: 'type', zh: '类型'}, value: 'type'},
+			{text: {en: 'text', zh: '文本'}, value: 'text'},
+			{text: {en: 'value', zh: '数值'}, value: 'value'},
+			{text: {en: 'x', zh: 'x'}, value: 'x'},
+			{text: {en: 'y', zh: 'y'}, value: 'y'},
+			{text: {en: 'width', zh: '宽'}, value: 'width'},
+			{text: {en: 'height', zh: '高'}, value: 'height'},
+			{text: {en: 'active', zh: '可用'}, value: 'active'},
+			{text: {en: 'visible', zh: '可见'}, value: 'visible'},
+			{text: {en: 'clickable', zh: '可点'}, value: 'clickable'},
+			{text: {en: 'kind', zh: '类别'}, value: 'kind'},
+			{text: {en: 'depth', zh: '层级'}, value: 'depth'}
+		]},
+		// 界面按键单独一张小菜单：keyName 有一百多项，找 enter/tab 要先翻半页，
+		// 而界面里真正用得到的只有这几个。
+		guiKeyName: {acceptReporters: false, items: [
+			{text: {en: 'Enter', zh: '回车'}, value: 'enter'},
+			{text: {en: 'Tab', zh: 'Tab'}, value: 'tab'},
+			{text: {en: 'Escape', zh: 'Esc'}, value: 'escape'},
+			{text: {en: 'Backspace', zh: '退格'}, value: 'backspace'},
+			{text: {en: 'Delete', zh: 'Delete'}, value: 'delete'},
+			{text: {en: 'Up', zh: '上'}, value: 'up'},
+			{text: {en: 'Down', zh: '下'}, value: 'down'},
+			{text: {en: 'Left', zh: '左'}, value: 'left'},
+			{text: {en: 'Right', zh: '右'}, value: 'right'},
+			{text: {en: 'Space', zh: '空格'}, value: 'space'},
+			{text: {en: 'Home', zh: 'Home'}, value: 'home'},
+			{text: {en: 'End', zh: 'End'}, value: 'end'}
 		]},
 		itemId: {dynamic: 'items', acceptReporters: true},
 		// 方块表与物品表是两张表，不能复用 itemId：water / lava / fire / 各类茎与墙挂

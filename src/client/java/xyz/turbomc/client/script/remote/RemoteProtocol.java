@@ -25,8 +25,11 @@ public final class RemoteProtocol {
 	 * <p>比的是「客户端与扩展是否同一代」：字段只增不减，所以旧客户端缺字段时不会报错，
 	 * 只会让积木恒为假/为空——那种症状与「积木坏了」无法区分。有了版本号，
 	 * 面板上直接写「客户端旧」，不用再靠猜。</p>
+	 *
+	 * <p>7：新增顶层 {@code gui}（界面控件树）。控件读数在浏览器侧是同步求值，
+	 * 只能来自快照——见 {@code SnapshotPublisher} 的类注释。</p>
 	 */
-	public static final int SNAPSHOT_SCHEMA = 6;
+	public static final int SNAPSHOT_SCHEMA = 7;
 	/** 单 tick 最多执行多少个远程请求。 */
 	public static final int MAX_CALLS_PER_TICK = 64;
 	/** 请求队列容量；满了丢最旧的并回错误。 */

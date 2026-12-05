@@ -33,6 +33,8 @@
   "config.turbomc.hud_offset_y.tooltip": "0% = top, 100% = bottom",
   "config.turbomc.auto_respawn": "Auto respawn on death",
   "config.turbomc.auto_respawn.tooltip": "Respawns automatically, no script needed",
+  "config.turbomc.gui_reflect_labels": "Read list row labels by reflection",
+  "config.turbomc.gui_reflect_labels.tooltip": "Self-drawn rows can only be addressed by index; when on, their text field is read reflectively and may yield unrelated values",
   "config.turbomc.disable_on_exit": "Turn engine off when leaving a world",
   "config.turbomc.disable_on_exit.tooltip": "On: scripts switch off on exit. Off: they keep running.",
   "config.turbomc.show_path": "Show path when walking",

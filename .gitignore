@@ -56,3 +56,9 @@ logs/
 .writing/
 /AUDIT-2026-11-25.md
 /SLIM-FIX-REPORT.md
+/COMMENT_REVIEW.md
+
+# 本机工具配置与个人提示词，与模组无关
+
+.tac/
+/TXCORE.md

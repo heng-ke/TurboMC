@@ -77,6 +77,14 @@ public final class TurboMCConfigScreen {
 				.build());
 
 		script.addEntry(entries
+				.startBooleanToggle(Text.translatable("config.turbomc.gui_reflect_labels"),
+						config.guiReflectLabels)
+				.setDefaultValue(false)
+				.setTooltip(Text.translatable("config.turbomc.gui_reflect_labels.tooltip"))
+				.setSaveConsumer(value -> config.guiReflectLabels = value)
+				.build());
+
+		script.addEntry(entries
 				.startBooleanToggle(Text.translatable("config.turbomc.auto_reload"),
 						config.shouldAutoReload())
 				.setDefaultValue(true)

@@ -15,6 +15,7 @@ import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import xyz.turbomc.client.script.action.InputKeys;
+import xyz.turbomc.client.script.action.ScreenActions;
 import xyz.turbomc.client.script.action.Snapshots;
 import xyz.turbomc.client.script.action.WorldQueries;
 import xyz.turbomc.client.script.action.path.PathFollower;
@@ -135,6 +136,15 @@ public final class SnapshotPublisher {
 		snap.add("inv", WorldQueries.inventoryArray(client));
 		JsonObject ui = WorldQueries.screenSnapshot(client);
 		snap.add("ui", ui == null ? JsonNull.INSTANCE : ui);
+
+		// 界面控件树：与上面的 {@code ui}（槽位）并列但不同源——{@code ui} 来自
+		// {@code ScreenHandler}，{@code gui} 来自 {@code Screen.children()}。
+		// 两者判据也不同：暂停菜单、聊天界面有控件但没有槽位，所以这里只认
+		// {@code currentScreen != null}，不能借 ui 的空值来代替。
+		// 每帧重建而不缓存：输入框内容、按钮启用状态都会变，缓存会让
+		// 「控件字段」读到上一帧的旧文本，而这种偏差没有报错、只会悄悄点错。
+		JsonObject gui = ScreenActions.guiObject(client);
+		snap.add("gui", gui == null ? JsonNull.INSTANCE : gui);
 
 		// 三个「整体快照」积木的数据源。与上面那些扁平字段有重叠，但重叠的是设计：
 		// 扁平字段给高频读数用（省一次解析），这三个对象给「整包喂给 JSON 积木」用

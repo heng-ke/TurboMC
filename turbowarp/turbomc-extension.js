@@ -2952,6 +2952,99 @@ const BLOCK_TABLE = [
 						blockType: Scratch.BlockType.COMMAND,
 						text: T('close container', '关闭界面')
 					},
+					{blockType: Scratch.BlockType.LABEL, text: T('GUI widgets', '界面控件')},
+					{
+						opcode: 'screenWidgets',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('widgets JSON', '控件 JSON')
+					},
+					{
+						opcode: 'widgetField',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('widget [INDEX] [FIELD]', '控件 [INDEX] 的 [FIELD]'),
+						argOrder: ['INDEX', 'FIELD'],
+						arguments: {
+							INDEX: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'label', menu: 'widgetField'}
+						}
+					},
+					{
+						opcode: 'screenClass',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('screen class', '界面类名')
+					},
+					{
+						opcode: 'clickWidget',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('click widget [INDEX]', '点击控件 [INDEX]'),
+						argOrder: ['INDEX'],
+						arguments: {
+							INDEX: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0}
+						}
+					},
+					{
+						opcode: 'clickWidgetLabel',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('click widget named [LABEL]', '点击名为 [LABEL] 的控件'),
+						argOrder: ['LABEL'],
+						arguments: {
+							LABEL: {type: Scratch.ArgumentType.STRING, defaultValue: '确定'}
+						}
+					},
+					{
+						opcode: 'clickGuiAt',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('click GUI at x[X] y[Y] with [BUTTON]', '点击界面坐标 x[X] y[Y] 用 [BUTTON]'),
+						argOrder: ['X', 'Y', 'BUTTON'],
+						arguments: {
+							X: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							Y: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							BUTTON: {type: Scratch.ArgumentType.STRING, defaultValue: 'left', menu: 'mouseButton'}
+						}
+					},
+					{
+						opcode: 'setWidgetText',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('set widget [INDEX] text to [TEXT]', '把控件 [INDEX] 的文字设为 [TEXT]'),
+						argOrder: ['INDEX', 'TEXT'],
+						arguments: {
+							INDEX: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							TEXT: {type: Scratch.ArgumentType.STRING, defaultValue: ''}
+						}
+					},
+					{
+						opcode: 'setSlider',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('set slider [INDEX] to [VALUE] (0~1)', '把滑块 [INDEX] 设为 0~1 的 [VALUE]'),
+						argOrder: ['INDEX', 'VALUE'],
+						arguments: {
+							INDEX: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							VALUE: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0}
+						}
+					},
+					{
+						opcode: 'setScroll',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('scroll screen to [Y]', '界面滚动到 [Y]'),
+						argOrder: ['Y'],
+						arguments: {
+							Y: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0}
+						}
+					},
+					{
+						opcode: 'guiKey',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('GUI key [KEY]', '界面按键 [KEY]'),
+						argOrder: ['KEY'],
+						arguments: {
+							KEY: {type: Scratch.ArgumentType.STRING, defaultValue: 'enter', menu: 'guiKeyName'}
+						}
+					},
+					{
+						opcode: 'widgetResult',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('last widget result', '上次控件操作结果')
+					},
 					{blockType: Scratch.BlockType.LABEL, text: T('Player', '玩家状态')},
 					{
 						opcode: 'playerField',
@@ -3741,6 +3834,35 @@ const BLOCK_TABLE = [
 							{text: T('damage', '已损耗'), value: 'damage'},
 							{text: T('custom name', '自定义名称'), value: 'custom_name'}
 					]},
+					widgetField: {acceptReporters: false, items: [
+							{text: T('label', '名称'), value: 'label'},
+							{text: T('type', '类型'), value: 'type'},
+							{text: T('text', '文本'), value: 'text'},
+							{text: T('value', '数值'), value: 'value'},
+							{text: T('x', 'x'), value: 'x'},
+							{text: T('y', 'y'), value: 'y'},
+							{text: T('width', '宽'), value: 'width'},
+							{text: T('height', '高'), value: 'height'},
+							{text: T('active', '可用'), value: 'active'},
+							{text: T('visible', '可见'), value: 'visible'},
+							{text: T('clickable', '可点'), value: 'clickable'},
+							{text: T('kind', '类别'), value: 'kind'},
+							{text: T('depth', '层级'), value: 'depth'}
+					]},
+					guiKeyName: {acceptReporters: false, items: [
+							{text: T('Enter', '回车'), value: 'enter'},
+							{text: T('Tab', 'Tab'), value: 'tab'},
+							{text: T('Escape', 'Esc'), value: 'escape'},
+							{text: T('Backspace', '退格'), value: 'backspace'},
+							{text: T('Delete', 'Delete'), value: 'delete'},
+							{text: T('Up', '上'), value: 'up'},
+							{text: T('Down', '下'), value: 'down'},
+							{text: T('Left', '左'), value: 'left'},
+							{text: T('Right', '右'), value: 'right'},
+							{text: T('Space', '空格'), value: 'space'},
+							{text: T('Home', 'Home'), value: 'home'},
+							{text: T('End', 'End'), value: 'end'}
+					]},
 					itemId: {acceptReporters: true, items: itemMenuItems()},
 					blockId: {acceptReporters: true, items: blockMenuItems()},
 					blockField: {acceptReporters: false, items: [
@@ -4097,6 +4219,17 @@ const BLOCK_TABLE = [
 		clickSlot(args, util) { return this.__tmc('turbomc_clickSlot', [args.INDEX, args.BUTTON], 'command', function () { this.preview('clickSlot'); }, util); }
 		quickMoveSlot(args, util) { return this.__tmc('turbomc_quickMoveSlot', [args.INDEX], 'command', function () { this.preview('quickMoveSlot'); }, util); }
 		closeContainer(args, util) { return this.__tmc('turbomc_closeContainer', [], 'command', function () { this.preview('closeContainer'); }, util); }
+		screenWidgets(args, util) { return this.__tmc('turbomc_screenWidgets', [], 'reporter', function () { return '{}'; }, util); }
+		widgetField(args, util) { return this.__tmc('turbomc_widgetField', [args.INDEX, args.FIELD], 'reporter', function () { return ''; }, util); }
+		screenClass(args, util) { return this.__tmc('turbomc_screenClass', [], 'reporter', function () { return ''; }, util); }
+		clickWidget(args, util) { return this.__tmc('turbomc_clickWidget', [args.INDEX], 'command', function () { this.preview('clickWidget ' + args.INDEX); }, util); }
+		clickWidgetLabel(args, util) { return this.__tmc('turbomc_clickWidgetLabel', [args.LABEL], 'command', function () { this.preview('clickWidgetLabel ' + args.LABEL); }, util); }
+		clickGuiAt(args, util) { return this.__tmc('turbomc_clickGuiAt', [args.X, args.Y, args.BUTTON], 'command', function () { this.preview('clickGuiAt ' + args.X + ',' + args.Y); }, util); }
+		setWidgetText(args, util) { return this.__tmc('turbomc_setWidgetText', [args.INDEX, args.TEXT], 'command', function () { this.preview('setWidgetText '); }, util); }
+		setSlider(args, util) { return this.__tmc('turbomc_setSlider', [args.INDEX, args.VALUE], 'command', function () { this.preview('setSlider '); }, util); }
+		setScroll(args, util) { return this.__tmc('turbomc_setScroll', [args.Y], 'command', function () { this.preview('setScroll ' + args.Y); }, util); }
+		guiKey(args, util) { return this.__tmc('turbomc_guiKey', [args.KEY], 'command', function () { this.preview('guiKey ' + args.KEY); }, util); }
+		widgetResult(args, util) { return this.__tmc('turbomc_widgetResult', [], 'reporter', function () { return 'idle'; }, util); }
 		playerField(args, util) { return this.__tmc('turbomc_playerField', [args.FIELD], 'reporter', function () { return 0; }, util); }
 		onGround(args, util) { return this.__tmc('turbomc_onGround', [], 'boolean', function () { this.preview('onGround'); return true; }, util); }
 		inWater(args, util) { return this.__tmc('turbomc_inWater', [], 'boolean', function () { return false; }, util); }
@@ -5576,7 +5709,7 @@ function installRemote(Scratch, ext, meta) {
 	/** 单个调用最长等待；动作自身的上限更短，这里是「绝不永挂」的兜底。 */
 	const CALL_TIMEOUT_MS = 60000;
 	/** 扩展期望的快照字段版本；与客户端 RemoteProtocol.SNAPSHOT_SCHEMA 必须一致。 */
-	const SNAP_SCHEMA = 6;
+	const SNAP_SCHEMA = 7;
 	/**
 	 * 画面：浏览器原生捕获（stage-view.js，构建时拼在同一作用域里）。
 	 * 缺失时面板不显示画面按钮，其余功能不受影响。
@@ -6614,6 +6747,30 @@ function installRemote(Scratch, ext, meta) {
 				return item ? item.id : '';
 			},
 		'turbomc_screenJson': (s) => (s && s.ui ? JSON.stringify(s.ui) : '{}'),
+		'turbomc_screenWidgets': (s) => (s && s.gui ? JSON.stringify(s.gui) : '{}'),
+		'turbomc_widgetField': (s, a) => {
+				const index = Number((a && a[0]) === undefined ? 0 : a[0]);
+				const field = String((a && a[1]) || 'label').trim().toLowerCase();
+				const widgets = s && s.gui && Array.isArray(s.gui.widgets) ? s.gui.widgets : [];
+				const item = widgets.find((entry) => entry.i === index) || null;
+				switch (field) {
+					case 'label': return item ? item.label : '';
+					case 'text': return item ? item.text : '';
+					case 'kind': return item ? item.kind : '';
+					case 'x': return item ? item.x : 0;
+					case 'y': return item ? item.y : 0;
+					case 'width': return item ? item.w : 0;
+					case 'height': return item ? item.h : 0;
+					case 'depth': return item ? item.depth : 0;
+					case 'value': return item ? item.value : 0;
+					case 'active': return item ? item.active : false;
+					case 'visible': return item ? item.visible : false;
+					case 'clickable': return item ? item.clickable : false;
+					default: return item ? item.type : '';
+				}
+			},
+		'turbomc_screenClass': (s) => (s && s.gui ? s.gui['class'] : ''),
+		'turbomc_widgetResult': (s) => (s && s.gui && s.gui.result ? s.gui.result : 'idle'),
 		'turbomc_playerField': (s, a) => {
 				if (!s) {
 					return 0;

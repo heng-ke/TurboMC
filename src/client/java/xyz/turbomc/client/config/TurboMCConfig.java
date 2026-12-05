@@ -291,6 +291,18 @@ public final class TurboMCConfig {
 	 */
 	public boolean autoRespawn = false;
 	/**
+	 * 列表行标签是否允许反射兜底。
+	 *
+	 * <p>滚动列表的行对象不是 {@code ClickableWidget}，它的名字通常只存在于它注册的子控件里
+	 * （{@code forEachChild} 能取到）。纯自绘行（在 {@code render} 里直接画文字）则把文本
+	 * 存在自己的字段里，只能按<b>类型</b>扫 {@code Text}/{@code String} 字段——
+	 * 不依赖字段名，所以混淆不影响；但可能取到无关字段，属「尽力而为」。</p>
+	 *
+	 * <p>默认关闭：失败只让「按名字选行」退化成「按序号选行」，不值得为了一个可选便利
+	 * 去读第三方对象的私有字段。</p>
+	 */
+	public boolean guiReflectLabels = false;
+	/**
 	 * 等待时长是否按「秒」显示（关掉则显示 tick）。
 	 *
 	 * <p>用包装类型而不是 {@code boolean}：旧配置文件里没有这个字段时 Gson 会留 {@code null}，

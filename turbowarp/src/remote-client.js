@@ -24,7 +24,7 @@ function installRemote(Scratch, ext, meta) {
 	/** 单个调用最长等待；动作自身的上限更短，这里是「绝不永挂」的兜底。 */
 	const CALL_TIMEOUT_MS = 60000;
 	/** 扩展期望的快照字段版本；与客户端 RemoteProtocol.SNAPSHOT_SCHEMA 必须一致。 */
-	const SNAP_SCHEMA = 6;
+	const SNAP_SCHEMA = 7;
 	/**
 	 * 画面：浏览器原生捕获（stage-view.js，构建时拼在同一作用域里）。
 	 * 缺失时面板不显示画面按钮，其余功能不受影响。

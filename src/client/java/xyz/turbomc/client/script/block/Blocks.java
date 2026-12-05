@@ -248,6 +248,42 @@ final class Blocks {
 				BlockParam.fieldOption("FIELD", "id", "id", "amount",
 						"max_durability", "damage", "custom_name"));
 
+		// ---- 界面控件 ----
+		// 与上面「容器」不同源：槽位来自 ScreenHandler（有 syncId 与 revision 校验），
+		// 控件来自 Screen.children()（只有几何与事件链）。两套索引互不通用。
+		regT("screen.widgets_json", "world", BlockShape.REPORTER, "控件 JSON");
+		regT("screen.widget_field", "world", BlockShape.REPORTER, "控件 {INDEX} 的 {FIELD}",
+				BlockParam.number("INDEX", "0"),
+				BlockParam.fieldOption("FIELD", "label", "label", "type", "text", "value",
+						"x", "y", "width", "height", "active", "visible", "clickable",
+						"kind", "depth"));
+		regT("screen.class", "world", BlockShape.REPORTER, "界面类名");
+		regT("screen.widget_result", "world", BlockShape.REPORTER, "上次控件操作结果");
+		regT("action.click_widget", "action", BlockShape.STACK, "点击控件 {INDEX}",
+				BlockParam.number("INDEX", "0"));
+		regT("action.click_widget_label", "action", BlockShape.STACK, "点击名为 {LABEL} 的控件",
+				BlockParam.text("LABEL", "确定"));
+		regT("action.click_gui_at", "action", BlockShape.STACK,
+				"点击界面坐标 x{X} y{Y} 用 {BUTTON}",
+				BlockParam.number("X", "0"),
+				BlockParam.number("Y", "0"),
+				BlockParam.fieldOption("BUTTON", "left", "left", "right", "middle"));
+		regT("action.set_widget_text", "action", BlockShape.STACK,
+				"把控件 {INDEX} 的文字设为 {TEXT}",
+				BlockParam.number("INDEX", "0"),
+				BlockParam.text("TEXT", ""));
+		// VALUE 是归一化的 0~1，不是显示值：applyValue 是抽象方法，各子类的映射不同，
+		// 反向映射在 API 层不存在（见 ARCHITECTURE / SCREEN.md）。
+		regT("action.set_slider", "action", BlockShape.STACK,
+				"把滑块 {INDEX} 设为 0~1 的 {VALUE}",
+				BlockParam.number("INDEX", "0"),
+				BlockParam.number("VALUE", "0"));
+		regT("action.set_scroll", "action", BlockShape.STACK, "界面滚动到 {Y}",
+				BlockParam.number("Y", "0"));
+		regT("action.gui_key", "action", BlockShape.STACK, "界面按键 {KEY}",
+				BlockParam.fieldOption("KEY", "enter", "enter", "tab", "escape", "backspace",
+						"delete", "up", "down", "left", "right", "space", "home", "end"));
+
 		// ---- 快照（游戏状态 → JSON 文本，只读，见 ARCHITECTURE §26）----
 		// 返回的是字符串，可直接接 JSON 那批积木；字段名是契约，只增不删
 		regT("world.player_json", "world", BlockShape.REPORTER, "玩家快照");

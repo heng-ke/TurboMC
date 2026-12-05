@@ -153,6 +153,21 @@ public final class Snapshots {
 
 	public static final List<String> SCREEN_KEYS = List.of("type", "slots", "items");
 
+	/**
+	 * 界面控件树（快照顶层键 {@code gui}）。
+	 *
+	 * <p>与 {@code screen}（槽位）分开两套键：槽位来自 {@code ScreenHandler}，
+	 * 控件来自 {@code Screen.children()}，两边的编号与失败语义都不同，
+	 * 合并成一个对象只会让「这是第几个」变得含糊。</p>
+	 */
+	public static final List<String> GUI_KEYS = List.of(
+			"class", "scroll", "max_scroll", "count", "result", "widgets");
+
+	/** {@code gui.widgets} 单元素的键，顺序与 {@code ScreenActions.widgetObject} 一致。 */
+	public static final List<String> GUI_WIDGET_KEYS = List.of(
+			"i", "kind", "type", "label", "text", "x", "y", "w", "h",
+			"value", "active", "visible", "clickable", "depth");
+
 	public static final List<String> BLOCK_KEYS = List.of(
 			"id", "x", "y", "z", "state", "hardness", "is_air", "is_solid", "is_fluid",
 			"light", "biome", "block_entity");
@@ -181,6 +196,7 @@ public final class Snapshots {
 			case "entity" -> ENTITY_KEYS;
 			case "item" -> ITEM_KEYS;
 			case "screen" -> SCREEN_KEYS;
+			case "gui" -> GUI_KEYS;
 			case "block" -> BLOCK_KEYS;
 			case "block_entity" -> BLOCK_ENTITY_KEYS;
 			case "world" -> WORLD_KEYS;

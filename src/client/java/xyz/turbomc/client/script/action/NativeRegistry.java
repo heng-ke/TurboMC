@@ -55,6 +55,7 @@ public final class NativeRegistry {
 		PathActions.registerAll();
 		TurnActions.registerAll();
 		ContainerActions.registerAll();
+		ScreenActions.registerAll();
 		WorldQueries.registerAll();
 		AiActions.registerAll();
 	}

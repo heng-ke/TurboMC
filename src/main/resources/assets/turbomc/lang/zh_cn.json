@@ -33,6 +33,8 @@
   "config.turbomc.hud_offset_y.tooltip": "顶部0% 底部100%",
   "config.turbomc.auto_respawn": "死亡后自动重生",
   "config.turbomc.auto_respawn.tooltip": "无需脚本，自动点击重生",
+  "config.turbomc.gui_reflect_labels": "列表行名称允许反射读取",
+  "config.turbomc.gui_reflect_labels.tooltip": "纯自绘的列表行只能按序号操作；开启后尝试读它的文本字段，可能取到无关值",
   "config.turbomc.disable_on_exit": "退出世界时关闭脚本引擎",
   "config.turbomc.disable_on_exit.tooltip": "开启：退出世界自动关脚本；关闭：保持运行",
   "config.turbomc.show_path": "显示「走向」的路线",

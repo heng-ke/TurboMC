@@ -2940,6 +2940,98 @@ var BLOCK_TABLE = [
 						text: T('close container', '关闭界面')
 					},
 					{
+						opcode: 'screenWidgets',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('widgets JSON', '控件 JSON')
+					},
+					{
+						opcode: 'widgetField',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('widget [INDEX] [FIELD]', '控件 [INDEX] 的 [FIELD]'),
+						argOrder: ['INDEX', 'FIELD'],
+						arguments: {
+							INDEX: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'label', menu: 'widgetField'}
+						}
+					},
+					{
+						opcode: 'screenClass',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('screen class', '界面类名')
+					},
+					{
+						opcode: 'clickWidget',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('click widget [INDEX]', '点击控件 [INDEX]'),
+						argOrder: ['INDEX'],
+						arguments: {
+							INDEX: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0}
+						}
+					},
+					{
+						opcode: 'clickWidgetLabel',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('click widget named [LABEL]', '点击名为 [LABEL] 的控件'),
+						argOrder: ['LABEL'],
+						arguments: {
+							LABEL: {type: Scratch.ArgumentType.STRING, defaultValue: '确定'}
+						}
+					},
+					{
+						opcode: 'clickGuiAt',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('click GUI at x[X] y[Y] with [BUTTON]', '点击界面坐标 x[X] y[Y] 用 [BUTTON]'),
+						argOrder: ['X', 'Y', 'BUTTON'],
+						arguments: {
+							X: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							Y: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							BUTTON: {type: Scratch.ArgumentType.STRING, defaultValue: 'left', menu: 'mouseButton'}
+						}
+					},
+					{
+						opcode: 'setWidgetText',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('set widget [INDEX] text to [TEXT]', '把控件 [INDEX] 的文字设为 [TEXT]'),
+						argOrder: ['INDEX', 'TEXT'],
+						arguments: {
+							INDEX: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							TEXT: {type: Scratch.ArgumentType.STRING, defaultValue: ''}
+						}
+					},
+					{
+						opcode: 'setSlider',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('set slider [INDEX] to [VALUE] (0~1)', '把滑块 [INDEX] 设为 0~1 的 [VALUE]'),
+						argOrder: ['INDEX', 'VALUE'],
+						arguments: {
+							INDEX: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							VALUE: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0}
+						}
+					},
+					{
+						opcode: 'setScroll',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('scroll screen to [Y]', '界面滚动到 [Y]'),
+						argOrder: ['Y'],
+						arguments: {
+							Y: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0}
+						}
+					},
+					{
+						opcode: 'guiKey',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('GUI key [KEY]', '界面按键 [KEY]'),
+						argOrder: ['KEY'],
+						arguments: {
+							KEY: {type: Scratch.ArgumentType.STRING, defaultValue: 'enter', menu: 'guiKeyName'}
+						}
+					},
+					{
+						opcode: 'widgetResult',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('last widget result', '上次控件操作结果')
+					},
+					{
 						opcode: 'playerField',
 						blockType: Scratch.BlockType.REPORTER,
 						text: T('player [FIELD]', '玩家的 [FIELD]'),
@@ -3717,6 +3809,35 @@ var BLOCK_TABLE = [
 							{text: T('max durability', '最大耐久'), value: 'max_durability'},
 							{text: T('damage', '已损耗'), value: 'damage'},
 							{text: T('custom name', '自定义名称'), value: 'custom_name'}
+					]},
+					widgetField: {acceptReporters: false, items: [
+							{text: T('label', '名称'), value: 'label'},
+							{text: T('type', '类型'), value: 'type'},
+							{text: T('text', '文本'), value: 'text'},
+							{text: T('value', '数值'), value: 'value'},
+							{text: T('x', 'x'), value: 'x'},
+							{text: T('y', 'y'), value: 'y'},
+							{text: T('width', '宽'), value: 'width'},
+							{text: T('height', '高'), value: 'height'},
+							{text: T('active', '可用'), value: 'active'},
+							{text: T('visible', '可见'), value: 'visible'},
+							{text: T('clickable', '可点'), value: 'clickable'},
+							{text: T('kind', '类别'), value: 'kind'},
+							{text: T('depth', '层级'), value: 'depth'}
+					]},
+					guiKeyName: {acceptReporters: false, items: [
+							{text: T('Enter', '回车'), value: 'enter'},
+							{text: T('Tab', 'Tab'), value: 'tab'},
+							{text: T('Escape', 'Esc'), value: 'escape'},
+							{text: T('Backspace', '退格'), value: 'backspace'},
+							{text: T('Delete', 'Delete'), value: 'delete'},
+							{text: T('Up', '上'), value: 'up'},
+							{text: T('Down', '下'), value: 'down'},
+							{text: T('Left', '左'), value: 'left'},
+							{text: T('Right', '右'), value: 'right'},
+							{text: T('Space', '空格'), value: 'space'},
+							{text: T('Home', 'Home'), value: 'home'},
+							{text: T('End', 'End'), value: 'end'}
 					]},
 					itemId: {acceptReporters: true, items: itemMenuItems},
 					blockId: {acceptReporters: true, items: blockMenuItems},

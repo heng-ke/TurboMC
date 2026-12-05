@@ -10,6 +10,7 @@
 | [BACKLOG.md](BACKLOG.md) | **未完成工作的索引**：待决策 / 待实施 / 待验证 / 待确认，一行一件事，不含细节 |
 | [PATHFINDING.md](PATHFINDING.md) | 「走向」选型与实现细节：A\* 复用、分段重规划、按键节流、踩过的坑 |
 | [CONTAINER.md](CONTAINER.md) | 容器交互：积木清单、槽位编号、为什么只能走 `clickSlot`、必须知道的时序 |
+| [SCREEN.md](SCREEN.md) | 界面控件：与容器的分工、序号/坐标/滑块三处语义陷阱、结果码与点不动的界面 |
 | [../turbowarp/README.md](../turbowarp/README.md) | TurboWarp 扩展的加载步骤与积木清单 |
 
 **当前没有 `OPEN_*.md`**。最后一分《走向抢占》于 2026-11-30 结案归档：D1–D4 全部拍板
