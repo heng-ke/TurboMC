@@ -429,8 +429,8 @@ static Path plan(ClientWorld world, ClientPlayerEntity p, BlockPos target) {
 
 | 参数 | 值 | 理由 |
 |---|---|---|
-| `NODE_BUDGET_PER_BLOCK` | 14 | 预算随距离线性放大。给"距离本身"（参考项目）只有原版 1/10，撞顶概率高 |
-| `NODE_BUDGET_MIN/MAX` | 128 / 3000 | 近目标不至于太小，远目标不至于吃满帧 |
+| `NODE_BUDGET_PER_BLOCK` | 60（档位 20 / 40 / 60） | 预算随距离线性放大；重度 60 在约 84 格内有效，再远被上限截平、与低档等价 |
+| `NODE_BUDGET_MIN/MAX` | 128 / 5000 | 近目标不至于太小；上限抬到 5000 后，中距离复杂地形单次规划可能 20–30 ms（规划非每 tick，属偶发顿挫） |
 | `SPAN_PER_BLOCK / MARGIN` | 2.5 / 32 | **覆盖半径 = 距离×2.5+32，同时是 A\* 的 `maxRange`**。`maxRange` 不只限欧氏距离，还限 `successor.pathLength`（累计路径长度）；按 1.6 倍给会在起伏/绕行地形中途剪断，表现为"明明有路却停在中途" |
 | `SPAN_MIN/MAX` | 48 / 200 | 三者必须一致：缓存覆盖半径、欧氏上限、路径代价上限。缓存小于代价上限时，缓存外全是空气，A\* 会从那里穿墙 |
 | `ACCURACY` | 1 | 到达容差（曼哈顿）。**不再按距离放宽**：远处目标本来就分段靠近，放宽只会让终点停在离目标两格处，与精确坐标语义冲突 |

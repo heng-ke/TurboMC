@@ -58,6 +58,12 @@ class MergedBlockContractTest {
 		assertMapping("turbomc_whenScreenOpen", "event.screen_open", 1);
 		// 「[快照] 的字段」：键清单的运行时出口
 		assertMapping("turbomc_snapshotKeys", "world.snapshot_keys", 1);
+		// 侧边记分板：标题 / 行数 / 第N行 / 含关键字的行 / 全量快照
+		assertMapping("turbomc_scoreboardTitle", "world.scoreboard_title", 0);
+		assertMapping("turbomc_scoreboardCount", "world.scoreboard_count", 0);
+		assertMapping("turbomc_scoreboardLine", "world.scoreboard_line", 2);
+		assertMapping("turbomc_scoreboardMatch", "world.scoreboard_match", 1);
+		assertMapping("turbomc_scoreboardJson", "world.scoreboard_json", 0);
 	}
 
 	private static void assertMapping(String opcode, String type, int params) {

@@ -3177,6 +3177,40 @@ var BLOCK_TABLE = [
 						text: T('online players snapshot', '在线玩家快照')
 					},
 					{
+						opcode: 'scoreboardTitle',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('scoreboard title', '记分板标题')
+					},
+					{
+						opcode: 'scoreboardCount',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('scoreboard line count', '记分板行数')
+					},
+					{
+						opcode: 'scoreboardLine',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('scoreboard line [N] [FIELD]', '记分板第 [N] 行的 [FIELD]'),
+						argOrder: ['N', 'FIELD'],
+						arguments: {
+							N: {type: Scratch.ArgumentType.NUMBER, defaultValue: 1},
+							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'text', menu: 'scoreboardField'}
+						}
+					},
+					{
+						opcode: 'scoreboardMatch',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('scoreboard line containing [KEYWORD]', '记分板含 [KEYWORD] 的行'),
+						argOrder: ['KEYWORD'],
+						arguments: {
+							KEYWORD: {type: Scratch.ArgumentType.STRING, defaultValue: '金币'}
+						}
+					},
+					{
+						opcode: 'scoreboardJson',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('scoreboard snapshot', '记分板快照')
+					},
+					{
 						opcode: 'worldJson',
 						blockType: Scratch.BlockType.REPORTER,
 						text: T('world snapshot', '世界快照')
@@ -4015,12 +4049,18 @@ var BLOCK_TABLE = [
 							{text: T('entity (list item)', '实体（列表项）'), value: 'entity'},
 							{text: T('item entry', '物品条目'), value: 'item'},
 							{text: T('screen', '界面'), value: 'screen'},
+							{text: T('screen widgets', '界面控件'), value: 'gui'},
 							{text: T('block', '方块'), value: 'block'},
 							{text: T('block entity', '方块实体'), value: 'block_entity'},
 							{text: T('world', '世界'), value: 'world'},
 							{text: T('online players (list item)', '在线玩家（列表项）'), value: 'players'},
 							{text: T('area scan', '区域扫描'), value: 'scan'},
+							{text: T('scoreboard', '侧边记分板'), value: 'scoreboard'},
 							{text: T('chat history', '聊天历史'), value: 'chat'}
+					]},
+					scoreboardField: {acceptReporters: false, items: [
+							{text: T('text', '文本'), value: 'text'},
+							{text: T('score', '分数'), value: 'score'}
 					]},
 					screenKind: {acceptReporters: false, items: [
 							{text: T('container', '容器'), value: 'container'},

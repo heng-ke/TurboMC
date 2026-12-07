@@ -190,6 +190,12 @@ public final class Sb3Mapping {
 			Map.entry("turbomc_screenJson", "world.screen_json"),
 			Map.entry("turbomc_worldJson", "world.world_json"),
 			Map.entry("turbomc_playersJson", "world.players_json"),
+			// 侧边记分板：服务器面板读数（标题 / 行数 / 第N行 / 含关键字的行 / 全量）
+			Map.entry("turbomc_scoreboardJson", "world.scoreboard_json"),
+			Map.entry("turbomc_scoreboardTitle", "world.scoreboard_title"),
+			Map.entry("turbomc_scoreboardCount", "world.scoreboard_count"),
+			Map.entry("turbomc_scoreboardLine", "world.scoreboard_line"),
+			Map.entry("turbomc_scoreboardMatch", "world.scoreboard_match"),
 			Map.entry("turbomc_scanJson", "world.scan_json"),
 			Map.entry("turbomc_nearestBlockField", "world.nearest_block_field"),
 			Map.entry("turbomc_chatHistory", "query.chat_history"),

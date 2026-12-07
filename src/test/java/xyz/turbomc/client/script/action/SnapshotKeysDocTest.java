@@ -35,9 +35,11 @@ class SnapshotKeysDocTest {
 	private static final Pattern DOC_LINE =
 			Pattern.compile("(?m)^- `([a-z_]+)`[^\\n]*\\n\\s*键：(.*)$");
 
-	private static final List<String> KINDS = List.of(
-			"player", "entity", "item", "screen", "block", "block_entity", "world",
-			"players", "scan", "chat");
+	/**
+	 * 用 {@link Snapshots#KINDS} 而不是在测试里再抄一份：这份清单以前是手写的白名单，
+	 * 新增 {@code scoreboard} 时没跟着加，守卫对新键完全没生效（测试仍然全绿）。
+	 */
+	private static final List<String> KINDS = Snapshots.KINDS;
 
 	@Test
 	@DisplayName("文档里的键行必须与 Snapshots 的清单逐项一致")
@@ -52,6 +54,20 @@ class SnapshotKeysDocTest {
 	}
 
 	@Test
+	@DisplayName("握手键表必须覆盖全部 kind，且与 keysOf 逐项一致")
+	void handshakeCoversAllKinds() {
+		JsonObject table = Snapshots.keyTable();
+		for (String kind : Snapshots.KINDS) {
+			assertTrue(table.has(kind), "握手缺少 kind：`" + kind + "`");
+			List<String> actual = new ArrayList<>();
+			table.getAsJsonArray(kind).forEach((item) -> actual.add(item.getAsString()));
+			assertEquals(Snapshots.keysOf(kind), actual, "`" + kind + "` 的握手键与代码不一致");
+		}
+		assertEquals(Snapshots.KINDS.size(), table.size(),
+				"握手多出了未在 KINDS 登记的 kind（远程与本地会分叉）");
+	}
+
+	@Test
 	@DisplayName("编辑器骨架必须覆盖全部键，否则浏览器里看不到真实键名")
 	void stubCoversKeys() throws IOException {
 		assumeTrue(Files.isRegularFile(DATA), "找不到 blocks.data.js，跳过骨架校验");
@@ -61,6 +77,9 @@ class SnapshotKeysDocTest {
 				keysOf(stubOf(js, "playerJson")), "玩家骨架的键与代码不一致");
 		assertEquals(Snapshots.WORLD_KEYS,
 				keysOf(stubOf(js, "worldJson")), "世界骨架的键与代码不一致");
+		// 骨架存在的意义是让作者照着写取值路径；缺 scores 时「取分数」在编辑器里恒为 0
+		assertEquals(Snapshots.SCOREBOARD_KEYS,
+				keysOf(stubOf(js, "scoreboardJson")), "记分板骨架的键与代码不一致");
 
 		JsonObject block = JsonParser.parseString(stubOf(js, "blockJson")).getAsJsonObject();
 		assertEquals(Snapshots.BLOCK_KEYS, List.copyOf(block.keySet()));

@@ -34,8 +34,10 @@ public final class RemoteProtocol {
 	 *
 	 * <p>7：新增顶层 {@code gui}（界面控件树）。控件读数在浏览器侧是同步求值，
 	 * 只能来自快照——见 {@code SnapshotPublisher} 的类注释。</p>
+	 *
+	 * <p>8：新增顶层 {@code scoreboard}（侧边记分板标题与行文本）。</p>
 	 */
-	public static final int SNAPSHOT_SCHEMA = 7;
+	public static final int SNAPSHOT_SCHEMA = 8;
 	/** 单 tick 最多执行多少个远程请求。 */
 	public static final int MAX_CALLS_PER_TICK = 64;
 	/** 请求队列容量；满了丢最旧的并回错误。 */
@@ -111,6 +113,32 @@ public final class RemoteProtocol {
 	 */
 	public static final String T_DENIED = "denied";
 
+	// ---- 控制会话（v2 内新增，向后兼容：旧扩展不发 mode 即按 drive 处理） ----
+
+	/**
+	 * {@code hello.mode} 的取值。
+	 *
+	 * <p>{@code drive}：浏览器侧是主 VM，内 VM 让位——现有的调试形态。</p>
+	 * <p>{@code control}：只改配置、控制启停，内 VM 继续跑。无头部署靠它，因为面板是
+	 * 唯一能操作的地方，而「连上就停引擎」会让改个配置等于停脚本。</p>
+	 */
+	public static final String MODE_DRIVE = "drive";
+	public static final String MODE_CONTROL = "control";
+
+	/**
+	 * 引擎控制：{@code {"t":"engine","op":"start|stop|reload|status","id":"..."}}。
+	 *
+	 * <p>刻意不复用 {@link #T_STOP}：那个是「停止全部」（清远程线程、收按键与寻路），
+	 * 与停启引擎不是同一件事，混用会让前端分不清「脚本停了」和「引擎关了」。</p>
+	 */
+	public static final String T_ENGINE = "engine";
+	/** 引擎状态回推：{@code {"t":"engine_state","status":"RUNNING","pack":"...","scripts":12}}。 */
+	public static final String T_ENGINE_STATE = "engine_state";
+	/** 配置读写：{@code {"t":"config","op":"get|set","name":"...","value":...}}。 */
+	public static final String T_CONFIG = "config";
+	/** 配置回执 / 全量快照。 */
+	public static final String T_CONFIG_STATE = "config_state";
+
 	// ---- 错误码（{@code code} 字段的取值） ----
 
 	public static final String E_UNMAPPED = "unmapped";
@@ -121,6 +149,12 @@ public final class RemoteProtocol {
 	public static final String E_AUTH = "auth";
 	/** 协议版本不符。前端应提示「扩展过旧，请更新」。 */
 	public static final String E_VERSION = "version";
+	/** 当前会话模式不支持该操作（例如 drive 会话里启停引擎）。 */
+	public static final String E_MODE = "mode";
+	/** 字段不在白名单内。 */
+	public static final String E_FIELD = "field";
+	/** 值类型或范围不合法。 */
+	public static final String E_VALUE = "value";
 
 	private RemoteProtocol() {
 	}

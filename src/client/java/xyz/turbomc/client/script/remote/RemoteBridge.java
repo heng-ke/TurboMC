@@ -104,6 +104,25 @@ public final class RemoteBridge {
 	private final Map<String, AuthFailure> authFailures = new ConcurrentHashMap<>();
 	private volatile WebSocket controller;
 	/**
+	 * 当前会话是否为 {@code control}（只改配置、控制启停，内 VM 不让位）。
+	 *
+	 * <p>与 {@link #controller} 同生命周期：握手时写、断开时清。断开路径必须看它——
+	 * 控制会话若走了 {@code endRemoteSession()}，会把 {@code scriptEngineEnabled}
+	 * 写 false 并落盘，用户看一眼配置就把无人值守开关关死了。</p>
+	 */
+	private volatile boolean controlSession;
+	/**
+	 * 控制会话的快照节流计数：每 {@link #CONTROL_SNAPSHOT_EVERY_TICKS} tick 推一帧。
+	 *
+	 * <p>浏览器侧所有 reporter 都同步读快照，完全不给就是「恒返回空」；
+	 * 但控制面板不需要 20 Hz，降频既保功能又不占带宽。</p>
+	 */
+	private int controlSnapTicks;
+	/** 控制会话推快照的间隔（tick）；4 = 5 Hz。 */
+	private static final int CONTROL_SNAPSHOT_EVERY_TICKS = 4;
+	/** 上一次推给控制面板的引擎状态；只在变化时推，避免每 tick 一帧。 */
+	private String lastEngineState = "";
+	/**
 	 * 启动失败后的冷却截止时刻（{@link System#currentTimeMillis()}）。
 	 *
 	 * <p>{@code TurboMCClient} 每 tick 都会问一次「该起没起」，而 {@link #bind} 失败时要
@@ -510,9 +529,27 @@ public final class RemoteBridge {
 		revokeRemovedOrigin();
 		// 连上却不发 hello 的连接要按时收掉，见 expirePending 的注释
 		expirePending();
+		// 配置改动的落盘节流（拖滑块时不该每帧写一次整文件）
+		ControlService.get().tick();
 
 		WebSocket socket = controller;
 		if (socket == null || !socket.isOpen()) {
+			return;
+		}
+		if (controlSession) {
+			// 控制会话「不停 VM」不等于「不执行动作、不取画面」：
+			// 浏览器发来的 call 要靠 executor.tick 才会跑（否则 60 s 超时），
+			// 帧请求与推流靠 StreamPublisher.tick（否则永远等不到图）。
+			pushEngineState(socket);
+			executor.tick(client, this::reply);
+			StreamPublisher.get().tick(client);
+			// 快照仍要推：浏览器侧的 reporter 是同步读快照的，没有快照就恒返回空。
+			// 频率降到 1/CONTROL_SNAPSHOT_EVERY_TICKS——控制面板不需要 20 Hz，
+			// 但「读不到状态」不是省带宽，是功能缺失。
+			if (++controlSnapTicks >= CONTROL_SNAPSHOT_EVERY_TICKS) {
+				controlSnapTicks = 0;
+				pushSnapshot(socket, client);
+			}
 			return;
 		}
 		// 先执行动作、再采快照：本 tick 的动作效果要能出现在同一帧快照里，
@@ -520,15 +557,22 @@ public final class RemoteBridge {
 		executor.tick(client, this::reply);
 		// 画面取帧放在动作执行之后：本 tick 的动作效果能出现在这一帧里
 		StreamPublisher.get().tick(client);
-		// 对端消费不过来（断点、标签页被节流、长时间 GC）时丢掉这一帧：先判再采，连采集都省。
-		// 快照是全量的，下一帧仍带完整状态，所以丢帧不丢状态；这里不是增量协议。
+		pushSnapshot(socket, client);
+	}
+
+	/**
+	 * 推一帧快照；对端消费不过来时跳过。
+	 *
+	 * <p>先判再采：快照是全量序列化，队列已经积压时连采集都省。
+	 * 丢帧不丢状态——下一帧仍带完整状态，这不是增量协议。</p>
+	 */
+	private void pushSnapshot(WebSocket socket, MinecraftClient client) {
 		if (socket instanceof WebSocketImpl impl
 				&& impl.outQueue.size() > RemoteProtocol.MAX_PENDING_SNAPSHOTS) {
 			return;
 		}
 		try {
-			JsonObject snapshot = snapshotPublisher.capture(client);
-			socket.send(GSON.toJson(snapshot));
+			socket.send(GSON.toJson(snapshotPublisher.capture(client)));
 		} catch (RuntimeException e) {
 			// 快照异常不得影响游戏：记一次日志，下一 tick 继续
 			LOG.warn("[remote] 快照推送失败: {}", e.toString());
@@ -599,8 +643,15 @@ public final class RemoteBridge {
 		// 会话结束后队列里的请求已无人认领，继续执行只会在新会话里按下旧按键
 		executor.clear();
 		StreamPublisher.get().stopStream();
-		// 会话没了，内 VM 的让位也要撤：否则引擎永远停在 REMOTE，玩家按 F6 也没反应
-		onMainThread(() -> ScriptEngine.get().endRemoteSession());
+		// 会话没了，内 VM 的让位也要撤：否则引擎永远停在 REMOTE，玩家按 F6 也没反应。
+		// 控制会话没有让位，这里撤了就会把正在跑的引擎关掉——这正是它必须存在的原因。
+		boolean control = controlSession;
+		controlSession = false;
+		controlSnapTicks = 0;
+		lastEngineState = "";
+		if (!control) {
+			onMainThread(() -> ScriptEngine.get().endRemoteSession());
+		}
 		if (socket == null) {
 			return;
 		}
@@ -690,6 +741,21 @@ public final class RemoteBridge {
 				ret.addProperty("done", true);
 				reply(GSON.toJson(ret));
 			}
+			case RemoteProtocol.T_ENGINE -> {
+				// 驱动会话里内 VM 已让位，启停它等于让两份 VM 抢同一份工程
+				if (!controlSession) {
+					replyMode(RemoteProtocol.T_ENGINE, optString(message, "id"));
+					break;
+				}
+				onMainThread(() -> ControlService.get().handleEngine(message));
+			}
+			case RemoteProtocol.T_CONFIG -> {
+				if (!controlSession) {
+					replyMode(RemoteProtocol.T_CONFIG_STATE, optString(message, "id"));
+					break;
+				}
+				onMainThread(() -> ControlService.get().handleConfig(message));
+			}
 			default -> LOG.debug("[remote] 未知消息类型: {}", type);
 		}
 	}
@@ -720,6 +786,12 @@ public final class RemoteBridge {
 			return;
 		}
 		activate(conn);
+		// mode 缺省为 drive：旧扩展不带这个字段，行为必须与升级前完全一致
+		boolean control = RemoteProtocol.MODE_CONTROL.equals(optString(message, "mode"));
+		controlSession = control;
+		// 新会话从零开始计：否则上一会话的余数会决定第一帧快照的时机
+		controlSnapTicks = 0;
+		lastEngineState = "";
 
 		JsonObject welcome = new JsonObject();
 		welcome.addProperty("t", RemoteProtocol.T_WELCOME);
@@ -735,16 +807,23 @@ public final class RemoteBridge {
 		welcome.addProperty("pid", ProcessHandle.current().pid());
 		welcome.addProperty("tickRate", 20);
 		welcome.addProperty("snapshotHz", RemoteProtocol.SNAPSHOT_HZ);
+		// 期望的快照 schema 由服务端下发：扩展不再硬编码数字，
+		// 以后服务端加字段只需抬这里（否则常量抄两份，必然漂移）
+		welcome.addProperty("snapshotSchema", RemoteProtocol.SNAPSHOT_SCHEMA);
 		welcome.addProperty("maxPerTick", RemoteProtocol.MAX_CALLS_PER_TICK);
 		welcome.addProperty("queue", RemoteProtocol.QUEUE_CAPACITY);
+		welcome.addProperty("mode", control ? RemoteProtocol.MODE_CONTROL : RemoteProtocol.MODE_DRIVE);
 		welcome.add("opcodes", opcodes());
 		welcome.add("hats", hats());
 		welcome.add("snapshotKeys", snapshotKeys());
 		replyTo(conn, GSON.toJson(welcome));
-		LOG.info("[remote] 握手完成");
-		// 会话建立即让位：本方法跑在 WebSocket I/O 线程上，收尾动作必须回主线程
-		onMainThread(() -> ScriptEngine.get()
-				.suspendForRemote(cachedInstance + " · " + displayHost + ":" + port));
+		LOG.info("[remote] 握手完成（{}）", control ? "控制会话" : "驱动会话");
+		// 会话建立即让位：本方法跑在 WebSocket I/O 线程上，收尾动作必须回主线程。
+		// 控制会话不让位——它存在的意义就是「不下线也能改配置、控启停」。
+		if (!control) {
+			onMainThread(() -> ScriptEngine.get()
+					.suspendForRemote(cachedInstance + " · " + displayHost + ":" + port));
+		}
 	}
 
 	/**
@@ -943,28 +1022,11 @@ public final class RemoteBridge {
 	 * 各快照的键清单，随握手下发。
 	 *
 	 * <p>「快照字段」是同步 reporter，客户端必须能立刻答出来；把清单放进握手，
-	 * 就不用扩展里再抄一份、也不会与 `Snapshots` 的常量漂移。</p>
+	 * 就不用扩展里再抄一份。表由 {@link Snapshots#keyTable()} 从唯一清单生成——
+	 * 以前在这里手写，本版新增 {@code scoreboard} 时漏了，远程下积木恒返回 {@code []}。</p>
 	 */
 	private static JsonObject snapshotKeys() {
-		JsonObject keys = new JsonObject();
-		keys.add("player", stringArray(Snapshots.PLAYER_KEYS));
-		keys.add("entity", stringArray(Snapshots.ENTITY_KEYS));
-		keys.add("item", stringArray(Snapshots.ITEM_KEYS));
-		keys.add("screen", stringArray(Snapshots.SCREEN_KEYS));
-		keys.add("block", stringArray(Snapshots.BLOCK_KEYS));
-		keys.add("block_entity", stringArray(Snapshots.BLOCK_ENTITY_KEYS));
-		keys.add("world", stringArray(Snapshots.WORLD_KEYS));
-		keys.add("players", stringArray(Snapshots.PLAYER_ENTRY_KEYS));
-		keys.add("scan", stringArray(Snapshots.SCAN_KEYS));
-		return keys;
-	}
-
-	private static JsonArray stringArray(java.util.List<String> values) {
-		JsonArray array = new JsonArray();
-		for (String value : values) {
-			array.add(value);
-		}
-		return array;
+		return Snapshots.keyTable();
 	}
 
 	private static JsonObject hat(String event, String opcode, String match, String kind, boolean alsoAny) {
@@ -1010,6 +1072,52 @@ public final class RemoteBridge {
 
 	private void reply(String text) {
 		replyTo(controller, text);
+	}
+
+	/**
+	 * 供 {@link ControlService} 回包。
+	 *
+	 * <p>主线程调用；没有控制者时静默丢弃——控制会话可能在被操作的同时断开，
+	 * 那时回包已经没有意义，也不该报错刷日志。</p>
+	 */
+	public void sendRaw(String text) {
+		reply(text);
+	}
+
+	/**
+	 * 只在状态变化时推一帧引擎状态。
+	 *
+	 * <p>每 tick 都推会让面板的按钮跟着刷新、输入框里的光标被打断；而状态本身一秒钟
+	 * 也变不了几次。用整段 JSON 当指纹：字段少，比较成本可忽略。</p>
+	 */
+	private void pushEngineState(WebSocket socket) {
+		JsonObject state = ControlService.engineState();
+		String fingerprint = state.toString();
+		if (fingerprint.equals(lastEngineState)) {
+			return;
+		}
+		lastEngineState = fingerprint;
+		JsonObject message = new JsonObject();
+		message.addProperty("t", RemoteProtocol.T_ENGINE_STATE);
+		message.add("state", state);
+		try {
+			socket.send(GSON.toJson(message));
+		} catch (RuntimeException e) {
+			LOG.debug("[remote] 引擎状态推送失败：{}", e.toString());
+		}
+	}
+
+	/** 当前会话模式不支持该操作时的统一应答。 */
+	private void replyMode(String type, String id) {
+		JsonObject ret = new JsonObject();
+		ret.addProperty("t", type);
+		if (id != null && !id.isEmpty()) {
+			ret.addProperty("id", id);
+		}
+		ret.addProperty("ok", false);
+		ret.addProperty("code", RemoteProtocol.E_MODE);
+		ret.addProperty("error", "该操作只在控制会话（mode=control）中可用");
+		reply(GSON.toJson(ret));
 	}
 
 	/** 发往指定连接：认证阶段的应答不能走 {@code controller}（那时还没接管）。 */
@@ -1121,13 +1229,21 @@ public final class RemoteBridge {
 				controller = null;
 				controllerOrigin = null;
 				// 断线前积压的请求不能带到下一次连接：与 stop / endSession / T_STOP 同口径。
-				// 只清当前控制者——新连接接管时旧连接的 onClose 也会进来，
-				// 那时 controller 已换人，不能把新会话的请求一起清掉
+				// 只清当前控制者——新连接接管时旧连接的 onClose 也会进来，那时 controller 已换人。
+				// **整块都要跳过，包括下面的 controlSession 读取与清零**：否则抢占后旧连接的回调
+				// 会把新会话刚声明的 control 抹成 drive，随后 endRemoteSession 直接把引擎关掉。
 				executor.clear();
 				// 没人接收时继续截图只是空转
 				StreamPublisher.get().stopStream();
-				// 断线同样要让位撤销：否则 HUD 一直写「远程调试中」，而浏览器已经走了
-				onMainThread(() -> ScriptEngine.get().endRemoteSession());
+				// 断线同样要让位撤销：否则 HUD 一直写「远程调试中」，而浏览器已经走了。
+				// 控制会话不同——它从未让位，撤销等于把引擎关掉。
+				boolean control = controlSession;
+				controlSession = false;
+				controlSnapTicks = 0;
+				lastEngineState = "";
+				if (!control) {
+					onMainThread(() -> ScriptEngine.get().endRemoteSession());
+				}
 			}
 			LOG.info("[remote] 连接关闭（code={}, reason={}）", code, reason);
 		}

@@ -184,6 +184,20 @@ public final class Snapshots {
 	public static final List<String> SCAN_KEYS = List.of(
 			"x1", "y1", "z1", "x2", "y2", "z2", "truncated", "blocks");
 
+	/** 侧边记分板：标题 + 行文本 + 右侧分数列（按屏幕顺序，最多 15 行）。 */
+	public static final List<String> SCOREBOARD_KEYS = List.of("title", "lines", "scores");
+
+	/**
+	 * 全部「快照字段」类型，**唯一清单**。
+	 *
+	 * <p>远程握手、菜单、文档守卫都从这里取，任何一处另抄一份就会漂移
+	 * （远程下「[快照] 的字段」恒空，正是漏抄的表现）。{@code chat} 没有键，
+	 * 保留在清单里是为了让「不支持」与「键为空」两种语义区分得开。</p>
+	 */
+	public static final List<String> KINDS = List.of(
+			"player", "entity", "item", "screen", "gui", "block", "block_entity",
+			"world", "players", "scan", "scoreboard", "chat");
+
 	/**
 	 * 菜单值 → 键清单。「快照字段」积木用它，返回值是字符串数组。
 	 *
@@ -202,8 +216,28 @@ public final class Snapshots {
 			case "world" -> WORLD_KEYS;
 			case "players" -> PLAYER_ENTRY_KEYS;
 			case "scan" -> SCAN_KEYS;
+			case "scoreboard" -> SCOREBOARD_KEYS;
 			default -> List.of();
 		};
+	}
+
+	/**
+	 * 握手下发的键表：kind → 键数组。
+	 *
+	 * <p>只从 {@link #KINDS} 与 {@link #keysOf} 生成，因此不会与本地路径分叉。
+	 * 以前在 {@code RemoteBridge} 里手写清单，新增 {@code scoreboard} 时漏掉，
+	 * 远程下「[快照] 的字段」恒返回空数组。</p>
+	 */
+	public static JsonObject keyTable() {
+		JsonObject table = new JsonObject();
+		for (String kind : KINDS) {
+			JsonArray array = new JsonArray();
+			for (String key : keysOf(kind)) {
+				array.add(key);
+			}
+			table.add(kind, array);
+		}
+		return table;
 	}
 
 	/** 单次快照最多带出的容器槽位数：大箱子 27 格、潜影盒 27 格，64 足够覆盖常见容器。 */

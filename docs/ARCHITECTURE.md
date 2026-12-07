@@ -1411,7 +1411,7 @@ S→C {"t":"stopped"} | {"t":"pong"} | {"t":"evicted"} | {"t":"snap",...} | {"t"
 |---|---|
 | 时钟与状态 | `tick` / `schema` / `inWorld` / `paused` |
 | 玩家扁平 | `x` `y` `z` / `yaw` `pitch` / `motion_*` / `hp` `maxHp` `absorption` / `food` `saturation` / `air` `xpLevel` `xpProgress` `armor` / `dim` `slot` |
-| 结构化子对象 | `hand` / `aim` / `below` / `mining` / `mouse` / `me` / `worldInfo` / `players` / `inv` / `ui` / `chat` / `ai` / `ents` / `hostile` |
+| 结构化子对象 | `hand` / `aim` / `below` / `mining` / `mouse` / `me` / `worldInfo` / `players` / `inv` / `ui` / `chat` / `ai` / `ents` / `hostile` / `scoreboard` |
 | 环境 | `onGround` / `isDay` / `inWater` / `inLava` / `biome` / `ping` |
 
 **拼装只有一处**：`Snapshots` 里返回 `JsonObject` 的方法同时服务两条路——游戏内动作
@@ -1420,6 +1420,12 @@ S→C {"t":"stopped"} | {"t":"pong"} | {"t":"evicted"} | {"t":"snap",...} | {"t"
 
 **派生值不单列**：「前方有方块」读 `aim.has`，`any` 鼠标键由三键合并，都不多存一份——
 快照是 20 次/秒的长期成本。`inv` 只列非空槽位，`ui` 最多 128 格，最坏约 40 KB/s（环回可忽略）。
+
+**`scoreboard` 按屏幕顺序给**：先丢掉 `#` 开头的占位行，再按「分数降序 + owner 忽略大小写」
+排，最后只留 15 行——这三步与原版 `InGameHud` 的取舍逐条一致。`getScoreboardEntries`
+本身是 HashMap 顺序、且原版只画 15 行，少任何一步「第 N 行」都会与屏幕错位。
+行文本用 `team.decorateName` 拼队伍前后缀并剥掉 `§` 码（负空格等字体偏移字符保留），
+`lines` 与 `scores` 按行对齐；图形化面板（地图画、隐形实体）读不到，这是覆盖边界。
 
 **`ui` 只在当前界面带槽位（`ScreenHandlerProvider`）时才有值**。用 `currentScreenHandler` 顶替的话，
 暂停菜单、聊天界面都会被当成 46 格背包，槽位编号整体错位。
@@ -1656,10 +1662,76 @@ LNA 在网络栈按地址空间判定，权限查询读的是另一套视图。�
 | `script/remote/RemoteAuth.java` | 令牌生成 / 归一化 / 常量时间比较、绑定地址校验（纯函数，可脱离运行时单测） |
 | `script/remote/RemoteExecutor.java` | FIFO 队列、每 tick 预算、`call` / `poll` 执行与回包 |
 | `script/remote/SnapshotPublisher.java` | 每 tick 采集快照（**采集留在主线程**，序列化与发送异步入队） |
-| `script/ScriptEngine` | `Status.REMOTE`、`suspendForRemote` / `endRemoteSession`、事件转发分支 |
-| `config/TurboMCConfig` | `dev` 段：开关、监听地址、端口、实例名、令牌、Origin 白名单 |
-| `TurboMCClient` | 每 tick 跟随配置起停监听、`guardFocusPause` |
+| `script/remote/ControlService.java` | `control` 会话的业务侧：引擎启停、配置白名单读写、写盘节流 |
+| `client/detect/HeadlessDetect.java` | 无头判定（GL 上下文与版本、窗口尺寸），结果缓存；误判由 `dev.headlessDetect` 覆盖 |
+| `script/ScriptEngine` | `Status.REMOTE`、`suspendForRemote` / `endRemoteSession`、事件转发分支、`toggleFromHost` / `setEnabledFromHost`、无人值守自愈 |
+| `config/TurboMCConfig` | `dev` 段（开关、监听地址、端口、实例名、令牌、Origin 白名单）、`unattended` 段 |
+| `TurboMCClient` | 每 tick 跟随配置起停监听、F6（转调 `toggleFromHost`）、`guardFocusPause` |
 | `turbowarp/src/remote-client.js` 等 | 扩展侧实现，见 §7.7 |
+
+### 7.11 控制会话与无人值守
+
+远程桥有两种会话模式，由握手的 `hello.mode` 决定，缺省 `drive`（旧扩展行为不变）。
+
+| 模式 | 内 VM | 能做什么 | 断开时 |
+|---|---|---|---|
+| `drive` | 让位（`Status.REMOTE`） | 驱动积木、取快照、取画面 | 走 `endRemoteSession()`：**会把 `scriptEngineEnabled` 写 false 并落盘** |
+| `control` | 不动，继续跑 | 改配置（54 个可写字段）、启停引擎、读状态；动作照常执行，快照按 5 Hz 推 | 只解除观察，不碰引擎、不碰配置 |
+
+**为什么必须有 control**：`endRemoteSession()` 的写盘是给 `drive` 准备的——「玩家刚在浏览器里
+调完，游戏里突然开始跑」是最坏的那种意外。但无头部署里，面板是唯一能操作的地方，
+若沿用那条路径，用户看一眼配置再断线，就把无人值守开关永久关死了。所以 control 会话
+在建立与断开两处都不走 `suspendForRemote` / `endRemoteSession`。
+
+**启停语义与 F6 同一个入口**。`engine.start` / `engine.stop` 落到
+`ScriptEngine.setEnabledFromHost()`，F6 落到 `toggleFromHost()`，两者共享同一段逻辑：
+REMOTE 拒绝 → `halted` 走 `resumeFromHalt()` → 否则翻转并 `restart()`。自己写
+「改配置 + 保存」会漏掉 `restart()`，两个闩锁（`healthy=false` / `halted=true`）清不掉，
+表现就是「面板点了开始，脚本一动不动」（与 DEF-02 同源）。
+
+**消息独立于 `T_STOP`**。现有 `stop` 的语义是「停止全部」：清远程线程、收按住的键与寻路、
+回 `stopped`。引擎停启另开 `{"t":"engine","op":"start|stop|reload|status"}`，回
+`engine_state`；配置读写走 `{"t":"config","op":"get|set"}`，回 `config_state`。
+混用一个类型时，前端分不清「脚本停了」和「引擎关了」。
+
+**配置写入的三条约束**：白名单是手写 switch（不用反射，避免把 `ai.apiKey` 一起暴露），
+当前覆盖 54 个可写字段；字段分级为 `live` / `engine`（`process` 暂无字段，保留给真正需要
+重启进程的配置，别再拿它含糊「下一 tick 才生效」的项），回执里带 `grade`；
+`aiApiKey`、`dev.token` 只写不读，读取时返回空串加 `aiApiKeySet` / `devTokenSet` 布尔。
+`devEnabled` 回的是桥的**实际运行状态**（`RemoteBridge.running()`），另给 `devEnabledAuto`
+区分「无头自动开启、未落盘」；写盘走 `ControlService.tick()` 的 400 ms 节流。
+
+**换包只在引擎正跑时重启**：`unattended.pack` 在「引擎关闭 / `HALTED` / `REMOTE`」三种状态下
+无条件 `restart()` 会闪一帧「载入中」，更糟的是把脚本自己「停止全部」的闩锁静默解除。
+不在跑就只落盘，下次启动生效。
+
+**控制会话照常执行动作与取帧**：`control` 只跳过「不需要」的快照频率，不是跳过整条管线。
+早期实现把 `executor.tick` / `StreamPublisher.tick` 一起 return，结果浏览器侧所有 reporter
+恒返回空、命令积木 60 s 超时、`framePending` 永久锁死——「不停 VM」不等于「不能读、不能动」。
+
+**无人值守（`unattended` 段）不负责启动**。「进世界自动跑」由
+`scriptEngineEnabled=true` + `disableEngineOnExit=false` 完成，本段只管没人按 F6 时的三件事：
+
+| 触发 | 处理 |
+|---|---|
+| 脚本调「停止全部」 | 默认停住；`onHalt=restart` 才重启 |
+| 载入失败 | 热重载开着就等 `pollImports` 发现文件变更；关掉时按配额退避重试——否则两个来源都不管，永久停在 `LOAD_FAILED` |
+| 运行期异常 | 按 `maxRestarts` / `backoffMs` 重启，配额与退避都算在 `ScriptEngine` 里 |
+
+配额只在**连续运行 ≥30 s** 后清零（`UPTIME_RESET_MS`）。若在 `start()` 成功时就清零，
+「启动→立刻调停止全部→重启」的脚本会变成无限重启：每次启动都成功，配额永远回到满值。
+
+**无头自动开桥（自举）**。面板是唯一能改配置的地方，而面板要求 `dev.enabled` 已开——这一步
+只能由代码替用户做。`HeadlessDetect` 在首次 `onClientTick` 判一次并缓存：GL 上下文为 0、
+`glfwGetVersionString()` 为空、或窗口帧缓冲宽高为 0 即视为无头。**必须由渲染线程判定**，
+GL 上下文是线程相关的，换个线程问会得到 0，把正常客户端误判成无头。
+
+判定结果只影响 `syncRemoteBridge` 里的 `wanted`，**不写 `dev.enabled`**：写了就把
+「这次跑在无头下」变成「以后永远开端口」。绑定地址沿用 `dev.bindAddress`（跨机场景依赖它），
+所以填 `0.0.0.0` 时仍会对外，令牌是唯一准入控制。用户在面板里关掉 `devEnabled` 会置一个
+运行时抑制位，否则自动开启会在下一 tick 把「关」掰回「开」，面板上的开关就是假的。
+`dev.headlessDetect` 取 `always` / `never` 可强制覆盖判定。判定结果缓存在该字段变化时
+自动失效，改配置不必等下次启动。
 
 ## 八、构建
 

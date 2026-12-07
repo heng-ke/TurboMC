@@ -54,7 +54,7 @@
   "config.turbomc.pathing.stand_turn_deg": "站定转向阈值（度）",
   "config.turbomc.pathing.stand_turn_deg.tooltip": "朝向偏差大于它就先站定转身，否则边走边转（20–60，默认 30）。",
   "config.turbomc.pathing.effort": "搜索强度",
-  "config.turbomc.pathing.effort.tooltip": "A* 一次最多展开多少节点，按目标距离缩放（每格 8 / 14 / 22）",
+  "config.turbomc.pathing.effort.tooltip": "A* 一次最多展开多少节点，按目标距离缩放（每格 20 / 40 / 60）",
   "config.turbomc.pathing.effort.light": "轻量",
   "config.turbomc.pathing.effort.normal": "标准",
   "config.turbomc.pathing.effort.heavy": "重量",

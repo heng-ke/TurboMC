@@ -300,9 +300,19 @@ final class Blocks {
 		regT("world.screen_json", "world", BlockShape.REPORTER, "界面快照");
 		regT("world.world_json", "world", BlockShape.REPORTER, "世界快照");
 		regT("world.players_json", "world", BlockShape.REPORTER, "在线玩家快照");
+		// 侧边记分板：作者只在 TurboWarp 里拼块，这里只负责把 sb3 渲染成可读的一行
+		regT("world.scoreboard_title", "world", BlockShape.REPORTER, "记分板标题");
+		regT("world.scoreboard_count", "world", BlockShape.REPORTER, "记分板行数");
+		regT("world.scoreboard_line", "world", BlockShape.REPORTER, "记分板第 {N} 行的 {FIELD}",
+				BlockParam.number("N", "1"),
+				BlockParam.fieldOption("FIELD", "text", "text", "score"));
+		regT("world.scoreboard_match", "world", BlockShape.REPORTER,
+				"记分板含 {KEYWORD} 的行",
+				BlockParam.fieldOrExpr("KEYWORD", "金币"));
+		regT("world.scoreboard_json", "world", BlockShape.REPORTER, "记分板快照");
 		regT("world.snapshot_keys", "world", BlockShape.REPORTER, "{KIND} 的字段",
 				BlockParam.fieldOption("KIND", "player", "player", "entity", "item", "screen",
-						"block", "block_entity", "world", "players", "scan", "chat"));
+						"block", "block_entity", "world", "players", "scan", "scoreboard", "chat"));
 		regT("world.scan_json", "world", BlockShape.REPORTER,
 				"扫描 x{X1} y{Y1} z{Z1} 到 x{X2} y{Y2} z{Z2} 限 {LIMIT}",
 				BlockParam.number("X1", "0"),

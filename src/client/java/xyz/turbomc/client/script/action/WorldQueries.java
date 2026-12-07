@@ -27,6 +27,12 @@ import net.minecraft.nbt.NbtString;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.Slot;
 import net.minecraft.registry.Registries;
+import net.minecraft.scoreboard.Scoreboard;
+import net.minecraft.scoreboard.ScoreboardDisplaySlot;
+import net.minecraft.scoreboard.ScoreboardEntry;
+import net.minecraft.scoreboard.ScoreboardObjective;
+import net.minecraft.scoreboard.Team;
+import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
@@ -69,6 +75,8 @@ public final class WorldQueries {
 	 * 8192 格约等于 16×16×32，一次扫描的量级安全；超出的部分不扫，用 {@code truncated} 标记。
 	 */
 	static final int SCAN_VOLUME_LIMIT = 8192;
+	/** 原版 sidebar 最多渲染的行数；超出的行在屏幕上不存在，快照也不给。 */
+	private static final int SIDEBAR_LINES = 15;
 
 	/**
 	 * 方块 id 字符串缓存（PERF-01）：{@code Registries.BLOCK.getId(block).toString()} 每格
@@ -117,6 +125,13 @@ public final class WorldQueries {
 		NativeRegistry.function("world.screen_json", WorldQueries::screenJson);
 		NativeRegistry.function("world.world_json", WorldQueries::worldJson);
 		NativeRegistry.function("world.players_json", WorldQueries::playersJson);
+		// 侧边记分板：服务器把状态写在 sidebar 上（倒计时、金币、阶段），客户端本来就能读到。
+		// 纯读取、不发包；图形化面板（地图画/隐形实体）不在覆盖范围内。
+		NativeRegistry.function("world.scoreboard_json", WorldQueries::scoreboardJson);
+		NativeRegistry.function("world.scoreboard_title", WorldQueries::scoreboardTitle);
+		NativeRegistry.function("world.scoreboard_count", WorldQueries::scoreboardCount);
+		NativeRegistry.function("world.scoreboard_line", WorldQueries::scoreboardLine);
+		NativeRegistry.function("world.scoreboard_match", WorldQueries::scoreboardMatch);
 		NativeRegistry.function("world.scan_json", WorldQueries::scanJson);
 		NativeRegistry.function("world.nearest_block_field", WorldQueries::nearestBlockField);
 		// 「查询落变量」四块：真正写变量在 JS 层（宿主碰不到 VM 的变量表）。这里注册同名
@@ -861,6 +876,142 @@ public final class WorldQueries {
 	 */
 	private static Object snapshotKeys(ScriptContext ctx, Object[] args) {
 		return Snapshots.stringArray(Snapshots.keysOf(args.length > 0 ? ScratchCast.toString(args[0]) : ""));
+	}
+
+	/**
+	 * 侧边记分板快照：标题 + 行文本 + 右侧分数列，顺序即屏幕从上到下。
+	 *
+	 * <p>读的是客户端已经收到的计分板数据，不发包、不改连接状态。行文本已拼接队伍前后缀
+	 * 并剥离 {@code §} 格式码，脚本拿到的就是人眼看到的那一行。</p>
+	 *
+	 * <p>取舍与原版 {@code InGameHud} 的 sidebar 绘制保持一致：先丢掉 {@code #} 开头的
+	 * 占位行，再按「分数降序 + owner 字典序」排，最后只留前 15 行。少任何一步，
+	 * 「第 N 行」都会与屏幕错位——原始集合是 HashMap 顺序，且原版只画 15 行。</p>
+	 *
+	 * <p>拿不到的情形：服务器用图形画面板（地图画、隐形实体、自定义贴图）时，文本层
+	 * 没有对应数据；这里只覆盖原版 sidebar。</p>
+	 */
+	public static JsonObject scoreboardSnapshot(MinecraftClient client) {
+		JsonObject out = new JsonObject();
+		out.addProperty("title", "");
+		JsonArray lines = new JsonArray();
+		JsonArray scores = new JsonArray();
+		out.add("lines", lines);
+		out.add("scores", scores);
+		if (client == null || client.world == null) {
+			return out;
+		}
+		Scoreboard board = client.world.getScoreboard();
+		ScoreboardObjective objective = board.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
+		if (objective == null) {
+			return out;
+		}
+		out.addProperty("title", plainText(objective.getDisplayName()));
+		List<ScoreboardEntry> entries = new ArrayList<>(board.getScoreboardEntries(objective));
+		entries.removeIf(ScoreboardEntry::hidden);
+		entries.sort(Comparator.comparingInt(ScoreboardEntry::value).reversed()
+				.thenComparing(ScoreboardEntry::owner, String.CASE_INSENSITIVE_ORDER));
+		int shown = Math.min(entries.size(), SIDEBAR_LINES);
+		for (int i = 0; i < shown; i++) {
+			ScoreboardEntry entry = entries.get(i);
+			lines.add(boardLine(board, entry));
+			scores.add(entry.value());
+		}
+		return out;
+	}
+
+	/** 一行 sidebar：队伍前缀 + 显示名 + 队伍后缀，剥掉格式码。 */
+	private static String boardLine(Scoreboard board, ScoreboardEntry entry) {
+		Text name = entry.display();
+		if (name == null) {
+			name = Text.literal(entry.owner());
+		}
+		Team team = board.getTeam(entry.owner());
+		// decorateName 就是原版拼队伍前后缀的那一步（含样式合并），这里只要纯文本
+		String text = team == null ? name.getString() : team.decorateName(name).getString();
+		return stripFormatting(text);
+	}
+
+	private static String plainText(Text text) {
+		return text == null ? "" : stripFormatting(text.getString());
+	}
+
+	/**
+	 * 剥掉 {@code §} 格式码（含 {@code §x§R§R§G§G§B§B} 十六进制色）。
+	 *
+	 * <p>包级可见：纯字符串处理，测试源集直接验证（见 ScoreboardTextTest）。</p>
+	 *
+	 * <p>负空格等自定义字体的偏移字符不是格式码，必须保留——它们是文字排版的一部分。</p>
+	 */
+	static String stripFormatting(String text) {
+		if (text == null || text.isEmpty() || text.indexOf('\u00a7') < 0) {
+			return text == null ? "" : text;
+		}
+		StringBuilder out = new StringBuilder(text.length());
+		for (int i = 0; i < text.length(); i++) {
+			char c = text.charAt(i);
+			if (c == '\u00a7' && i + 1 < text.length()) {
+				i++;
+				continue;
+			}
+			out.append(c);
+		}
+		return out.toString();
+	}
+
+	/** 记分板全量快照（标题 + 行数组），同一 tick 内只采一次。 */
+	private static JsonObject scoreboardCached(ScriptContext ctx) {
+		return (JsonObject) ctx.cached("scoreboard", () -> scoreboardSnapshot(client(ctx)));
+	}
+
+	private static Object scoreboardJson(ScriptContext ctx, Object[] args) {
+		return JsonText.stringify(scoreboardCached(ctx));
+	}
+
+	private static Object scoreboardTitle(ScriptContext ctx, Object[] args) {
+		return scoreboardCached(ctx).get("title").getAsString();
+	}
+
+	private static Object scoreboardCount(ScriptContext ctx, Object[] args) {
+		return scoreboardCached(ctx).getAsJsonArray("lines").size();
+	}
+
+	/**
+	 * 第 N 行的某个字段（1 基，对应屏幕从上往下数）。
+	 *
+	 * <p>FIELD 两档：text = 左侧文本；score = 右侧分数列。服务端把分数列隐藏时，
+	 * score 只是排序用的占位值，没有显示意义——判断面板内容请用 text。</p>
+	 *
+	 * <p>越界给空串，脚本据此判断面板是否就绪。</p>
+	 */
+	private static Object scoreboardLine(ScriptContext ctx, Object[] args) {
+		JsonObject board = scoreboardCached(ctx);
+		JsonArray lines = board.getAsJsonArray("lines");
+		int index = args.length > 0 ? (int) Math.floor(ScratchCast.toNumber(args[0])) : 1;
+		if (index < 1 || index > lines.size()) {
+			return "";
+		}
+		String field = args.length > 1
+				? ScratchCast.toString(args[1]).trim().toLowerCase(Locale.ROOT) : "text";
+		if ("score".equals(field)) {
+			return board.getAsJsonArray("scores").get(index - 1).getAsInt();
+		}
+		return lines.get(index - 1).getAsString();
+	}
+
+	/** 第一个包含关键字的行（自上而下）；未命中给空串。 */
+	private static Object scoreboardMatch(ScriptContext ctx, Object[] args) {
+		String keyword = args.length > 0 ? ScratchCast.toString(args[0]) : "";
+		if (keyword.isEmpty()) {
+			return "";
+		}
+		for (var line : scoreboardCached(ctx).getAsJsonArray("lines")) {
+			String text = line.getAsString();
+			if (text.contains(keyword)) {
+				return text;
+			}
+		}
+		return "";
 	}
 
 	/** 在线玩家快照：uuid / 名称 / 延迟 / 游戏模式。顺序由服务端给出（tab 列表顺序）。 */

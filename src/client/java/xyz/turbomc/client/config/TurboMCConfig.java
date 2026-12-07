@@ -114,10 +114,13 @@ public final class TurboMCConfig {
 	 * 只在「失焦 + 因失焦弹出的暂停界面」这一种组合下自动关掉菜单，玩家自己按 ESC
 	 * 的暂停不受影响。</p>
 	 *
-	 * <p>默认关：它改了原版行为，不该在玩家没要求时生效。远程会话期间无论这项
-	 * 开不开，都会临时压住失焦暂停（见 {@code TurboMCClient}）。</p>
+	 * <p>默认开：开发脚本时经常要切到浏览器或编辑器，一失焦脚本就停会看起来像
+	 * 「积木没生效」。它只在「失焦 + 因失焦弹出的暂停界面」这一种组合下自动关掉菜单，
+	 * 玩家自己按 ESC 的暂停不受影响；不想改变原版行为时可以关掉。</p>
+	 *
+	 * <p>远程会话期间无论这项开不开，都会临时压住失焦暂停（见 {@code TurboMCClient}）。</p>
 	 */
-	public Boolean keepRunningWhenUnfocused = false;
+	public Boolean keepRunningWhenUnfocused = true;
 
 	/**
 	 * HUD 上同时显示几句「说 / 思考」气泡（1～6）。空值按 3 处理。
@@ -189,9 +192,21 @@ public final class TurboMCConfig {
 		return autoReload == null || autoReload;
 	}
 
-	/** 失焦不暂停开关的有效值（空值按关）。 */
+	/** 聊天最小间隔的有效值（tick），钳到 1–20；面板与发送侧共用这一份钳制。 */
+	public int chatIntervalTicksValue() {
+		Integer value = chatIntervalTicks;
+		return value == null ? 3 : Math.max(1, Math.min(20, value));
+	}
+
+	/** 单条聊天最多切几段，钳到 1–16；面板与发送侧共用这一份钳制。 */
+	public int chatMaxSegmentsValue() {
+		Integer value = chatMaxSegments;
+		return value == null ? 8 : Math.max(1, Math.min(16, value));
+	}
+
+	/** 失焦不暂停开关的有效值（空值按开，与默认值一致）。 */
 	public boolean shouldKeepRunningWhenUnfocused() {
-		return Boolean.TRUE.equals(keepRunningWhenUnfocused);
+		return keepRunningWhenUnfocused == null || keepRunningWhenUnfocused;
 	}
 
 	/** 热重载间隔的有效值：钳到 0.5–30 秒，避免配成 0 时每 tick 扫目录。 */
@@ -310,10 +325,12 @@ public final class TurboMCConfig {
 	 * 服务端消息通道上，关键词读不出来的帽子是否也触发。
 	 *
 	 * <p>「读不出来」指关键词为空，或槽里接的是复合表达式（直接接变量会被求值）。
-	 * 默认关：这个通道混着插件广告、加入离开、抢购倒计时，放行等于每条广告都把脚本拉起来。
-	 * 需要「任意匹配」语义时再打开。</p>
+	 * 默认开：代理服把玩家聊天包成 system 消息后，关键词常常读不出来；
+	 * 关掉会让「当聊天包含（空）」在这类服务器上完全不触发。
+	 * 代价是该通道混着插件广告、加入离开与倒计时，放行意味着这些消息也会拉起脚本——
+	 * 想回到严格匹配时把这项关掉即可。</p>
 	 */
-	public boolean chatServerAnyMatch = false;
+	public boolean chatServerAnyMatch = true;
 	/**
 	 * 死亡后自动重生（不需要写脚本）。
 	 *
@@ -388,6 +405,17 @@ public final class TurboMCConfig {
 	public Dev dev = new Dev();
 
 	/**
+	 * 配置段 {@code unattended}：无人值守（无头部署）的自愈策略。
+	 *
+	 * <p><b>启动不在这里</b>：「进世界自动跑」由 {@code scriptEngineEnabled=true} +
+	 * {@code disableEngineOnExit=false} 这两项既有配置完成，本段只负责「出事之后没人按 F6」
+	 * 的那部分——脚本自己调「停止全部」、工程读不出来、运行期抛异常。</p>
+	 *
+	 * <p>默认关闭：普通玩家有键盘，出问题按一次 F6 就够了，不需要自动重启。</p>
+	 */
+	public Unattended unattended = new Unattended();
+
+	/**
 	 * 配置段 {@code ai}。
 	 *
 	 * <p>字段全用包装类型：缺失与 0 必须能区分——{@code temperature = 0} 是合法值
@@ -444,6 +472,47 @@ public final class TurboMCConfig {
 		public String token = "";
 		/** Origin 白名单；空表示用 {@link TurboMCConfig#DEFAULT_DEV_ORIGINS}。 */
 		public List<String> allowedOrigins = new ArrayList<>();
+		/**
+		 * 无头判定方式：{@code auto}（默认，真去检测）/ {@code always} / {@code never}。
+		 *
+		 * <p>{@code always} 给「判不出来」的启动器兜底；{@code never} 给误判的人关掉。
+		 * 判据见 {@code HeadlessDetect}——GL 上下文与版本、窗口尺寸，不是按类名猜。</p>
+		 */
+		public String headlessDetect = "auto";
+		/**
+		 * 检测到无头时是否自动开远程桥（只在本进程内生效，不写 {@link #enabled}）。
+		 *
+		 * <p>面板是唯一能改配置的地方，而面板又要求远程桥已开——这一步只能由代码替用户做。
+		 * 不写盘是刻意的：写了就把「这次跑在无头下」变成「以后永远开端口」。</p>
+		 */
+		public Boolean autoEnableOnHeadless = true;
+	}
+
+	/**
+	 * 配置段 {@code unattended}：无人值守的自愈策略（无头部署用）。
+	 *
+	 * <p>字段用包装类型，缺字段时回退到「关」与默认配额，与其它段的处理一致。</p>
+	 */
+	public static final class Unattended {
+		/** 是否启用自愈。默认关：有键盘时按一次 F6 比自动重启更可控。 */
+		public Boolean enabled = false;
+		/**
+		 * 显式指定要运行的包（文件名或去扩展名的显示名）。
+		 *
+		 * <p>空表示沿用 {@code packages/index.json} 里的 {@code active}。多机分发时各机跑
+		 * 不同脚本，就不能依赖「上一次在界面里选中了哪个」。</p>
+		 */
+		public String pack = "";
+		/**
+		 * 脚本自己调「停止全部」后的处理：{@code stop}（默认，停住等人工）或 {@code restart}。
+		 *
+		 * <p>默认 {@code stop}：脚本主动停多半是意图结束，自动重启会变成「启动即停」的死循环。</p>
+		 */
+		public String onHalt = "stop";
+		/** 连续重启上限；超过即放弃并留日志，避免启动即崩的忙等。 */
+		public Integer maxRestarts = 3;
+		/** 重启退避（毫秒）。 */
+		public Integer backoffMs = 5000;
 	}
 
 	/**
@@ -484,6 +553,56 @@ public final class TurboMCConfig {
 	 */
 	public boolean shouldDisableEngineOnExit() {
 		return disableEngineOnExit == null || disableEngineOnExit;
+	}
+
+	/** 无头判定方式，只认 {@code auto} / {@code always} / {@code never}，其余按 auto。 */
+	public String headlessDetectMode() {
+		String value = dev == null || dev.headlessDetect == null
+				? ""
+				: dev.headlessDetect.trim().toLowerCase(java.util.Locale.ROOT);
+		if ("always".equals(value) || "never".equals(value)) {
+			return value;
+		}
+		return "auto";
+	}
+
+	/** 检测到无头时是否自动开远程桥；缺字段按「是」。 */
+	public boolean shouldAutoEnableOnHeadless() {
+		return dev == null || dev.autoEnableOnHeadless == null || dev.autoEnableOnHeadless;
+	}
+
+	/** 无人值守自愈是否启用；缺该段或字段时按「关」处理。 */
+	public boolean unattendedEnabled() {
+		return unattended != null && Boolean.TRUE.equals(unattended.enabled);
+	}
+
+	/** 显式指定的包名（文件名或显示名）；空表示沿用 {@code active}。 */
+	public String unattendedPack() {
+		return unattended == null || unattended.pack == null ? "" : unattended.pack.trim();
+	}
+
+	/** 脚本调「停止全部」后是否自动重启；只有显式写 {@code restart} 才算，其余按停住处理。 */
+	public boolean unattendedRestartOnHalt() {
+		return unattended != null && unattended.onHalt != null
+				&& "restart".equalsIgnoreCase(unattended.onHalt.trim());
+	}
+
+	/** 连续重启上限：钳到 1–20。0 或负数会让自愈等于关闭，不如直接关总开关。 */
+	public int unattendedMaxRestarts() {
+		Integer value = unattended == null ? null : unattended.maxRestarts;
+		if (value == null) {
+			return 3;
+		}
+		return Math.max(1, Math.min(20, value));
+	}
+
+	/** 重启退避（毫秒）：钳到 500–300000，避免配置成 0 时变成每 tick 重启。 */
+	public int unattendedBackoffMs() {
+		Integer value = unattended == null ? null : unattended.backoffMs;
+		if (value == null) {
+			return 5_000;
+		}
+		return Math.max(500, Math.min(300_000, value));
 	}
 
 	/** HUD 水平位置百分比（0–100）。 */
@@ -611,10 +730,11 @@ public final class TurboMCConfig {
 		 * 水平到达半径（格）。
 		 *
 		 * <p>玩家与路径终点格中心的水平距离小于它即判到达。调大提前停步，
-		 * 调小容易出现「差一点点永远判不到」。默认 0.6 比节点推进阈值宽，
-		 * 是为了避免两个判定打架。</p>
+		 * 调小容易出现「差一点点永远判不到」。默认 0.3 比节点推进阈值 0.35 略窄：
+		 * 到达判定更严格，终点更贴近目标格中心；代价是终点附近可能需要多走一小段。
+		 * 与 {@link #nodeReach}、{@link #accuracy} 是一组参数，不要各调各的。</p>
 		 */
-		public Double arriveHorizontal = 0.6;
+		public Double arriveHorizontal = 0.3;
 
 		/**
 		 * 垂直到达容差（格）。
@@ -632,16 +752,19 @@ public final class TurboMCConfig {
 		 * R = 速度 ÷ 角速度 ≈ 4.317 ÷ 4.19 ≈ 1.03 格，目标落在 1 格附近且需要大角度时
 		 * 角色会绕着目标转圈，永远进不了这个阈值。所以这两个值不要各调各的。</p>
 		 */
-		public Double nodeReach = 0.5;
+		public Double nodeReach = 0.35;
 
 		/**
 		 * A\* 到达容差（曼哈顿距离，格）。
 		 *
 		 * <p><b>不是节点粒度，也不减少搜索量</b>：只决定 A\* 在哪里停。
-		 * 1 表示终点必须落在目标格六个紧邻面之一；0 表示必须正好是目标格；
+		 * 0 表示必须正好是目标格；1 表示允许落到目标格六个紧邻面之一；
 		 * 2 会让终点停在离目标两格处，与「走向精确坐标」的语义冲突。</p>
+		 *
+		 * <p>默认 0：终点必须是目标格本身，配合 0.3 的到达半径做精确落点。
+		 * 代价是复杂地形下更容易出现「无路可走」，此时走一段算一段的分段接近会接手。</p>
 		 */
-		public Integer accuracy = 1;
+		public Integer accuracy = 0;
 
 		/**
 		 * 站定转向阈值（度）：朝向偏差大于它就先站定转身，否则边走边转。
@@ -651,8 +774,8 @@ public final class TurboMCConfig {
 		 */
 		public Double standTurnDeg = 30.0;
 
-		/** A\* 搜索强度档位，映射到每格节点预算。 */
-		public PathEffort effort = PathEffort.NORMAL;
+		/** A\* 搜索强度档位，映射到每格节点预算；默认「重量」= 复杂地形一次算通。 */
+		public PathEffort effort = PathEffort.HEAVY;
 
 		/**
 		 * 最远目标距离（格）。
@@ -667,7 +790,7 @@ public final class TurboMCConfig {
 	/** 水平到达半径（格），钳制到 0.30–1.20。 */
 	public double pathArriveHorizontal() {
 		Double value = pathing.arriveHorizontal;
-		return value == null ? 0.6 : clamp(value, 0.30, 1.20);
+		return value == null ? 0.3 : clamp(value, 0.30, 1.20);
 	}
 
 	/** 垂直到达容差（格），钳制到 0.50–0.90。 */
@@ -683,13 +806,13 @@ public final class TurboMCConfig {
 	 */
 	public double pathNodeReach() {
 		Double value = pathing.nodeReach;
-		return value == null ? 0.5 : clamp(value, 0.35, 0.60);
+		return value == null ? 0.35 : clamp(value, 0.35, 0.60);
 	}
 
 	/** A\* 到达容差（格），钳制到 0–2。 */
 	public int pathAccuracy() {
 		Integer value = pathing.accuracy;
-		return value == null ? 1 : Math.max(0, Math.min(2, value));
+		return value == null ? 0 : Math.max(0, Math.min(2, value));
 	}
 
 	/** 站定转向阈值（度），钳制到 20–60。 */
@@ -698,10 +821,10 @@ public final class TurboMCConfig {
 		return value == null ? 30.0 : clamp(value, 20.0, 60.0);
 	}
 
-	/** 搜索强度档位；缺字段按 {@link PathEffort#NORMAL}。 */
+	/** 搜索强度档位；缺字段按 {@link PathEffort#HEAVY}。 */
 	public PathEffort pathEffort() {
 		PathEffort value = pathing.effort;
-		return value == null ? PathEffort.NORMAL : value;
+		return value == null ? PathEffort.HEAVY : value;
 	}
 
 	/** 每格节点预算，由 {@link #pathEffort()} 映射。 */
@@ -788,6 +911,10 @@ public final class TurboMCConfig {
 		}
 		if (pathing == null) {
 			pathing = new Pathing();
+		}
+		if (unattended == null) {
+			// 旧配置文件没有这一段：Gson 会留 null，而 getter 里直接读了字段
+			unattended = new Unattended();
 		}
 		if (blockedKeys == null) {
 			blockedKeys = new ArrayList<>(DEFAULT_BLOCKED_KEYS);

@@ -32,7 +32,7 @@ import java.util.Set;
  * 漏一个就是静默返回 null 或旧路径。直接调 {@link PathNodeNavigator} 则参数直给，
  * 没有隐式状态。</p>
  *
- * <p>节点预算按距离给：{@code 距离 × 每格预算}（档位默认 14），clamp 到 [128, 3000]。原版生物用的是
+ * <p>节点预算按距离给：{@code 距离 × 每格预算}（档位默认 60），clamp 到 [128, 5000]。原版生物用的是
  * {@code FOLLOW_RANGE × 16 ≈ 560}，那是固定值、与目标远近无关；这里按距离缩放，
  * 近距离不至于吃掉整帧，远距离也不会在半途撞顶。参考实现的预算直接等于直线距离，
  * 绕行时容易撞顶并静默返回半截路径。</p>
@@ -60,13 +60,19 @@ public final class PathPlanner {
 	private static final int SPAN_MIN = 48;
 	private static final int SPAN_MAX = 200;
 	/**
-	 * 节点预算 = 距离 × {@code pathBudgetPerBlock()}，clamp 到 [128, 3000]。
+	 * 节点预算 = 距离 × {@code pathBudgetPerBlock()}，clamp 到 [128, 5000]。
 	 *
-	 * <p>每格预算来自配置里的搜索强度档位（默认 14）。上下限保持固定：
-	 * 低于 128 时近距离直线都会撞顶，高于 3000 单帧规划耗时不可控。</p>
+	 * <p>每格预算来自配置里的搜索强度档位（默认 60）。下限 128 保证近距离直线不会
+	 * 撞顶；上限 5000 是「还能接受一次二三十毫秒」的经验值，再高单帧规划就不可控了。</p>
 	 */
 	private static final int BUDGET_MIN = 128;
-	private static final int BUDGET_MAX = 3000;
+	/**
+	 * 预算上限。3000 曾经是「单帧可控」的经验线；调到 5000 是有意的：
+	 * 重度档 60/格 在 84 格内都能拿到真实增量，代价是中距离复杂地形可能出现
+	 * 20–30 ms 的单次规划。规划不是每 tick 跑（见 {@code PathFollower} 的重算时机），
+	 * 所以代价是一次偶发顿挫，不是持续掉帧。
+	 */
+	private static final int BUDGET_MAX = 5000;
 	/** 单帧预算告警线：超过它说明这一帧会明显掉帧，需要复核参数。 */
 	private static final long SLOW_PLAN_MS = 15L;
 
@@ -239,7 +245,7 @@ public final class PathPlanner {
 	 * 目标格明显不是"能站的地方"时给一条日志。
 	 *
 	 * <p>路线 B 直接调 {@link PathNodeNavigator}，<b>没有</b> {@code MobNavigation.retargetToSolidBlock}
-	 * 那一步"目标在空中时向下吸附"。但到达判定用的是曼哈顿距离（配置项 {@code pathAccuracy}，默认 1），
+	 * 那一步"目标在空中时向下吸附"。但到达判定用的是曼哈顿距离（配置项 {@code pathAccuracy}，默认 0），
 	 * 所以 y 偏 1 格时相邻格仍算命中，偏 2 格以上才真的够不着。
 	 * 这里刻意<b>不改目标</b>（y 由脚本作者给定，静默改掉更难查），只在日志里点明位置。</p>
 	 */

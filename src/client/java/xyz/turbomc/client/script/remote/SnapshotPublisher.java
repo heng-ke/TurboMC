@@ -152,6 +152,10 @@ public final class SnapshotPublisher {
 		snap.add("worldInfo", WorldQueries.worldSnapshot(client));
 		snap.add("players", WorldQueries.playersSnapshot(client));
 
+		// 侧边记分板：服务器把倒计时/金币/阶段写在 sidebar 上，文本层可直接读。
+		// 图形化面板（地图画、隐形实体）不在覆盖范围内，读不到时 title 与 lines 为空。
+		snap.add("scoreboard", WorldQueries.scoreboardSnapshot(client));
+
 		// 聊天与 AI：reporter 同步求值，只能读快照。
 		// history 是环形缓冲的拷贝（最多 ChatState.CAPACITY 条），last 就是最新一条
 		JsonObject chat = new JsonObject();

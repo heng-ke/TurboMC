@@ -54,7 +54,7 @@
   "config.turbomc.pathing.stand_turn_deg": "Stand-and-turn threshold (degrees)",
   "config.turbomc.pathing.stand_turn_deg.tooltip": "Above this heading error the player stops to turn, otherwise turns while walking (20-60, default 30).",
   "config.turbomc.pathing.effort": "Search effort",
-  "config.turbomc.pathing.effort.tooltip": "How many A* nodes may be expanded, scaled by target distance (8 / 14 / 22 per block)",
+  "config.turbomc.pathing.effort.tooltip": "How many A* nodes may be expanded, scaled by target distance (20 / 40 / 60 per block)",
   "config.turbomc.pathing.effort.light": "Light",
   "config.turbomc.pathing.effort.normal": "Normal",
   "config.turbomc.pathing.effort.heavy": "Heavy",

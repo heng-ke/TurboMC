@@ -19,6 +19,7 @@ import java.util.Base64;
 import java.util.UUID;
 import xyz.turbomc.TurboMC;
 import xyz.turbomc.client.config.TurboMCConfig;
+import xyz.turbomc.client.detect.HeadlessDetect;
 import xyz.turbomc.client.mixin.MinecraftClientAccessor;
 import xyz.turbomc.client.script.ScriptEngine;
 import xyz.turbomc.client.script.action.ScriptKeys;
@@ -51,6 +52,9 @@ public class TurboMCClient implements ClientModInitializer {
 
 	/** 远程会话期间被临时改成 false 的「失焦暂停」原值；null 表示当前没改过。 */
 	private Boolean pauseOnLostFocusBackup;
+
+	/** 无头自动开桥的提示只打一次，避免每 tick 刷日志。 */
+	private boolean autoDevLogged;
 	@Override
 	public void onInitializeClient() {
 		// 客户端配置在初始化阶段加载，保证后续所有客户端功能都读到同一份数据。
@@ -207,7 +211,7 @@ public class TurboMCClient implements ClientModInitializer {
 	 * 默认关闭，所以对普通玩家这条路径永远只是两次布尔比较。</p>
 	 */
 	private void syncRemoteBridge() {
-		boolean wanted = TurboMCConfig.get().remoteEnabled();
+		boolean wanted = TurboMCConfig.get().remoteEnabled() || autoDev();
 		boolean running = RemoteBridge.get().running();
 		if (wanted && !running) {
 			// 动作表与积木注册都在 init 里：远程会话可能先于引擎启动（玩家没按 F6），
@@ -217,6 +221,30 @@ public class TurboMCClient implements ClientModInitializer {
 		} else if (!wanted && running) {
 			RemoteBridge.get().stop();
 		}
+	}
+
+	/**
+	 * 无头环境下替用户把远程桥打开。
+	 *
+	 * <p>无头部署没有 F6、没有 ModMenu，而浏览器面板是唯一能改配置的地方——面板又要求
+	 * {@code dev.enabled} 已开。这是自举的，只能由代码做一次。</p>
+	 *
+	 * <p><b>只影响本进程</b>：不写 {@code dev.enabled}，否则「这次跑在无头下」会变成
+	 * 「以后永远开端口」。绑定地址沿用 {@code dev.bindAddress}（跨机场景正依赖这一点），
+	 * 所以地址填 {@code 0.0.0.0} 时同样会对外监听，令牌仍是唯一准入控制。</p>
+	 */
+	private boolean autoDev() {
+		TurboMCConfig config = TurboMCConfig.get();
+		if (!config.shouldAutoEnableOnHeadless() || HeadlessDetect.autoSuppressed()
+				|| !HeadlessDetect.headless()) {
+			return false;
+		}
+		if (!autoDevLogged) {
+			autoDevLogged = true;
+			TurboMC.LOGGER.info("[dev] 检测到无头环境，自动开启远程桥"
+					+ "（仅本进程；监听地址沿用 dev.bindAddress，实际地址见下一行 [remote] 监听日志）");
+		}
+		return true;
 	}
 
 	/**
@@ -271,38 +299,18 @@ public class TurboMCClient implements ClientModInitializer {
 		syncRemoteBridge();
 
 		while (toggleScriptKey.wasPressed()) {
-			// 远程会话期间内 VM 已让位：此时翻开关不会真的启动，反而让 HUD 与浏览器侧对不上
-			if (ScriptEngine.get().status() == ScriptEngine.Status.REMOTE) {
-				if (client.player != null) {
-					client.player.sendMessage(
-							Text.translatable("message.turbomc.remote_busy"), true);
-				}
+			// 语义全部收敛在 toggleFromHost()：远程面板走同一个入口。
+			// 两处各写一遍必然漂移——DEF-02（「停止全部」要按两次 F6）就是漂移的产物。
+			ScriptEngine.ToggleResult result = ScriptEngine.get().toggleFromHost();
+			if (client.player == null) {
 				continue;
 			}
-			// 「停止全部」后 HUD 写的是「按 F6 重新开启」，那这一下就必须直接重开：
-			// 此时开关本来就是 true，走下面的反转只会先把引擎关掉，玩家要按两次（DEF-02）
-			if (ScriptEngine.get().resumeFromHalt()) {
-				if (client.player != null) {
-					client.player.sendMessage(
-							Text.translatable("message.turbomc.script_on"), true);
-				}
-				continue;
-			}
-			boolean enabled = !TurboMCConfig.get().scriptEngineEnabled;
-			TurboMCConfig.get().scriptEngineEnabled = enabled;
-			TurboMCConfig.save();
-			TurboMC.LOGGER.info("[script] 开关切换为 {}", enabled);
-			if (enabled) {
-				// 只改配置复位不了两个闩锁：工程读取失败留下的 healthy=false，
-				// 以及「停止全部」留下的 halted=true。后者会让 tick 直接返回，
-				// 表现为「F6 打开了，但脚本一动不动」。
-				ScriptEngine.get().restart();
-			}
-			if (client.player != null) {
-				client.player.sendMessage(
-						Text.translatable(enabled ? "message.turbomc.script_on" : "message.turbomc.script_off"),
-						true);
-			}
+			Text message = switch (result) {
+				case REJECTED_REMOTE -> Text.translatable("message.turbomc.remote_busy");
+				case RESUMED, ON -> Text.translatable("message.turbomc.script_on");
+				case OFF -> Text.translatable("message.turbomc.script_off");
+			};
+			client.player.sendMessage(message, true);
 		}
 
 		while (openPacksKey.wasPressed()) {

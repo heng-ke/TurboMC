@@ -3193,6 +3193,40 @@ const BLOCK_TABLE = [
 						text: T('online players snapshot', '在线玩家快照')
 					},
 					{
+						opcode: 'scoreboardTitle',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('scoreboard title', '记分板标题')
+					},
+					{
+						opcode: 'scoreboardCount',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('scoreboard line count', '记分板行数')
+					},
+					{
+						opcode: 'scoreboardLine',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('scoreboard line [N] [FIELD]', '记分板第 [N] 行的 [FIELD]'),
+						argOrder: ['N', 'FIELD'],
+						arguments: {
+							N: {type: Scratch.ArgumentType.NUMBER, defaultValue: 1},
+							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'text', menu: 'scoreboardField'}
+						}
+					},
+					{
+						opcode: 'scoreboardMatch',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('scoreboard line containing [KEYWORD]', '记分板含 [KEYWORD] 的行'),
+						argOrder: ['KEYWORD'],
+						arguments: {
+							KEYWORD: {type: Scratch.ArgumentType.STRING, defaultValue: '金币'}
+						}
+					},
+					{
+						opcode: 'scoreboardJson',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('scoreboard snapshot', '记分板快照')
+					},
+					{
 						opcode: 'worldJson',
 						blockType: Scratch.BlockType.REPORTER,
 						text: T('world snapshot', '世界快照')
@@ -4039,12 +4073,18 @@ const BLOCK_TABLE = [
 							{text: T('entity (list item)', '实体（列表项）'), value: 'entity'},
 							{text: T('item entry', '物品条目'), value: 'item'},
 							{text: T('screen', '界面'), value: 'screen'},
+							{text: T('screen widgets', '界面控件'), value: 'gui'},
 							{text: T('block', '方块'), value: 'block'},
 							{text: T('block entity', '方块实体'), value: 'block_entity'},
 							{text: T('world', '世界'), value: 'world'},
 							{text: T('online players (list item)', '在线玩家（列表项）'), value: 'players'},
 							{text: T('area scan', '区域扫描'), value: 'scan'},
+							{text: T('scoreboard', '侧边记分板'), value: 'scoreboard'},
 							{text: T('chat history', '聊天历史'), value: 'chat'}
+					]},
+					scoreboardField: {acceptReporters: false, items: [
+							{text: T('text', '文本'), value: 'text'},
+							{text: T('score', '分数'), value: 'score'}
 					]},
 					screenKind: {acceptReporters: false, items: [
 							{text: T('container', '容器'), value: 'container'},
@@ -4251,6 +4291,11 @@ const BLOCK_TABLE = [
 		frontBlock(args, util) { return this.__tmc('turbomc_frontBlock', [], 'reporter', function () { return 'minecraft:air'; }, util); }
 		aimPos(args, util) { return this.__tmc('turbomc_aimPos', [args.AXIS], 'reporter', function () { return 0; }, util); }
 		playersJson(args, util) { return this.__tmc('turbomc_playersJson', [], 'reporter', function () { return '[]'; }, util); }
+		scoreboardTitle(args, util) { return this.__tmc('turbomc_scoreboardTitle', [], 'reporter', function () { return ''; }, util); }
+		scoreboardCount(args, util) { return this.__tmc('turbomc_scoreboardCount', [], 'reporter', function () { return 0; }, util); }
+		scoreboardLine(args, util) { return this.__tmc('turbomc_scoreboardLine', [args.N, args.FIELD], 'reporter', function () { return ''; }, util); }
+		scoreboardMatch(args, util) { return this.__tmc('turbomc_scoreboardMatch', [args.KEYWORD], 'reporter', function () { return ''; }, util); }
+		scoreboardJson(args, util) { return this.__tmc('turbomc_scoreboardJson', [], 'reporter', function () { return '{"title":"","lines":[],"scores":[]}'; }, util); }
 		worldJson(args, util) { return this.__tmc('turbomc_worldJson', [], 'reporter', function () { return '{"time":0,"day":1,"moon_phase":0,"raining":false,"thundering":false,"dimension":"","biome":"","light":0}'; }, util); }
 		scanJson(args, util) { return this.__tmc('turbomc_scanJson', [args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2, args.LIMIT], 'reporter', function () { return '{"x1":0,"y1":0,"z1":0,"x2":0,"y2":0,"z2":0,"truncated":false,"blocks":[]}'; }, util); }
 		queryBlockVar(args, util) { return this.__tmcIntoVar('turbomc_blockAt', [args.X, args.Y, args.Z], args.VAR, util); }
@@ -5820,8 +5865,14 @@ function installRemote(Scratch, ext, meta) {
 	const RECONNECT_MS = 3000;
 	/** 单个调用最长等待；动作自身的上限更短，这里是「绝不永挂」的兜底。 */
 	const CALL_TIMEOUT_MS = 60000;
-	/** 扩展期望的快照字段版本；与客户端 RemoteProtocol.SNAPSHOT_SCHEMA 必须一致。 */
-	const SNAP_SCHEMA = 7;
+	/**
+	 * 扩展期望的快照字段版本。
+	 *
+	 * <p>只作为兜底：正常路径用握手下发的 {@code snapshotSchema}（服务端是唯一事实源）。
+	 * 硬编码一份副本时，服务端抬版本而扩展忘改，就会在状态行里永久报一条假警告，
+	 * 把真正的「扩展过旧」提示淹掉。</p>
+	 */
+	const SNAP_SCHEMA = 8;
 	/**
 	 * 协议版本；与客户端 RemoteProtocol.VERSION 必须一致。
 	 * v2 起 hello 必须带 key，服务端不再接受无令牌连接。
@@ -5843,6 +5894,10 @@ function installRemote(Scratch, ext, meta) {
 		pending: new Map(),
 		snapshot: null,
 		lastSnapAt: 0,
+		/** 最近一次收到**任意**服务端消息的时刻：连接活性的唯一判据（见 staleMs）。 */
+		lastServerAt: 0,
+		/** 握手下发的期望快照版本；未握手时为 0，读取一律走 expectedSchema()。 */
+		expectedSchema: 0,
 		reconnectTimer: null,
 		reconnectWanted: false,
 		panel: null,
@@ -5851,6 +5906,12 @@ function installRemote(Scratch, ext, meta) {
 		lastHat: '',
 		/** 状态文字节点：快照只改这里的 textContent，不重建整个面板（见 refreshStatus）。 */
 		panelStatus: null,
+		/** 输入框聚焦期间被丢弃的渲染请求；失焦时补一次，见 schedulePanelRender。 */
+		panelRenderPending: false,
+		/** 同步缓存 config_state 回执里的生效级别，供面板显示「立即生效 / 需重启」。 */
+		lastGrade: '',
+		/** 控制面板当前页（engine / recover / remote / ai）；切页不重连、不影响引擎。 */
+		controlPage: 'engine',
 		/** 上一次渲染面板时的连接状态，用来判断要不要重建控件。 */
 		panelConnected: null,
 		missingReporters: new Set(),
@@ -5858,12 +5919,22 @@ function installRemote(Scratch, ext, meta) {
 		viewError: '',
 		/** 握手被拒的原因（认证/版本）；非空时状态行显示它，并且不再自动重连 */
 		authError: '',
+		/** 连不上的原因（混合内容、沙箱、地址拼错）；与 authError 分开显示 */
+		connectError: '',
 		/** 已经发出取帧请求、还没收到图 */
 		framePending: false,
 		/** 连续推流中 */
 		streaming: false,
 		/** 上一帧还在解码：解码跟不上时丢弃新帧，避免堆一队待解码的 URL */
 		frameBusy: false,
+		/** 控制会话：服务端推来的引擎状态（engine_state.state） */
+		engineState: null,
+		/** 控制会话：服务端推来的配置全量值（config_state.values） */
+		configValues: null,
+		/** 控制会话：最近一次操作失败的原因 */
+		controlError: '',
+		/** 面板重建的合并计时器：一帧内多次状态变化只重建一次 */
+		panelRenderTimer: null,
 		/** 最近一帧的到达时刻与字节数，状态行显示用 */
 		lastFrameAt: 0,
 		lastFrameSize: 0,
@@ -5884,6 +5955,9 @@ function installRemote(Scratch, ext, meta) {
 	function loadConfig() {
 		const fallback = {
 			address: '127.0.0.1', port: 35671, key: '', name: '', autoReconnect: true,
+			// 会话模式：drive = 浏览器侧当主 VM（原来的调试形态）；
+			// control = 只改配置、控启停，游戏内 VM 继续跑（无头部署用这个）
+			mode: 'drive',
 			// 画面参数：宽度是「期望值」，实际输出受降采样整除约束（见 StreamPublisher）
 			width: 960, fps: 5,
 			panelX: null, panelY: null
@@ -5903,6 +5977,7 @@ function installRemote(Scratch, ext, meta) {
 				name: parsed.name || '',
 				width: Number(parsed.width) || fallback.width,
 				fps: Number(parsed.fps) || fallback.fps,
+				mode: parsed.mode === 'control' ? 'control' : 'drive',
 				autoReconnect: parsed.autoReconnect !== false,
 				// 面板位置：拖过一次才记，没记过就按默认的左下角（CSS 的 bottom:12px）
 				panelX: Number.isFinite(parsed.panelX) ? parsed.panelX : null,
@@ -5919,6 +5994,560 @@ function installRemote(Scratch, ext, meta) {
 		} catch (e) {
 			// 隐私模式下写不进去，不影响本次会话
 		}
+	}
+
+	// ---- 控制会话（mode=control） ----
+
+	/**
+	 * 拼连接地址。
+	 *
+	 * <p>地址里带 {@code ws://} / {@code wss://} 时按完整地址使用（不再拼端口）：
+	 * 经 TLS 隧道暴露时，浏览器必须连 {@code wss://}，而模组自身不提供 TLS，
+	 * 端口也由隧道决定。不带 scheme 时保持原行为：{@code ws://地址:端口}。</p>
+	 */
+	function wsUrl() {
+		const address = String(S.config.address || '').trim();
+		if (/^wss?:\/\//i.test(address)) {
+			return address;
+		}
+		return 'ws://' + address + ':' + S.config.port;
+	}
+
+	/**
+	 * 解释 `new WebSocket()` 的同步异常。
+	 *
+	 * <p>「地址无效」是一种误导：最常见的两种失败都跟地址写法无关——HTTPS 页面不允许
+	 * 连 {@code ws://}（混合内容），以及扩展跑在沙箱里、{@code WebSocket} 被替换掉了。
+	 * 两种情况要修的地方完全不同，所以必须分开说。</p>
+	 */
+	function explainSocketError(error, url) {
+		if (typeof WebSocket !== 'function') {
+			return '当前环境没有 WebSocket：请以「不使用沙箱」方式加载扩展';
+		}
+		const name = error && error.name ? error.name : '';
+		if (name === 'SecurityError') {
+			return '浏览器拦截了 ' + url + '：HTTPS 页面不能连 ws://。'
+				+ '改用 TurboWarp 桌面版、本机 http 页面，或经 TLS 隧道后把地址填成 wss://…';
+		}
+		return '无法连接 ' + url + (name ? '（' + name + '）' : '');
+	}
+
+	/** 发一帧 JSON；未连接时静默丢弃，断线由 onclose 统一处理。 */
+	function sendJson(payload) {
+		if (!S.ws || !S.connected) {
+			return;
+		}
+		try {
+			S.ws.send(JSON.stringify(payload));
+		} catch (e) {
+			// 发送失败必然伴随断线，这里不需要额外提示
+		}
+	}
+
+	/**
+	 * 合并重建面板。
+	 *
+	 * <p>直接重建会把用户正在输入的输入框连焦点一起清掉，所以压到下一帧；
+	 * 输入框有焦点时干脆不重建——值已经在服务端生效，下次交互自然刷新。</p>
+	 */
+	function schedulePanelRender() {
+		if (S.panelRenderTimer) {
+			return;
+		}
+		S.panelRenderTimer = setTimeout(() => {
+			S.panelRenderTimer = null;
+			const active = document.activeElement;
+			if (active && S.panelBody && S.panelBody.contains(active)
+				&& (active.tagName === 'INPUT' || active.tagName === 'SELECT')) {
+				// 聚焦时不能重建 DOM（会丢光标/输入内容），但也不能丢掉这次请求：
+				// 失焦后要补一次，否则面板停在旧值，直到下一个事件碰巧到来
+				S.panelRenderPending = true;
+				return;
+			}
+			S.panelRenderPending = false;
+			renderPanel();
+		}, 0);
+	}
+
+	function sendConfig(name, value) {
+		S.controlError = '';
+		sendJson({t: 'config', op: 'set', name: name, value: value, id: 'set'});
+	}
+
+	function sendEngine(op) {
+		S.controlError = '';
+		sendJson({t: 'engine', op: op, id: 'engine'});
+	}
+
+	/**
+	 * 控制面板的分页。
+	 *
+	 * <p>白名单有 20 个字段，一屏铺完会把面板撑到遮住积木区。按「改什么」分成四页，
+	 * 每页只画相关控件；引擎状态与启停固定在上方，所以切页不会丢失当前状态。</p>
+	 */
+	const CONTROL_PAGES = [
+		{id: 'engine', label: '引擎'},
+		{id: 'path', label: '寻路'},
+		{id: 'chat', label: '聊天'},
+		{id: 'display', label: '显示'},
+		{id: 'recover', label: '自愈'},
+		{id: 'remote', label: '远程'},
+		{id: 'ai', label: 'AI'}
+	];
+
+	/** 分页切换条：当前页高亮；点击只重画面板，不发送任何请求。 */
+	function controlTabBar(active) {
+		const row = document.createElement('div');
+		// 七页在 304px 里一行放不下：按最小宽度换行，比缩小字号好读
+		row.style.cssText = 'display:flex;flex-wrap:wrap;gap:3px;margin:6px 0 8px';
+		CONTROL_PAGES.forEach((page) => {
+			const tab = document.createElement('button');
+			tab.textContent = page.label;
+			tab.style.cssText = 'flex:1 1 56px;padding:3px 0;font:inherit;cursor:pointer;'
+				+ 'border-radius:4px;border:1px solid rgba(255,255,255,0.16);'
+				+ (page.id === active
+					? 'background:rgba(111,69,176,0.9);color:#fff;border-color:rgba(111,69,176,1)'
+					: 'background:rgba(255,255,255,0.06);color:#cfcfd4');
+			tab.addEventListener('click', () => {
+				S.controlPage = page.id;
+				renderPanel();
+			});
+			row.appendChild(tab);
+		});
+		return row;
+	}
+
+	/**
+	 * 控制区：引擎状态 + 启停 + 白名单配置。
+	 *
+	 * <p>面板上显示的永远是服务端回推的值（{@code configValues}），不是本地缓存：
+	 * 多开窗口或手改了配置文件时，本地缓存会显示一个已经不成立的「当前值」。</p>
+	 */
+	function renderControlSection(body) {
+		const state = S.engineState;
+		const values = S.configValues;
+
+		const line = document.createElement('div');
+		line.style.cssText = 'margin:6px 0;opacity:0.9;line-height:1.5';
+		if (state) {
+			line.textContent = '引擎：' + (state.text || state.status)
+				+ (state.pack ? ' · ' + state.pack : '')
+				+ (typeof state.scripts === 'number' ? ' · ' + state.scripts + ' 个脚本' : '');
+		} else {
+			line.textContent = '引擎：等待服务端状态…';
+		}
+		body.appendChild(line);
+
+		body.appendChild(rowOf([
+			button('开始', () => sendEngine('start')),
+			button('停止', () => sendEngine('stop')),
+			button('重启', () => sendEngine('reload'))
+		]));
+
+		if (S.controlError) {
+			const err = document.createElement('div');
+			err.style.cssText = 'margin:4px 0;color:#ff9c9c;font-size:11px';
+			err.textContent = S.controlError;
+			body.appendChild(err);
+		}
+
+		if (!values) {
+			return;
+		}
+
+		// 分页：状态与启停留在分页上方，切到哪一页都能看到引擎在不在跑
+		const page = CONTROL_PAGES.some((entry) => entry.id === S.controlPage)
+			? S.controlPage : 'engine';
+		body.appendChild(controlTabBar(page));
+		if (page === 'engine') {
+			renderEnginePage(body, values);
+		} else if (page === 'path') {
+			renderPathPage(body, values);
+		} else if (page === 'chat') {
+			renderChatPage(body, values);
+		} else if (page === 'display') {
+			renderDisplayPage(body, values);
+		} else if (page === 'recover') {
+			renderRecoveryPage(body, values);
+		} else if (page === 'remote') {
+			renderRemotePage(body, values);
+		} else {
+			renderAiPage(body, values);
+		}
+
+		if (S.lastGrade && S.lastGrade !== 'live') {
+			const note = document.createElement('div');
+			note.style.cssText = 'margin:4px 0;font-size:11px;color:#ffd48a';
+			note.textContent = '上次修改' + (S.lastGradeName ? ' ' + S.lastGradeName : '')
+				+ '：' + (S.lastGrade === 'engine' ? '需重启引擎' : '需重启客户端');
+			body.appendChild(note);
+		}
+	}
+
+	/** 引擎页：包、引擎开关与运行参数。 */
+	function renderEnginePage(body, values) {
+		const packs = Array.isArray(values.packs) ? values.packs : [];
+		const options = [{value: '', label: '（沿用启用中的包）'}].concat(packs.map((pack) => ({
+			value: pack.name,
+			label: pack.display || pack.name
+		})));
+		body.appendChild(picker('包', options, values.unattendedPack || '', (value) => {
+			sendConfig('unattendedPack', value);
+		}));
+
+		body.appendChild(rowOf([
+			picker('引擎', [
+				{value: 'true', label: '开'},
+				{value: 'false', label: '关'}
+			], String(!!values.scriptEngineEnabled), (value) => {
+				sendConfig('scriptEngineEnabled', value === 'true');
+			}),
+			picker('总开关', [
+				{value: 'true', label: '开'},
+				{value: 'false', label: '关'}
+			], String(!!values.masterEnabled), (value) => {
+				sendConfig('masterEnabled', value === 'true');
+			})
+		]));
+
+		body.appendChild(rowOf([
+			picker('失焦跑', [
+				{value: 'true', label: '继续'},
+				{value: 'false', label: '暂停'}
+			], String(!!values.keepRunningWhenUnfocused), (value) => {
+				sendConfig('keepRunningWhenUnfocused', value === 'true');
+			}),
+			picker('退出关', [
+				{value: 'true', label: '关引擎'},
+				{value: 'false', label: '保留'}
+			], String(!!values.disableEngineOnExit), (value) => {
+				sendConfig('disableEngineOnExit', value === 'true');
+			})
+		]));
+
+		body.appendChild(rowOf([
+			field('预算ms', String(values.scratchVmBudgetMs), (value) => {
+				sendConfig('scratchVmBudgetMs', Number(value));
+			}, 'number'),
+			field('重载ms', String(values.reloadIntervalMs), (value) => {
+				sendConfig('reloadIntervalMs', Number(value));
+			}, 'number')
+		]));
+	}
+
+	/** 寻路页：走向的到达判定与 A* 搜索参数（一组相互耦合的值）。 */
+	function renderPathPage(body, values) {
+		body.appendChild(rowOf([
+			field('水平', String(values.pathArriveHorizontal), (value) => {
+				sendConfig('pathArriveHorizontal', Number(value));
+			}, 'number'),
+			field('垂直', String(values.pathArriveVertical), (value) => {
+				sendConfig('pathArriveVertical', Number(value));
+			}, 'number')
+		]));
+
+		body.appendChild(rowOf([
+			field('推进', String(values.pathNodeReach), (value) => {
+				sendConfig('pathNodeReach', Number(value));
+			}, 'number'),
+			field('A*容差', String(values.pathAccuracy), (value) => {
+				sendConfig('pathAccuracy', Number(value));
+			}, 'number')
+		]));
+
+		body.appendChild(rowOf([
+			field('转向度', String(values.pathStandTurnDeg), (value) => {
+				sendConfig('pathStandTurnDeg', Number(value));
+			}, 'number'),
+			field('最远', String(values.pathMaxDistance), (value) => {
+				sendConfig('pathMaxDistance', Number(value));
+			}, 'number')
+		]));
+
+		body.appendChild(picker('搜索强度', [
+			{value: 'light', label: '轻量'},
+			{value: 'normal', label: '标准'},
+			{value: 'heavy', label: '重量'}
+		], values.pathEffort || 'heavy', (value) => {
+			sendConfig('pathEffort', value);
+		}));
+
+		const hint = document.createElement('div');
+		hint.style.cssText = 'margin:0 0 4px;font-size:11px;opacity:0.55;line-height:1.4';
+		hint.textContent = '水平/垂直是到达判定；推进是切节点的距离；A*容差 0 = 必须落在目标格。'
+			+ '四项相互耦合，不要只调其中一项。';
+		body.appendChild(hint);
+	}
+
+	/** 聊天页：发送节流与「当聊天包含」的来源匹配。 */
+	function renderChatPage(body, values) {
+		body.appendChild(rowOf([
+			field('间隔tick', String(values.chatIntervalTicks), (value) => {
+				sendConfig('chatIntervalTicks', Number(value));
+			}, 'number'),
+			field('段数', String(values.chatMaxSegments), (value) => {
+				sendConfig('chatMaxSegments', Number(value));
+			}, 'number')
+		]));
+
+		body.appendChild(rowOf([
+			picker('服务端消息', [
+				{value: 'true', label: '算聊天'},
+				{value: 'false', label: '忽略'}
+			], String(!!values.chatFromServerMessages), (value) => {
+				sendConfig('chatFromServerMessages', value === 'true');
+			}),
+			picker('任意匹配', [
+				{value: 'true', label: '触发'},
+				{value: 'false', label: '不触发'}
+			], String(!!values.chatServerAnyMatch), (value) => {
+				sendConfig('chatServerAnyMatch', value === 'true');
+			})
+		]));
+
+		body.appendChild(picker('自动重生', [
+			{value: 'true', label: '开'},
+			{value: 'false', label: '关'}
+		], String(!!values.autoRespawn), (value) => {
+			sendConfig('autoRespawn', value === 'true');
+		}));
+
+		const hint = document.createElement('div');
+		hint.style.cssText = 'margin:0 0 4px;font-size:11px;opacity:0.55;line-height:1.4';
+		hint.textContent = '「任意匹配」只影响服务端消息通道：关键词读不出来时也触发帽子；'
+			+ '代理服的广告/进服提示也会拉起脚本，不需要时关掉。';
+		body.appendChild(hint);
+	}
+
+	/** 显示页：HUD 气泡、画框与 AI 结论的展示参数。 */
+	function renderDisplayPage(body, values) {
+		body.appendChild(rowOf([
+			field('HUDx', String(values.hudOffsetX), (value) => {
+				sendConfig('hudOffsetX', Number(value));
+			}, 'number'),
+			field('HUDy', String(values.hudOffsetY), (value) => {
+				sendConfig('hudOffsetY', Number(value));
+			}, 'number')
+		]));
+
+		body.appendChild(rowOf([
+			field('气泡数', String(values.hudMaxBubbles), (value) => {
+				sendConfig('hudMaxBubbles', Number(value));
+			}, 'number'),
+			field('停留ms', String(values.hudBubbleHoldMs), (value) => {
+				sendConfig('hudBubbleHoldMs', Number(value));
+			}, 'number')
+		]));
+
+		body.appendChild(rowOf([
+			field('框上限', String(values.frameMaxBoxes), (value) => {
+				sendConfig('frameMaxBoxes', Number(value));
+			}, 'number'),
+			field('线宽', String(values.frameLineWidth), (value) => {
+				sendConfig('frameLineWidth', Number(value));
+			}, 'number')
+		]));
+
+		body.appendChild(rowOf([
+			picker('等待单位', [
+				{value: 'true', label: '秒'},
+				{value: 'false', label: 'tick'}
+			], String(!!values.waitInSeconds), (value) => {
+				sendConfig('waitInSeconds', value === 'true');
+			}),
+			picker('反射标签', [
+				{value: 'true', label: '开'},
+				{value: 'false', label: '关'}
+			], String(!!values.guiReflectLabels), (value) => {
+				sendConfig('guiReflectLabels', value === 'true');
+			})
+		]));
+
+		body.appendChild(rowOf([
+			picker('路径线', [
+				{value: 'true', label: '显示'},
+				{value: 'false', label: '隐藏'}
+			], String(!!values.showPath), (value) => {
+				sendConfig('showPath', value === 'true');
+			}),
+			picker('路径HUD', [
+				{value: 'true', label: '显示'},
+				{value: 'false', label: '隐藏'}
+			], String(!!values.showPathHud), (value) => {
+				sendConfig('showPathHud', value === 'true');
+			})
+		]));
+
+		body.appendChild(rowOf([
+			picker('动作统计', [
+				{value: 'true', label: '显示'},
+				{value: 'false', label: '隐藏'}
+			], String(!!values.showActionStats), (value) => {
+				sendConfig('showActionStats', value === 'true');
+			}),
+			field('AI停留s', String(values.aiHudHoldSeconds), (value) => {
+				sendConfig('aiHudHoldSeconds', Number(value));
+			}, 'number')
+		]));
+
+		body.appendChild(rowOf([
+			field('AI行数', String(values.aiHudMaxRows), (value) => {
+				sendConfig('aiHudMaxRows', Number(value));
+			}, 'number'),
+			field('AI预览字', String(values.aiHudReplyChars), (value) => {
+				sendConfig('aiHudReplyChars', Number(value));
+			}, 'number')
+		]));
+	}
+
+	/** 自愈页：无人值守的开关、配额与热重载（都决定「坏了之后怎么自己活过来」）。 */
+	function renderRecoveryPage(body, values) {
+		body.appendChild(rowOf([
+			picker('自愈', [
+				{value: 'true', label: '开'},
+				{value: 'false', label: '关'}
+			], String(!!values.unattendedEnabled), (value) => {
+				sendConfig('unattendedEnabled', value === 'true');
+			}),
+			picker('停全部', [
+				{value: 'stop', label: '停住'},
+				{value: 'restart', label: '重启'}
+			], values.unattendedOnHalt, (value) => {
+				sendConfig('unattendedOnHalt', value);
+			})
+		]));
+
+		body.appendChild(rowOf([
+			field('重启次', String(values.unattendedMaxRestarts), (value) => {
+				sendConfig('unattendedMaxRestarts', Number(value));
+			}, 'number'),
+			field('退避ms', String(values.unattendedBackoffMs), (value) => {
+				sendConfig('unattendedBackoffMs', Number(value));
+			}, 'number')
+		]));
+
+		body.appendChild(rowOf([
+			picker('热重载', [
+				{value: 'true', label: '开'},
+				{value: 'false', label: '关'}
+			], String(!!values.autoReload), (value) => {
+				sendConfig('autoReload', value === 'true');
+			}),
+			field('监视器', String(values.monitorListItems), (value) => {
+				sendConfig('monitorListItems', Number(value));
+			}, 'number')
+		]));
+
+		const hint = document.createElement('div');
+		hint.style.cssText = 'margin:0 0 4px;font-size:11px;opacity:0.55;line-height:1.4';
+		hint.textContent = '重启次/退避只在「自愈开」时生效；热重载关掉时，坏包由自愈按配额重试。';
+		body.appendChild(hint);
+	}
+
+	/** 远程页：桥的开关、监听参数与无头策略。 */
+	function renderRemotePage(body, values) {
+		body.appendChild(rowOf([
+			picker('远程桥', [
+				{value: 'true', label: '开'},
+				{value: 'false', label: '关'}
+			], String(!!values.devEnabled), (value) => {
+				sendConfig('devEnabled', value === 'true');
+			}),
+			field('端口', String(values.devPort), (value) => {
+				sendConfig('devPort', Number(value));
+			}, 'number')
+		]));
+
+		body.appendChild(rowOf([
+			field('绑定', values.devBindAddress || '127.0.0.1', (value) => {
+				sendConfig('devBindAddress', value);
+			}),
+			field('实例名', values.devInstanceName || '', (value) => {
+				sendConfig('devInstanceName', value);
+			})
+		]));
+
+		body.appendChild(field('令牌', '', (value) => {
+			// 只写不回显；空值不提交（每次重画都是空框，空提交会清掉已设置的令牌）。
+			// 写入后 RemoteBridge 会检测到令牌变化并断开现有连接。
+			if (value.trim()) {
+				sendConfig('devToken', value.trim());
+			}
+		}, 'password'));
+		const tokenState = document.createElement('div');
+		tokenState.style.cssText = 'margin:-2px 0 6px 42px;font-size:11px;opacity:0.6';
+		tokenState.textContent = values.devTokenSet
+			? '令牌已设置（不回显）；填写新值会断开现有连接'
+			: '令牌未设置：首次监听成功时自动生成，也可在游戏内按 F7 查看';
+		body.appendChild(tokenState);
+
+		body.appendChild(rowOf([
+			picker('无头检测', [
+				{value: 'auto', label: '自动'},
+				{value: 'always', label: '总是'},
+				{value: 'never', label: '从不'}
+			], values.devHeadlessDetect || 'auto', (value) => {
+				sendConfig('devHeadlessDetect', value);
+			}),
+			picker('自动开桥', [
+				{value: 'true', label: '开'},
+				{value: 'false', label: '关'}
+			], String(!!values.devAutoEnableOnHeadless), (value) => {
+				sendConfig('devAutoEnableOnHeadless', value === 'true');
+			})
+		]));
+
+		const hint = document.createElement('div');
+		hint.style.cssText = 'margin:0 0 4px;font-size:11px;opacity:0.55;line-height:1.4';
+		hint.textContent = values.devEnabledAuto
+			? '当前由无头检测自动开启，未写入配置；点「关」会在本次进程内抑制。'
+			: '跨机访问需把绑定改成 0.0.0.0 或内网 IP，并用 F7 的令牌握手。';
+		body.appendChild(hint);
+	}
+
+	/** AI 页：接口地址、模型与密钥；密钥只写不回显。 */
+	function renderAiPage(body, values) {
+		body.appendChild(field('AI地址', values.aiBaseUrl || '', (value) => {
+			sendConfig('aiBaseUrl', value);
+		}));
+		body.appendChild(field('AI模型', values.aiModel || '', (value) => {
+			sendConfig('aiModel', value);
+		}));
+		body.appendChild(field('AIKey', '', (value) => {
+			// 空值不提交：密钥框每次重画都是空的，空提交等于把已设置的密钥清掉
+			if (value.trim()) {
+				sendConfig('aiApiKey', value.trim());
+			}
+		}, 'password'));
+
+		const keyState = document.createElement('div');
+		keyState.style.cssText = 'margin:-2px 0 6px 42px;font-size:11px;opacity:0.6';
+		keyState.textContent = values.aiApiKeySet
+			? '密钥已设置（不回显）；填写新值可覆盖'
+			: '密钥未设置';
+		body.appendChild(keyState);
+
+		body.appendChild(rowOf([
+			field('温度', String(values.aiTemperature), (value) => {
+				sendConfig('aiTemperature', Number(value));
+			}, 'number'),
+			field('最大token', String(values.aiMaxTokens), (value) => {
+				sendConfig('aiMaxTokens', Number(value));
+			}, 'number')
+		]));
+
+		body.appendChild(rowOf([
+			field('超时ms', String(values.aiTimeoutMs), (value) => {
+				sendConfig('aiTimeoutMs', Number(value));
+			}, 'number'),
+			field('历史轮', String(values.aiHistoryTurns), (value) => {
+				sendConfig('aiHistoryTurns', Number(value));
+			}, 'number')
+		]));
+
+		body.appendChild(field('并发', String(values.aiMaxConcurrent), (value) => {
+			sendConfig('aiMaxConcurrent', Number(value));
+		}, 'number'));
 	}
 
 	// ---- 面板 ----
@@ -5938,6 +6567,21 @@ function installRemote(Scratch, ext, meta) {
 			'border:1px solid rgba(255,255,255,0.14)'
 		].join(';');
 		root.style.display = 'none';
+		// 输入框失焦后补一次被丢弃的渲染：焦点可能在面板内控件之间移动，
+		// 等一拍再判是否真的离开面板（否则每切一个下拉就重建一次，仍会打断选择）
+		root.addEventListener('focusout', () => {
+			if (!S.panelRenderPending) {
+				return;
+			}
+			setTimeout(() => {
+				const active = document.activeElement;
+				if (active && S.panelBody && S.panelBody.contains(active)) {
+					return;
+				}
+				S.panelRenderPending = false;
+				renderPanel();
+			}, 0);
+		});
 
 		const head = document.createElement('div');
 		head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;'
@@ -5987,6 +6631,15 @@ function installRemote(Scratch, ext, meta) {
 			window.addEventListener('resize', () => clampPanel(root));
 		}
 		renderPanel();
+		// 每秒刷一次状态行：静默断流时没有任何事件会触发刷新，
+		// 只在收到消息时刷新的话，「已连接 N tick」会一直停在断流前那一刻
+		if (!S.statusTicker && typeof setInterval === 'function') {
+			S.statusTicker = setInterval(() => {
+				if (S.connected || S.ws) {
+					refreshStatus();
+				}
+			}, 1000);
+		}
 		return root;
 	}
 
@@ -6211,6 +6864,20 @@ function installRemote(Scratch, ext, meta) {
 			refreshStatus();
 		}));
 
+		// 会话模式：drive 是原来的调试形态（浏览器侧当主 VM），control 只改配置与控制启停。
+		// 模式是握手字段，改了必须重连才生效——所以这里直接 connect()
+		body.appendChild(picker('模式', [
+			{value: 'drive', label: '调试（VM 让位）'},
+			{value: 'control', label: '控制（不停 VM）'}
+		], S.config.mode, (value) => {
+			S.config.mode = value === 'control' ? 'control' : 'drive';
+			saveConfig();
+			connect();
+		}));
+
+		if (S.config.mode === 'control') {
+			renderControlSection(body);
+		} else {
 		// 画面参数：两个档位。宽度决定清晰度与单帧体积，帧率决定带宽。
 		// 960 @ 5fps ≈ 1.8–3.2 Mbps；1920 @ 10fps ≈ 10 Mbps 以上，按网络自选。
 		// 画质与帧率并排。选项文案压到最短：并排后每格只有约 140px，
@@ -6242,7 +6909,7 @@ function installRemote(Scratch, ext, meta) {
 			})
 		]));
 
-
+		}
 			// 画面：捕获的是系统窗口，与连接状态无关——断线后画面仍在，用户自己决定何时停
 			if (STAGE_VIEW) {
 				const viewRow = document.createElement('div');
@@ -6306,18 +6973,45 @@ function installRemote(Scratch, ext, meta) {
 		body.appendChild(status);
 	}
 
+	/**
+	 * 本端期望的快照 schema。
+	 *
+	 * <p>优先取握手下发的值（服务端是唯一事实源）；服务端没给（旧客户端）才退回常量。
+	 * 这样服务端加字段时不必同时发版扩展——那正是 A-01 那类假警报的根因。</p>
+	 */
+	function expectedSchema() {
+		return S.expectedSchema > 0 ? S.expectedSchema : SNAP_SCHEMA;
+	}
+
+	/** 版本不一致的一行提示；两个方向要分开说，否则「谁旧」会被读反。 */
+	function schemaWarn() {
+		if (S.schemaSeen === undefined || S.schemaSeen === expectedSchema()) {
+			return '';
+		}
+		const expected = expectedSchema();
+		return S.schemaSeen < expected
+			? '\n  ⚠ 客户端快照版本旧（' + S.schemaSeen + ' < ' + expected + '）'
+			: '\n  ⚠ 扩展快照版本旧（' + S.schemaSeen + ' > ' + expected + '）';
+	}
+
 	function statusText() {
 		if (S.connected && S.welcome) {
+			const control = S.welcome.mode === 'control';
+			const age = S.lastServerAt ? Date.now() - S.lastServerAt : 0;
+			// 3 秒没有任何服务端消息 = 静默断流：socket 可能还没触发 close，
+			// 只显示「已连接 · N tick」会让用户对着一个不再推进的画面排查脚本
+			const stale = age > 3000
+				? '\n  ⚠ ' + Math.round(age / 1000) + ' 秒未收到数据'
+				: '';
 			// 两行封顶：面板默认折叠，每多一行就多挡一块积木
 			return '● 已连接 ' + (S.welcome.instance || '?')
 				+ ' · ' + (S.welcome.world || '—')
-				+ '\n  ' + S.tick + ' tick'
+				+ '\n  ' + (control ? '控制会话 · ' : '') + S.tick + ' tick'
 				+ (S.snapshot
 					? ' · (' + S.snapshot.x + ', ' + S.snapshot.y + ', ' + S.snapshot.z + ')'
 					: '')
-				+ (S.schemaSeen !== undefined && S.schemaSeen !== SNAP_SCHEMA
-					? '\n  ⚠ 客户端快照版本旧（' + (S.schemaSeen || 0) + ' < ' + SNAP_SCHEMA + '）'
-					: '')
+				+ schemaWarn()
+				+ stale
 				+ (S.lastHat ? '\n  ' + S.lastHat : '')
 				+ frameLine()
 				+ viewLine();
@@ -6326,6 +7020,9 @@ function installRemote(Scratch, ext, meta) {
 		// 的窗口，先显示拒因才不会让用户以为还在连
 		if (S.authError) {
 			return '✕ ' + S.authError;
+		}
+		if (S.connectError) {
+			return '✕ ' + S.connectError;
 		}
 		if (S.ws) {
 			return '○ 连接中…';
@@ -6370,7 +7067,8 @@ function installRemote(Scratch, ext, meta) {
 		return '\n  画面：' + size + (STAGE_VIEW.getMode() === 'stage' ? '（已切到舞台）' : '');
 	}
 
-	function refreshStatus() {		if (!S.panelBody || !S.panel || S.panel.style.display === 'none') {
+	function refreshStatus() {
+		if (!S.panelBody || !S.panel || S.panel.style.display === 'none') {
 			return;
 		}
 		// 只有「连接状态变化」才重建控件。快照每秒到这里 20 次，若每次都重建，
@@ -6400,12 +7098,18 @@ function installRemote(Scratch, ext, meta) {
 		disconnect(false);
 		// 新的一次尝试：清掉上次的拒因，否则面板会一直停在旧结论上
 		S.authError = '';
-		const url = 'ws://' + S.config.address + ':' + S.config.port;
+		S.connectError = '';
+		const url = wsUrl();
 		let ws;
 		try {
 			ws = new WebSocket(url);
 		} catch (e) {
-			console.warn('[turbomc] 地址无效：' + url);
+			// 这里的异常基本只有两类：HTTPS 页面连 ws:// 被拦（SecurityError），
+			// 以及扩展跑在沙箱里没有真正的 WebSocket。把原因写清楚，
+			// 否则「地址无效」会把人引去改 IP——而那没问题
+			S.connectError = explainSocketError(e, url);
+			console.warn('[turbomc] ' + S.connectError);
+			refreshStatus();
 			return;
 		}
 		S.ws = ws;
@@ -6420,6 +7124,8 @@ function installRemote(Scratch, ext, meta) {
 				t: 'hello',
 				v: PROTOCOL_VERSION,
 				client: 'turbowarp',
+				// mode 缺省在旧协议里不存在，服务端按 drive 处理；这里显式发，读起来更清楚
+				mode: S.config.mode === 'control' ? 'control' : 'drive',
 				key: S.config.key || ''
 			}));
 		};
@@ -6619,6 +7325,9 @@ function installRemote(Scratch, ext, meta) {
 	// ---- 消息 ----
 
 	function handleMessage(message) {
+		// 任何一帧服务端消息都是活性证据：只认 snap 会把 control（降频快照）
+		// 和只有 engine_state 心跳的时段误判成断流
+		S.lastServerAt = Date.now();
 		switch (message.t) {
 			case 'denied':
 				// 认证失败不自动重连：密钥不对时每 3 秒重连一次只会刷满控制台，
@@ -6634,10 +7343,48 @@ function installRemote(Scratch, ext, meta) {
 				S.welcome = message;
 				S.connected = true;
 				S.authError = '';
+				S.expectedSchema = typeof message.snapshotSchema === 'number'
+					? message.snapshotSchema : SNAP_SCHEMA;
 				// VM 可能比扩展晚就绪（沙箱/加载顺序），每次连上都补挂一次，函数内部幂等
 				hookStopAll();
 				checkCoverage(message);
+				if (message.mode === 'control') {
+					// 控制会话要先把配置与引擎状态拉一份，否则面板是空的
+					sendJson({t: 'config', op: 'get', id: 'boot'});
+					sendJson({t: 'engine', op: 'status', id: 'boot'});
+				}
 				refreshStatus();
+				renderPanel();
+				return;
+			case 'engine':
+				// 启停/重启的回执：成功时顺手刷新状态，失败时把原因显示在控制区
+				if (message.state) {
+					S.engineState = message.state;
+				}
+				if (message.ok === false) {
+					S.controlError = message.error || message.code || '操作被拒绝';
+				} else {
+					S.controlError = '';
+				}
+				schedulePanelRender();
+				return;
+			case 'engine_state':
+				S.engineState = message.state || null;
+				refreshStatus();
+				// 状态变化可能带来按钮可用性变化（例如 REMOTE 时不能启停）
+				schedulePanelRender();
+				return;
+			case 'config_state':
+				if (message.ok && message.values) {
+					S.configValues = message.values;
+					// 回执里的生效级别：面板要显示「立即生效 / 需重启」，否则
+					// 用户会把「还没重启」当成「设置失败」（A-06 的分级错误就是这么被放大的）
+					S.lastGrade = message.grade || '';
+					S.lastGradeName = message.name || '';
+				} else if (message.code) {
+					S.controlError = message.error || message.code;
+				}
+				schedulePanelRender();
 				return;
 			case 'snap':
 				S.snapshot = message;
@@ -6646,10 +7393,10 @@ function installRemote(Scratch, ext, meta) {
 				// 版本不一致 = 客户端是旧的。字段只增不减，所以不会报错，
 				// 只会让新积木恒为假/为空——不显式提示的话，看起来就是「积木坏了」
 				const schema = typeof message.schema === 'number' ? message.schema : 0;
-				if (schema !== SNAP_SCHEMA && S.schemaSeen !== schema) {
+				if (schema !== expectedSchema() && S.schemaSeen !== schema) {
 					S.schemaSeen = schema;
 					console.warn('[turbomc] 快照版本不一致：客户端 schema=' + schema
-						+ '，扩展期望 ' + SNAP_SCHEMA + '——请更新模组客户端');
+						+ '，扩展期望 ' + expectedSchema() + '——请更新较旧的一侧');
 				}
 				advancePending();
 				refreshStatus();
@@ -7274,6 +8021,36 @@ function installRemote(Scratch, ext, meta) {
 		'turbomc_frontBlock': (s) => (s && s.aim ? s.aim.block : ''),
 		'turbomc_aimPos': (s, a) => (s && s.aim ? s.aim[a[0]] : 0),
 		'turbomc_playersJson': (s) => JSON.stringify(s && Array.isArray(s.players) ? s.players : []),
+		'turbomc_scoreboardTitle': (s) => (s && s.scoreboard ? s.scoreboard.title : ''),
+		'turbomc_scoreboardCount': (s) => (s && s.scoreboard && Array.isArray(s.scoreboard.lines) ? s.scoreboard.lines.length : 0),
+		'turbomc_scoreboardLine': (s, a) => {
+				const board = s && s.scoreboard ? s.scoreboard : {};
+				const lines = Array.isArray(board.lines) ? board.lines : [];
+				const i = Math.floor(Number((a && a[0]) === undefined ? 1 : a[0]) || 0);
+				if (i < 1 || i > lines.length) {
+					return '';
+				}
+				if (String((a && a[1]) || 'text') === 'score') {
+					const scores = Array.isArray(board.scores) ? board.scores : [];
+					return scores[i - 1] === undefined ? 0 : scores[i - 1];
+				}
+				return lines[i - 1];
+			},
+		'turbomc_scoreboardMatch': (s, a) => {
+				const key = String((a && a[0]) === undefined ? '' : a[0]);
+				if (!key) {
+					return '';
+				}
+				const lines = s && s.scoreboard && Array.isArray(s.scoreboard.lines) ? s.scoreboard.lines : [];
+				for (const line of lines) {
+					if (String(line).indexOf(key) >= 0) {
+						return line;
+					}
+				}
+				return '';
+			},
+		'turbomc_scoreboardJson': (s) => JSON.stringify(s && s.scoreboard
+				? s.scoreboard : {title: '', lines: [], scores: []}),
 		'turbomc_worldJson': (s) => JSON.stringify(s && s.worldInfo ? s.worldInfo : {}),
 		'turbomc_snapshotKeys': (s, a) => {
 				const kind = String((a && a[0]) || 'player').trim().toLowerCase();

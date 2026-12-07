@@ -12,7 +12,7 @@ import net.minecraft.util.math.BlockPos;
  * @param pos 目标站立格（玩家脚底所在的方块格），不是脚下方块，也不是精确高度
  */
 public record MoveTarget(BlockPos pos) {
-	// 到达容差见 TurboMCConfig#pathArriveHorizontal() / #pathArriveVertical()（默认 0.6 / 0.6）
+	// 到达容差见 TurboMCConfig#pathArriveHorizontal() / #pathArriveVertical()（默认 0.3 / 0.6）
 
 	/** 玩家到目标（格中心）的水平距离。 */
 	public double horizontalDistanceTo(ClientPlayerEntity player) {

@@ -325,15 +325,11 @@ public final class GameActions {
 	}
 
 	private static int chatIntervalTicks() {
-		TurboMCConfig config = TurboMCConfig.get();
-		Integer value = config.chatIntervalTicks;
-		return value == null ? 3 : Math.max(1, Math.min(20, value));
+		return TurboMCConfig.get().chatIntervalTicksValue();
 	}
 
 	private static int chatMaxSegments() {
-		TurboMCConfig config = TurboMCConfig.get();
-		Integer value = config.chatMaxSegments;
-		return value == null ? 8 : Math.max(1, Math.min(16, value));
+		return TurboMCConfig.get().chatMaxSegmentsValue();
 	}
 
 	/**

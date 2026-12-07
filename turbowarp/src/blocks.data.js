@@ -306,6 +306,50 @@ module.exports = {
 		{opcode: 'aimPos', blockType: 'reporter', text: {en: 'aimed block [AXIS] position', zh: '准星方块的 [AXIS] 坐标'}, arguments: {AXIS: {type: 'string', defaultValue: "x", menu: 'axis'}}, read: (s, a) => (s && s.aim ? s.aim[a[0]] : 0), stub: 'return 0;'},
 		// 在线玩家：只有 uuid/名称/延迟/游戏模式可靠，坐标血量背包服务端不下发
 		{opcode: 'playersJson', blockType: 'reporter', text: {en: 'online players snapshot', zh: '在线玩家快照'}, read: (s) => JSON.stringify(s && Array.isArray(s.players) ? s.players : []), stub: 'return \'[]\';'},
+		// 侧边记分板：服务器把倒计时/金币/阶段写在 sidebar 上，客户端本就能读到。
+		// 行序会随服务端刷新而变化，所以除了「第 N 行」还提供「含关键字的行」——
+		// 后者不依赖行号，是脚本里的主力取法。
+		{opcode: 'scoreboardTitle', blockType: 'reporter', text: {en: 'scoreboard title', zh: '记分板标题'},
+			read: (s) => (s && s.scoreboard ? s.scoreboard.title : ''), stub: 'return \'\';'},
+		{opcode: 'scoreboardCount', blockType: 'reporter', text: {en: 'scoreboard line count', zh: '记分板行数'},
+			read: (s) => (s && s.scoreboard && Array.isArray(s.scoreboard.lines) ? s.scoreboard.lines.length : 0), stub: 'return 0;'},
+		{opcode: 'scoreboardLine', blockType: 'reporter', text: {en: 'scoreboard line [N] [FIELD]', zh: '记分板第 [N] 行的 [FIELD]'},
+			arguments: {N: {type: 'number', defaultValue: 1}, FIELD: {type: 'string', defaultValue: 'text', menu: 'scoreboardField'}},
+			read: (s, a) => {
+				const board = s && s.scoreboard ? s.scoreboard : {};
+				const lines = Array.isArray(board.lines) ? board.lines : [];
+				const i = Math.floor(Number((a && a[0]) === undefined ? 1 : a[0]) || 0);
+				if (i < 1 || i > lines.length) {
+					return '';
+				}
+				if (String((a && a[1]) || 'text') === 'score') {
+					const scores = Array.isArray(board.scores) ? board.scores : [];
+					return scores[i - 1] === undefined ? 0 : scores[i - 1];
+				}
+				return lines[i - 1];
+			},
+			stub: 'return \'\';'},
+		{opcode: 'scoreboardMatch', blockType: 'reporter',
+			text: {en: 'scoreboard line containing [KEYWORD]', zh: '记分板含 [KEYWORD] 的行'},
+			arguments: {KEYWORD: {type: 'string', defaultValue: "金币"}},
+			read: (s, a) => {
+				const key = String((a && a[0]) === undefined ? '' : a[0]);
+				if (!key) {
+					return '';
+				}
+				const lines = s && s.scoreboard && Array.isArray(s.scoreboard.lines) ? s.scoreboard.lines : [];
+				for (const line of lines) {
+					if (String(line).indexOf(key) >= 0) {
+						return line;
+					}
+				}
+				return '';
+			},
+			stub: 'return \'\';'},
+		{opcode: 'scoreboardJson', blockType: 'reporter', text: {en: 'scoreboard snapshot', zh: '记分板快照'},
+			read: (s) => JSON.stringify(s && s.scoreboard
+				? s.scoreboard : {title: '', lines: [], scores: []}),
+			stub: 'return \'{"title":"","lines":[],"scores":[]}\';'},
 		{opcode: 'worldJson', blockType: 'reporter', text: {en: 'world snapshot', zh: '世界快照'}, read: (s) => JSON.stringify(s && s.worldInfo ? s.worldInfo : {}), stub: 'return \'{"time":0,"day":1,"moon_phase":0,"raining":false,"thundering":false,"dimension":"","biome":"","light":0}\';'},
 		// 区域扫描：只给非空气方块；体积上限 8192 格、条数上限 [LIMIT]，超出置 truncated
 		{opcode: 'scanJson', blockType: 'reporter', text: {en: 'scan x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] max [LIMIT]', zh: '扫描 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] 限 [LIMIT]'}, arguments: {X1: {type: 'number', defaultValue: 0}, Y1: {type: 'number', defaultValue: 64}, Z1: {type: 'number', defaultValue: 0}, X2: {type: 'number', defaultValue: 15}, Y2: {type: 'number', defaultValue: 79}, Z2: {type: 'number', defaultValue: 15}, LIMIT: {type: 'number', defaultValue: 4096}}, stub: 'return \'{"x1":0,"y1":0,"z1":0,"x2":0,"y2":0,"z2":0,"truncated":false,"blocks":[]}\';', unsupported: true},
@@ -766,12 +810,18 @@ module.exports = {
 			{text: {en: 'entity (list item)', zh: '实体（列表项）'}, value: 'entity'},
 			{text: {en: 'item entry', zh: '物品条目'}, value: 'item'},
 			{text: {en: 'screen', zh: '界面'}, value: 'screen'},
+			{text: {en: 'screen widgets', zh: '界面控件'}, value: 'gui'},
 			{text: {en: 'block', zh: '方块'}, value: 'block'},
 			{text: {en: 'block entity', zh: '方块实体'}, value: 'block_entity'},
 			{text: {en: 'world', zh: '世界'}, value: 'world'},
 			{text: {en: 'online players (list item)', zh: '在线玩家（列表项）'}, value: 'players'},
 			{text: {en: 'area scan', zh: '区域扫描'}, value: 'scan'},
+			{text: {en: 'scoreboard', zh: '侧边记分板'}, value: 'scoreboard'},
 			{text: {en: 'chat history', zh: '聊天历史'}, value: 'chat'}
+		]},
+		scoreboardField: {acceptReporters: false, items: [
+			{text: {en: 'text', zh: '文本'}, value: 'text'},
+			{text: {en: 'score', zh: '分数'}, value: 'score'}
 		]},
 		screenKind: {acceptReporters: false, items: [
 			{text: {en: 'container', zh: '容器'}, value: 'container'},

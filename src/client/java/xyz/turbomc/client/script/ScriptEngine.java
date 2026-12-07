@@ -71,6 +71,22 @@ public final class ScriptEngine {
 	private Text reloadNotice;
 	/** 上一次检查 imports/ 的时刻（毫秒）。 */
 	private long lastReloadCheckMs;
+	/**
+	 * 无人值守：已经连续重启了几次。
+	 *
+	 * <p>只在「持续运行足够久」之后清零（{@link #UPTIME_RESET_MS}）。若在 {@code start()}
+	 * 成功时就清零，「启动→立刻自己调停止全部→重启」这种脚本会变成无限重启：
+	 * 每次启动都成功，于是配额永远回到满值。</p>
+	 */
+	private int restartAttempts;
+	/** 无人值守：下一次允许重启的时刻（毫秒）。 */
+	private long nextRestartAt;
+	/** 配额用尽后只报一次错；否则每帧都会往日志里刷同一条。 */
+	private boolean unattendedGaveUp;
+	/** 本次进入 RUNNING 的时刻；与 {@link #restartAttempts} 的清零判定配对。 */
+	private long runningSinceMs;
+	/** 连续运行多久算「这次真的跑起来了」，可以清空重启配额。 */
+	private static final long UPTIME_RESET_MS = 30_000L;
 
 	private ScriptEngine() {
 	}
@@ -106,6 +122,10 @@ public final class ScriptEngine {
 				teardown();
 			}
 			ScriptKeys.tick();
+			// 原来这一支直接 return，热重载永远不跑：包换掉了也没人发现，只能靠人按 F6。
+			// 无头部署没有「按 F6」这个动作，所以文件变更必须在这里也能被看到。
+			pollAutoReload();
+			recoverUnattended();
 			return;
 		}
 		if (client.player == null || client.world == null) {
@@ -162,6 +182,11 @@ public final class ScriptEngine {
 			ScriptKeys.releaseEveryKey();
 			// 已排队的聊天段落不再发：脚本都停了，队列还在往外冒话很奇怪
 			GameActions.clearChatQueue();
+			// 无人值守：脚本主动停之后要么停住（默认），要么按配额重启。
+			// 默认停住是因为「启动即调停止全部」的脚本会自动重启成忙等。
+			if (config.unattendedEnabled() && config.unattendedRestartOnHalt()) {
+				scheduleUnattendedRestart("脚本调用了停止全部");
+			}
 			return;
 		}
 		if (!initialized) {
@@ -169,6 +194,11 @@ public final class ScriptEngine {
 		}
 		if (!running) {
 			start();
+		}
+		// 连续跑够久才清空重启配额：见 restartAttempts 的注释
+		if (status == Status.RUNNING && runningSinceMs > 0
+				&& System.currentTimeMillis() - runningSinceMs > UPTIME_RESET_MS) {
+			restartAttempts = 0;
 		}
 		if (status == Status.NO_PACK) {
 			// 没有可推进的工程：不要每帧空跑 vm.tick（B6）。导入/重启会先 restart() 改状态
@@ -263,11 +293,12 @@ public final class ScriptEngine {
 	private void start() {
 		running = true;
 
-		ScriptPack pack = PackStore.get().activePack();
+		ScriptPack pack = pickPack();
 		if (pack == null) {
 			scriptCount = 0;
 			activeName = "";
 			cachedTriggerKeys = Set.of();
+			runningSinceMs = 0;
 			setStatus(Status.NO_PACK, null);
 			LOG.info("[script] 没有启用的脚本包，等待导入");
 			return;
@@ -318,6 +349,7 @@ public final class ScriptEngine {
 			Text notice = reloadNotice;
 			reloadNotice = null;
 			setStatus(Status.RUNNING, notice);
+			runningSinceMs = System.currentTimeMillis();
 			LOG.info("[script] 已启动 {}：{} 个脚本，线程 {} 个，监听按键 {} 个",
 					pack.fileName, scriptCount, vm.threadCount(), cachedTriggerKeys.size());
 		} catch (RuntimeException e) {
@@ -325,6 +357,91 @@ public final class ScriptEngine {
 			setStatus(Status.LOAD_FAILED, Text.literal(shorten(e.toString())));
 			LOG.error("[script] 工程启动失败，脚本已停用", e);
 		}
+	}
+
+	/**
+	 * 这次要跑哪个包。
+	 *
+	 * <p>{@code unattended.pack} 优先于 {@code index.json} 的 {@code active}：多机分发时
+	 * 每台机器跑不同脚本，不能依赖「上一次在界面里选中了哪个」。名字对不上就回落，
+	 * 不因为一个笔误让整台机器停在 NO_PACK——但会留一条 WARN，别让人以为配置生效了。</p>
+	 */
+	private static ScriptPack pickPack() {
+		String wanted = TurboMCConfig.get().unattendedPack();
+		if (!wanted.isEmpty()) {
+			for (ScriptPack pack : PackStore.get().packs()) {
+				if (pack.fileName.equals(wanted) || pack.displayName().equals(wanted)) {
+					return pack;
+				}
+			}
+			LOG.warn("[script] unattended.pack={} 不在包列表里，回落到启用中的包", wanted);
+		}
+		return PackStore.get().activePack();
+	}
+
+	/**
+	 * 故障态下的无人值守恢复。
+	 *
+	 * <p>两类故障区别对待：<b>载入失败</b>优先等文件变更（{@link #pollAutoReload()}）；
+	 * 只有热重载被关掉、或文件始终没变时，才由这里按配额退避重试。<b>运行期异常</b>则一律
+	 * 按配额重试，因为它可能只是这一局的偶发状态（比如读到了一个还没加载的方块）。</p>
+	 *
+	 * <p>早先版本在 {@code LOAD_FAILED} 上直接返回，把那类故障完全交给热重载；
+	 * 而 {@code autoReload=false} 时热重载第一行就返回，两个来源都不管，
+	 * 无人值守会永久停在载入失败。</p>
+	 */
+	private void recoverUnattended() {
+		TurboMCConfig config = TurboMCConfig.get();
+		if (!config.unattendedEnabled() || !config.scriptEngineEnabled) {
+			return;
+		}
+		if (status == Status.LOAD_FAILED) {
+			// 载入失败有两个可能的自愈源：包文件被替换（pollAutoReload），或这里按配额重试。
+			// autoReload 关掉时前者永远不会触发——直接 return 会让两个来源都不管，
+			// 无人值守永久停在 LOAD_FAILED（本意是「有外部刷新源就不自己重试」）。
+			if (!config.shouldAutoReload()) {
+				scheduleUnattendedRestart("载入失败");
+			}
+			return;
+		}
+		if (status != Status.RUNTIME_ERROR) {
+			return;
+		}
+		scheduleUnattendedRestart("运行期异常");
+	}
+
+	/**
+	 * 按配额与退避排一次重启。
+	 *
+	 * <p>退避不是可有可无的装饰：脚本若在启动的第一帧就抛异常，没有退避就是每 tick
+	 * 一次「载入 + 反序列化 + 初始化」，比让引擎停着更糟。等待期间的判定放在这里，
+	 * 调用方不必自己记时间。</p>
+	 *
+	 * @return {@code true} 表示已排队（尚未到点）或刚刚重启；{@code false} 表示配额用尽
+	 */
+	private boolean scheduleUnattendedRestart(String reason) {
+		TurboMCConfig config = TurboMCConfig.get();
+		if (!config.unattendedEnabled()) {
+			return false;
+		}
+		if (restartAttempts >= config.unattendedMaxRestarts()) {
+			if (!unattendedGaveUp) {
+				unattendedGaveUp = true;
+				LOG.error("[script] 无人值守：{}，已连续重启 {} 次，放弃（改配置或人工按 F6）",
+						reason, restartAttempts);
+			}
+			return false;
+		}
+		long now = System.currentTimeMillis();
+		if (now < nextRestartAt) {
+			return true;
+		}
+		restartAttempts++;
+		nextRestartAt = now + config.unattendedBackoffMs();
+		LOG.warn("[script] 无人值守：{}，第 {} 次重启（退避 {} ms）",
+				reason, restartAttempts, config.unattendedBackoffMs());
+		restart();
+		return true;
 	}
 
 	private static int countScripts(ScriptPack pack) {
@@ -378,13 +495,19 @@ public final class ScriptEngine {
 	 * 寻路会话、待发的聊天段落、脚本画的框都还在，人物会一直往前走。</p>
 	 */
 	public void abortForRemote(String reason) {
-		if (status != Status.REMOTE) {
+		if (status == Status.REMOTE) {
+			teardown();
+			// 收手同样会清键表，不清回来后续的「当按下 W」就再也不触发了
+			refreshRemoteContext();
+			LOG.info("[script] 远程会话内停止全部：{}", reason == null ? "" : reason);
 			return;
 		}
-		teardown();
-		// 收手同样会清键表，不清回来后续的「当按下 W」就再也不触发了
-		refreshRemoteContext();
-		LOG.info("[script] 远程会话内停止全部：{}", reason == null ? "" : reason);
+		// 控制会话（内 VM 照跑）：浏览器红方块只能收回按住的键、寻路、待发聊天与画框。
+		// 这里不能 teardown——那会把游戏内引擎一起停掉，而「不停 VM」正是控制会话的卖点。
+		if (status == Status.RUNNING) {
+			releaseHeldActions(reason);
+			LOG.info("[script] 控制会话收手（不停引擎）：{}", reason == null ? "" : reason);
+		}
 	}
 
 	/**
@@ -458,25 +581,33 @@ public final class ScriptEngine {
 		// 但按下 W 仍会被派发成一次帽子」，线程会堆进一个不再推进的 VM。
 		activeName = "";
 		cachedTriggerKeys = Set.of();
-		// 移动会话要先停：它下一 tick 会把前进键按回去，光松键没用
-		PathFollower.abort(reason);
-		TurnSession.abort(reason);
+		// 松开按键、停住寻路与转向、清待发聊天与画框：这部分与「谁在跑」无关，
+		// 控制会话的红方块也要用它（见 abortForRemote）
+		releaseHeldActions(reason);
 		// 规划器的静态字段抓着当前 ClientWorld；停止后不再规划，就该放开它
 		PathPlanner.reset();
-		// 必须在这里松手：脚本按住的键由 KeyBindingMixin 从读取端接管，只要表里还登记着
-		// 就恒返回 true。引擎停掉后没人再来松，角色会一直往前走。
-		ScriptKeys.releaseEveryKey();
-		// 后台驱动的锁定目标同样不能留给下一份工程，否则新脚本可能接着挖上一份的方块
-		HeldAttackDriver.reset();
 		// 上一份工程登记的监视器与未交付的回答不该留给下一份
 		MonitorStore.clear();
 		ScriptBridge.clearPendingAnswer();
 		// 在途的 AI 请求同样属于上一份工程：回调落到已停止的 VM 上只会白跑，连接还得占着
 		AiService.get().cancelAll();
 		ChatState.clear();
+	}
+
+	/**
+	 * 只收回「手上的动作」，不动引擎与 VM。
+	 *
+	 * <p>移动会话要先停：它下一 tick 会把前进键按回去，光松键没用。按键必须显式松：
+	 * 脚本按住的键由 {@code KeyBindingMixin} 从读取端接管，表里还登记着就恒返回 true。</p>
+	 */
+	private void releaseHeldActions(String reason) {
+		PathFollower.abort(reason);
+		TurnSession.abort(reason);
+		ScriptKeys.releaseEveryKey();
+		// 后台驱动的锁定目标同样不能留给下一份工程，否则新脚本可能接着挖上一份的方块
+		HeldAttackDriver.reset();
 		GameActions.clearChatQueue();
-		// 引擎停了就没人能再清除这些框：留着等于世界里多出一批谁也消不掉的线框，
-		// 只能退出存档。与「停止移动」同理，脚本画的东西随脚本一起收走。
+		// 引擎停了就没人能再清除这些框：留着等于世界里多出一批谁也消不掉的线框
 		FrameOverlay.clear();
 	}
 
@@ -845,6 +976,15 @@ public final class ScriptEngine {
 			return;
 		}
 		if (!running) {
+			if (config.unattendedEnabled() && config.scriptEngineEnabled) {
+				// 无人值守下「引擎没跑」正是最需要重载的时刻：载入失败停在那里时，
+				// 换掉文件是唯一能自愈的动作，而没有人会去按 F6。
+				reloadNotice = Text.translatable("status.turbomc.reloaded");
+				LOG.info("[script] 无人值守：启用中的包已更新，重新载入");
+				restartAttempts = 0;
+				restart();
+				return;
+			}
 			// 引擎没在跑：包已更新，但没人会看到提示。下次按 F6 自然加载新版本。
 			LOG.info("[script] 热重载：启用中的包已更新（引擎未运行）");
 			return;
@@ -855,6 +995,29 @@ public final class ScriptEngine {
 		restart();
 	}
 
+	/**
+	 * 只在引擎真正运行时重启（换包这类「改了就该生效」的操作）。
+	 *
+	 * <p>不满足条件时**只落盘**，让新值在下次启动生效，而不是无条件 {@link #restart()}：</p>
+	 * <ul>
+	 *   <li>引擎开关关闭时重启会闪一帧「载入中」，并把键表/寻路/监视器清空一遍；</li>
+	 *   <li>{@link Status#HALTED} 是脚本自己「停止全部」的结果，面板上一次换包不该把它
+	 *       静默解除——那等于用户脚本的叫停被无关操作撤销；</li>
+	 *   <li>{@link Status#REMOTE} 时内 VM 已让位，重启会抢浏览器的工程。</li>
+	 * </ul>
+	 *
+	 * @param reason 日志里的动作说明
+	 * @return {@code true} 表示已重启；{@code false} 表示下次启动生效
+	 */
+	public boolean reloadIfRunning(String reason) {
+		if (!TurboMCConfig.get().scriptEngineEnabled || status != Status.RUNNING) {
+			return false;
+		}
+		LOG.info("[script] {}：重启引擎（{}）", reason == null ? "配置变更" : reason, activeName);
+		restart();
+		return true;
+	}
+
 	/** 重启：下次 tick 重新载入当前启用的包。 */
 	public void restart() {
 		// 收尾与「停止」同一条路径（键表、寻路、转向、监视器、AI、聊天队列、画框），
@@ -862,6 +1025,8 @@ public final class ScriptEngine {
 		teardown("切换工程");
 		halted = false;
 		healthy = true;
+		// 重启是「重新来过」，配额用尽的提示也应该能再出现一次
+		unattendedGaveUp = false;
 		// 故障标志复位后，状态也要跟着复位：下一次 tick 会重新判定成运行中/无包
 		setStatus(Status.NO_WORLD, null);
 		// 旧工程收过的消息不该挡住新工程
@@ -890,6 +1055,84 @@ public final class ScriptEngine {
 		restart();
 		LOG.info("[script] 从「停止全部」直接重开");
 		return true;
+	}
+
+	/** 外部切换开关的结果；调用方据此决定提示文案。 */
+	public enum ToggleResult {
+		/** 远程会话进行中，内 VM 已让位，此时翻开关没有意义。 */
+		REJECTED_REMOTE,
+		/** 从「停止全部」直接重开：开关本来就是开的，不算翻转。 */
+		RESUMED,
+		/** 现在开着。 */
+		ON,
+		/** 现在关着。 */
+		OFF
+	}
+
+	/**
+	 * 外部切换引擎开关（F6 与远程面板共用的唯一入口）。
+	 *
+	 * <p>按键与面板走同一条路，语义不会漂移：远程会话拒翻、「停止全部」直接重开、
+	 * 打开时清闩锁。任何一处自己写「改配置 + 保存」，都会漏掉其中一段。</p>
+	 */
+	public ToggleResult toggleFromHost() {
+		if (status == Status.REMOTE) {
+			return ToggleResult.REJECTED_REMOTE;
+		}
+		if (resumeFromHalt()) {
+			return ToggleResult.RESUMED;
+		}
+		boolean enabled = !TurboMCConfig.get().scriptEngineEnabled;
+		applyEnabled(enabled);
+		return enabled ? ToggleResult.ON : ToggleResult.OFF;
+	}
+
+	/**
+	 * 外部把开关设成确定值（远程面板的「开始 / 停止」）。
+	 *
+	 * <p>与 {@link #toggleFromHost()} 同一套语义，只是方向确定。已经是目标值时不动——
+	 * 面板重复点「开始」不该把正在跑的工程重启一遍。</p>
+	 */
+	public ToggleResult setEnabledFromHost(boolean enabled) {
+		if (status == Status.REMOTE) {
+			return ToggleResult.REJECTED_REMOTE;
+		}
+		if (enabled && halted) {
+			resumeFromHalt();
+			return ToggleResult.RESUMED;
+		}
+		applyEnabled(enabled);
+		return enabled ? ToggleResult.ON : ToggleResult.OFF;
+	}
+
+	/**
+	 * 落盘并应用开关。
+	 *
+	 * <p>打开时必须 {@link #restart()}：只把配置改成 true 复位不了两个闩锁
+	 * （{@code healthy=false}、{@code halted=true}），表现是「开了但脚本一动不动」。</p>
+	 */
+	private void applyEnabled(boolean enabled) {
+		TurboMCConfig config = TurboMCConfig.get();
+		if (config.scriptEngineEnabled == enabled) {
+			// 已经开着但 VM 没在推进（例如无包 / 无世界）：补一次重启，让下一 tick 重新判定
+			if (enabled && !running) {
+				restart();
+			}
+			return;
+		}
+		config.scriptEngineEnabled = enabled;
+		TurboMCConfig.save();
+		LOG.info("[script] 开关切换为 {}", enabled);
+		if (enabled) {
+			restartAttempts = 0;
+			nextRestartAt = 0;
+			restart();
+		} else {
+			restartAttempts = 0;
+			nextRestartAt = 0;
+			// 立即停，不等下一 tick：面板点完要能马上看到 OFF
+			stop(Status.OFF, null);
+		}
 	}
 
 	public int scriptCount() {
