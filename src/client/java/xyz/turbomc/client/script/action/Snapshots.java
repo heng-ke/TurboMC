@@ -184,8 +184,16 @@ public final class Snapshots {
 	public static final List<String> SCAN_KEYS = List.of(
 			"x1", "y1", "z1", "x2", "y2", "z2", "truncated", "blocks");
 
-	/** 侧边记分板：标题 + 行文本 + 右侧分数列（按屏幕顺序，最多 15 行）。 */
-	public static final List<String> SCOREBOARD_KEYS = List.of("title", "lines", "scores");
+	/** 侧边记分板：标题 + 行文本 + 右侧分数列（按屏幕顺序，最多 15 行）+ 此刻是否在屏幕上。 */
+	public static final List<String> SCOREBOARD_KEYS = List.of("title", "lines", "scores", "visible");
+
+	/**
+	 * 屏幕 HUD：全局可见标志 + 标题 / 动作栏 / Boss 栏 / Tab 四块。
+	 *
+	 * <p>只列顶层键：嵌套结构（{@code title.text}、{@code bossbars[].percent} 等）
+	 * 由「HUD [部分] 的 [字段]」积木负责单点读取，与 {@code scoreboard} 只列顶层是同一约定。</p>
+	 */
+	public static final List<String> HUD_KEYS = List.of("visible", "title", "actionbar", "bossbars", "tab");
 
 	/**
 	 * 全部「快照字段」类型，**唯一清单**。
@@ -196,7 +204,7 @@ public final class Snapshots {
 	 */
 	public static final List<String> KINDS = List.of(
 			"player", "entity", "item", "screen", "gui", "block", "block_entity",
-			"world", "players", "scan", "scoreboard", "chat");
+			"world", "players", "scan", "scoreboard", "hud", "chat");
 
 	/**
 	 * 菜单值 → 键清单。「快照字段」积木用它，返回值是字符串数组。
@@ -217,6 +225,7 @@ public final class Snapshots {
 			case "players" -> PLAYER_ENTRY_KEYS;
 			case "scan" -> SCAN_KEYS;
 			case "scoreboard" -> SCOREBOARD_KEYS;
+			case "hud" -> HUD_KEYS;
 			default -> List.of();
 		};
 	}

@@ -3,9 +3,12 @@
 	"package": "xyz.turbomc.client.mixin",
 	"compatibilityLevel": "JAVA_21",
 	"client": [
+		"BossBarHudAccessor",
+		"InGameHudAccessor",
 		"KeyBindingMixin",
 		"InteractionManagerMixin",
 		"MinecraftClientAccessor",
+		"PlayerListHudAccessor",
 		"SliderWidgetAccessor"
 	],
 	"injectors": {

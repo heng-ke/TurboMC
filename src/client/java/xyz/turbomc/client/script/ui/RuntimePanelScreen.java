@@ -2,6 +2,7 @@ package xyz.turbomc.client.script.ui;
 
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.tooltip.Tooltip;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
 import xyz.turbomc.client.config.TurboMCConfig;
@@ -51,10 +52,17 @@ public class RuntimePanelScreen extends Screen {
 
 	@Override
 	protected void init() {
-		addDrawableChild(ButtonWidget.builder(
+		boolean remote = ScriptEngine.get().status() == ScriptEngine.Status.REMOTE;
+		ButtonWidget reloadButton = addDrawableChild(ButtonWidget.builder(
 				Text.translatable("screen.turbomc.runtime.reload"),
 				button -> reload()
 		).dimensions(width / 2 - 104, height - 32, 100, 20).build());
+		// 远程调试中内 VM 已让位：重载只会重算键表，按钮点下去看不到任何变化，
+		// 与其让玩家以为按钮坏了，不如直接置灰并说明原因
+		reloadButton.active = !remote;
+		if (remote) {
+			reloadButton.setTooltip(Tooltip.of(Text.translatable("screen.turbomc.remote_no_reload")));
+		}
 
 		addDrawableChild(ButtonWidget.builder(
 				Text.translatable("gui.done"),

@@ -310,9 +310,24 @@ final class Blocks {
 				"记分板含 {KEYWORD} 的行",
 				BlockParam.fieldOrExpr("KEYWORD", "金币"));
 		regT("world.scoreboard_json", "world", BlockShape.REPORTER, "记分板快照");
+		// 屏幕 HUD：标题 / 动作栏 / Boss 栏 / Tab。与上面「世界状态」不同源——
+		// 那些是常驻数据，HUD 上的字播完就没，所以读取要把「此刻是否在屏幕上」一起给出来。
+		// 不覆盖客户端模组自绘的 HUD：那类没有统一数据源，读不到。
+		regT("hud.json", "world", BlockShape.REPORTER, "HUD 快照");
+		regT("hud.field", "world", BlockShape.REPORTER, "HUD {PART} 的 {FIELD}",
+				BlockParam.fieldOption("PART", "title",
+						"overall", "title", "subtitle", "actionbar", "header", "footer"),
+				BlockParam.fieldOption("FIELD", "text", "text", "seconds", "visible"));
+		regT("hud.bossbar_count", "world", BlockShape.REPORTER, "Boss 栏数量");
+		regT("hud.bossbar_field", "world", BlockShape.REPORTER, "Boss 栏第 {N} 的 {FIELD}",
+				BlockParam.number("N", "1"),
+				BlockParam.fieldOption("FIELD", "name", "name", "percent", "color", "style"));
+		regT("hud.match", "world", BlockShape.REPORTER, "HUD 含 {KEYWORD} 的文本",
+				BlockParam.fieldOrExpr("KEYWORD", "剩余"));
 		regT("world.snapshot_keys", "world", BlockShape.REPORTER, "{KIND} 的字段",
 				BlockParam.fieldOption("KIND", "player", "player", "entity", "item", "screen",
-						"block", "block_entity", "world", "players", "scan", "scoreboard", "chat"));
+						"block", "block_entity", "world", "players", "scan", "scoreboard", "hud",
+						"chat"));
 		regT("world.scan_json", "world", BlockShape.REPORTER,
 				"扫描 x{X1} y{Y1} z{Z1} 到 x{X2} y{Y2} z{Z2} 限 {LIMIT}",
 				BlockParam.number("X1", "0"),

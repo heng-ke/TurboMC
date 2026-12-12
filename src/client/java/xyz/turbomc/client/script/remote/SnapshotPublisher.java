@@ -14,6 +14,7 @@ import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
+import xyz.turbomc.client.script.action.HudQueries;
 import xyz.turbomc.client.script.action.InputKeys;
 import xyz.turbomc.client.script.action.ScreenActions;
 import xyz.turbomc.client.script.action.Snapshots;
@@ -155,6 +156,10 @@ public final class SnapshotPublisher {
 		// 侧边记分板：服务器把倒计时/金币/阶段写在 sidebar 上，文本层可直接读。
 		// 图形化面板（地图画、隐形实体）不在覆盖范围内，读不到时 title 与 lines 为空。
 		snap.add("scoreboard", WorldQueries.scoreboardSnapshot(client));
+
+		// 屏幕 HUD：标题 / 动作栏 / Boss 栏 / Tab 页眉页脚。
+		// 与 scoreboard 同理只读数据层；第三方模组自绘的 HUD 不在此列。
+		snap.add("hud", HudQueries.hudSnapshot(client));
 
 		// 聊天与 AI：reporter 同步求值，只能读快照。
 		// history 是环形缓冲的拷贝（最多 ChatState.CAPACITY 条），last 就是最新一条

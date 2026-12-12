@@ -196,6 +196,12 @@ public final class Sb3Mapping {
 			Map.entry("turbomc_scoreboardCount", "world.scoreboard_count"),
 			Map.entry("turbomc_scoreboardLine", "world.scoreboard_line"),
 			Map.entry("turbomc_scoreboardMatch", "world.scoreboard_match"),
+			// 屏幕 HUD：标题 / 动作栏 / Boss 栏 / Tab，读数带「此刻是否在屏幕上」
+			Map.entry("turbomc_hudJson", "hud.json"),
+			Map.entry("turbomc_hudField", "hud.field"),
+			Map.entry("turbomc_hudBossBarCount", "hud.bossbar_count"),
+			Map.entry("turbomc_hudBossBarField", "hud.bossbar_field"),
+			Map.entry("turbomc_hudMatch", "hud.match"),
 			Map.entry("turbomc_scanJson", "world.scan_json"),
 			Map.entry("turbomc_nearestBlockField", "world.nearest_block_field"),
 			Map.entry("turbomc_chatHistory", "query.chat_history"),

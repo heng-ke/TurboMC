@@ -398,15 +398,29 @@ public final class ControlService {
 				return Grade.LIVE;
 			}
 			case "unattendedPack" -> {
-				config.unattended.pack = string(name, value).trim();
-				requestSave(true);
-				// 只在引擎正跑时重启：关闭/自停/远程让位时无条件 restart 会闪状态，
-				// 并把 halted 静默解除。不在跑就落盘，下次启动生效。
-				boolean reloaded = ScriptEngine.get().reloadIfRunning("切换工程");
-				if (!reloaded) {
-					LOG.info("[control] 换包已落盘，引擎未运行，下次启动生效");
+				String wanted = string(name, value).trim();
+				// 空串 = 面板上的「沿用启用中的包」：只撤掉显式指定，不动 index.json
+				if (wanted.isEmpty()) {
+					config.unattended.pack = "";
+					requestSave(true);
+					LOG.info("[control] 面板选择「沿用启用中的包」，不再显式指定");
+					return Grade.LIVE;
 				}
-				return Grade.ENGINE;
+				ScriptPack target = findPack(wanted);
+				if (target == null) {
+					// 静默回落会把面板留在一个「实际不存在的包」上，两处信息永远对不上
+					throw new IllegalArgumentException("没有这个包：" + wanted);
+				}
+				// 单一真相：index.json 与 unattended.pack 指向同一个包，
+				// F7 的启用圆点与面板选择因此同步，不会再出现「显示 A、实际跑 B」
+				PackStore.get().setActive(target);
+				config.unattended.pack = target.fileName;
+				requestSave(true);
+				boolean reloaded = ScriptEngine.get().reloadIfRunning("面板切换工程");
+				LOG.info("[control] 面板切包 → {}（{}）", target.fileName,
+						reloaded ? "内 VM 已重启" : "引擎未运行 / 自停 / 让位，下次启动生效");
+				// 已重启就不必再提示「需重启引擎」；没重启时才把「下次启动生效」说清楚
+				return reloaded ? Grade.LIVE : Grade.ENGINE;
 			}
 			case "unattendedOnHalt" -> {
 				String mode = string(name, value).trim().toLowerCase(java.util.Locale.ROOT);
@@ -571,7 +585,9 @@ public final class ControlService {
 		out.addProperty("aiHudMaxRows", config.aiHudMaxRows());
 		out.addProperty("aiHudReplyChars", config.aiHudReplyChars());
 		out.addProperty("unattendedEnabled", config.unattendedEnabled());
-		out.addProperty("unattendedPack", config.unattendedPack());
+		// 下发「实际按哪个包跑」，不是配置里的字面值：无人值守关闭时 unattended.pack 不参与选择，
+		// 直接下发它会让面板显示一个与运行无关的旧包名——「两处信息」从读的那一刻就不一致。
+		out.addProperty("unattendedPack", effectivePackName());
 		out.addProperty("unattendedOnHalt", config.unattendedRestartOnHalt() ? "restart" : "stop");
 		out.addProperty("unattendedMaxRestarts", config.unattendedMaxRestarts());
 		out.addProperty("unattendedBackoffMs", config.unattendedBackoffMs());
@@ -617,6 +633,42 @@ public final class ControlService {
 	}
 
 	// ---- 工具 ----
+
+	/**
+	 * 当前真正参与选包的包名，供面板回显。
+	 *
+	 * <p>与 {@code ScriptEngine.pickPack()} 同一判据：只有无人值守开启时 {@code unattended.pack}
+	 * 才算数，否则以 {@code index.json} 的 {@code active} 为准。</p>
+	 */
+	private static String effectivePackName() {
+		TurboMCConfig config = TurboMCConfig.get();
+		String wanted = config.unattendedPack();
+		if (config.unattendedEnabled() && !wanted.isEmpty()) {
+			for (ScriptPack pack : PackStore.get().packs()) {
+				if (pack.fileName.equals(wanted) || pack.displayName().equals(wanted)) {
+					return pack.fileName;
+				}
+			}
+			// 指定的包不存在：pickPack 会回落，面板也该回显实际生效的那个，而不是一个空选项
+		}
+		ScriptPack active = PackStore.get().activePack();
+		return active == null ? "" : active.fileName;
+	}
+
+	/**
+	 * 按文件名或显示名找包。
+	 *
+	 * <p>找不到返回 {@code null} 而不是回落第一个包：调用方（换包）需要把它变成一条
+	 * 明确的错误回执，否则面板会一直显示一个不存在的包。</p>
+	 */
+	private static ScriptPack findPack(String name) {
+		for (ScriptPack pack : PackStore.get().packs()) {
+			if (pack.fileName.equals(name) || pack.displayName().equals(name)) {
+				return pack;
+			}
+		}
+		return null;
+	}
 
 	private static JsonObject base(String type, String id) {
 		JsonObject ret = new JsonObject();

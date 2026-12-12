@@ -3,6 +3,8 @@ package xyz.turbomc.client.detect;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.util.Window;
 import org.lwjgl.glfw.GLFW;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import xyz.turbomc.client.config.TurboMCConfig;
 
 /**
@@ -25,8 +27,11 @@ import xyz.turbomc.client.config.TurboMCConfig;
  * 不写盘，所以不会把「这次跑在无头下」变成「以后永远开端口」。</p>
  */
 public final class HeadlessDetect {
+	private static final Logger LOG = LoggerFactory.getLogger("turbomc/headless");
 	/** 检测结果缓存；{@code null} 表示还没测过。 */
 	private static Boolean cached;
+	/** 「判定为无头」的日志只打一次：本方法每 tick 都可能被调用。 */
+	private static boolean loggedHeadless;
 	/** 上次判定时的 {@code headlessDetect} 模式；与当前值不同则缓存失效。 */
 	private static String cachedMode;
 	/**
@@ -52,6 +57,7 @@ public final class HeadlessDetect {
 			return false;
 		}
 		if ("always".equals(mode)) {
+			logHeadlessOnce(mode);
 			return true;
 		}
 		// 记住上次判定用的 mode：改配置后不必等进程重启。
@@ -61,7 +67,25 @@ public final class HeadlessDetect {
 			cachedMode = mode;
 			cached = detect();
 		}
+		if (cached) {
+			logHeadlessOnce(mode);
+		}
 		return cached;
+	}
+
+	/**
+	 * 判定为无头时留一条日志。
+	 *
+	 * <p>无头部署没有窗口，也没有 ModMenu：事后判断「这次到底是无头还是误判」
+	 * 只能靠这一行。此前整套逻辑全程静默，唯一相关的日志是 {@code autoDev()} 里那条
+	 * 「自动开启远程桥」——而 {@code dev.enabled} 已经是真值时它根本不会执行。</p>
+	 */
+	private static void logHeadlessOnce(String mode) {
+		if (loggedHeadless) {
+			return;
+		}
+		loggedHeadless = true;
+		LOG.info("[headless] 判定为无头环境（mode={}）：没有可用图形栈，配置面走远程面板", mode);
 	}
 
 	/** 清掉缓存；改配置后想立刻重新判定时调用（mode 变化也会自动失效）。 */

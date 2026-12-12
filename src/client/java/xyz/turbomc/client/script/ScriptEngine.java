@@ -83,6 +83,8 @@ public final class ScriptEngine {
 	private long nextRestartAt;
 	/** 配额用尽后只报一次错；否则每帧都会往日志里刷同一条。 */
 	private boolean unattendedGaveUp;
+	/** 无人值守模式的「已启用」日志只打一次；关掉后重置，重新开启还能再打。 */
+	private boolean unattendedLogged;
 	/** 本次进入 RUNNING 的时刻；与 {@link #restartAttempts} 的清零判定配对。 */
 	private long runningSinceMs;
 	/** 连续运行多久算「这次真的跑起来了」，可以清空重启配额。 */
@@ -113,6 +115,9 @@ public final class ScriptEngine {
 		// 只读统计的 tick 边界：必须在任何分支之前，远程会话与「停止全部」等提前返回的
 		// 分支同样每帧都会回来，结算才不会漏；它不读写游戏状态，放在这里没有副作用。
 		ActionStats.beginTick();
+		// 无人值守是「没人看界面」的场景，启用这件事必须先留一条可核对的记录。
+		// 放在所有提前 return 之前：无头部署可能长期停在标题界面，走不到「进世界」分支。
+		logUnattendedOnce(TurboMCConfig.get());
 		// 聊天队列必须最先推进，且不受任何分支影响。
 		GameActions.tickChat();
 		if (!healthy) {
@@ -293,7 +298,8 @@ public final class ScriptEngine {
 	private void start() {
 		running = true;
 
-		ScriptPack pack = pickPack();
+		PackChoice choice = pickPackChoice();
+		ScriptPack pack = choice.pack();
 		if (pack == null) {
 			scriptCount = 0;
 			activeName = "";
@@ -350,8 +356,8 @@ public final class ScriptEngine {
 			reloadNotice = null;
 			setStatus(Status.RUNNING, notice);
 			runningSinceMs = System.currentTimeMillis();
-			LOG.info("[script] 已启动 {}：{} 个脚本，线程 {} 个，监听按键 {} 个",
-					pack.fileName, scriptCount, vm.threadCount(), cachedTriggerKeys.size());
+			LOG.info("[script] 已启动 {}（来源：{}）：{} 个脚本，线程 {} 个，监听按键 {} 个",
+					pack.fileName, choice.source(), scriptCount, vm.threadCount(), cachedTriggerKeys.size());
 		} catch (RuntimeException e) {
 			healthy = false;
 			setStatus(Status.LOAD_FAILED, Text.literal(shorten(e.toString())));
@@ -360,23 +366,123 @@ public final class ScriptEngine {
 	}
 
 	/**
-	 * 这次要跑哪个包。
+	 * 这次要跑哪个包，以及这个选择的来源（日志与「两处同步」都要用）。
 	 *
-	 * <p>{@code unattended.pack} 优先于 {@code index.json} 的 {@code active}：多机分发时
-	 * 每台机器跑不同脚本，不能依赖「上一次在界面里选中了哪个」。名字对不上就回落，
-	 * 不因为一个笔误让整台机器停在 NO_PACK——但会留一条 WARN，别让人以为配置生效了。</p>
+	 * <p><b>唯一判据</b>：{@code unattended.pack} 只在无人值守开关为真时才参与，否则一律以
+	 * {@code packages/index.json} 的 {@code active} 为准——那是界面（F7）与控制面板共同写入的
+	 * 唯一真相。早期实现只判「字段非空」，于是面板里选过一次包，之后无论 F7 怎么切都无效，
+	 * 而界面上的圆点已经变了，形成「显示 A、实际跑 B」的第二套真相，排查成本极高。</p>
+	 *
+	 * <p>名字对不上就回落，不因为一个笔误让整台机器停在 {@code NO_PACK}；但会留一条 WARN。</p>
 	 */
-	private static ScriptPack pickPack() {
-		String wanted = TurboMCConfig.get().unattendedPack();
-		if (!wanted.isEmpty()) {
+	private static PackChoice pickPackChoice() {
+		TurboMCConfig config = TurboMCConfig.get();
+		String wanted = config.unattendedPack();
+		if (config.unattendedEnabled() && !wanted.isEmpty()) {
 			for (ScriptPack pack : PackStore.get().packs()) {
 				if (pack.fileName.equals(wanted) || pack.displayName().equals(wanted)) {
-					return pack;
+					// 无人值守以配置为准，但要把它写回 index.json：否则界面的启用圆点
+					// 永远指着另一个包，「两处信息」就不可能同步。
+					if (PackStore.get().activePack() != pack) {
+						PackStore.get().setActive(pack);
+						LOG.info("[script] 无人值守指定包，已同步 index.json → {}", pack.fileName);
+					}
+					return new PackChoice(pack, "无人值守指定");
 				}
 			}
 			LOG.warn("[script] unattended.pack={} 不在包列表里，回落到启用中的包", wanted);
 		}
-		return PackStore.get().activePack();
+		ScriptPack active = PackStore.get().activePack();
+		// 无人值守关闭时这个字段不参与选择；若它还停在旧包名上，面板会回显一个
+		// 与运行无关的值（见 ControlService#effectivePackName）。对齐到实际启用的包。
+		syncPackField(active);
+		return new PackChoice(active, "界面选中");
+	}
+
+	private static ScriptPack pickPack() {
+		return pickPackChoice().pack();
+	}
+
+	/** 选包结果：包本体 + 来源说明（写进启动日志，事后能判断「为什么跑的是这个包」）。 */
+	private record PackChoice(ScriptPack pack, String source) {
+	}
+
+	/**
+	 * 人工切包（F7 界面的启用圆点）。
+	 *
+	 * <p><b>两处信息必须同步</b>：{@code index.json} 与 {@code unattended.pack} 各存一份是
+	 * 历史原因（无头分发需要显式指定），但只要人动过手，就把无人值守那侧一起改到同一个包，
+	 * 否则下一次 {@code start()} 会读回旧值，表现为「切了没反应」。</p>
+	 *
+	 * <p><b>远程调试下直接拒绝</b>：那一模式没有「切换运行时包」这回事，运行的是浏览器侧工程。
+	 * 允许它只会改掉索引，而内 VM 又必须保持让位，界面与运行反而更不一致。</p>
+	 *
+	 * @return {@code false} 表示远程调试中已让位，本次切换被忽略
+	 */
+	public boolean switchPack(ScriptPack pack) {
+		if (status == Status.REMOTE) {
+			LOG.info("[script] 远程调试中，忽略切包请求：{}", pack == null ? "null" : pack.fileName);
+			return false;
+		}
+		PackStore.get().setActive(pack);
+		syncPackFieldToActive();
+		restart();
+		return true;
+	}
+
+	/**
+	 * 把 {@code unattended.pack} 对齐到当前启用的包（改名 / 删除后调用）。
+	 *
+	 * <p>只对齐非空值：空串表示「沿用界面选中」，那是用户的显式选择，不该被这里写成固定包名。
+	 * 包被删空时同样清空——留着旧文件名只会让下次启动多打一条「不在包列表里」的告警。</p>
+	 */
+	public void syncPackFieldToActive() {
+		syncPackField(PackStore.get().activePack());
+	}
+
+	/**
+	 * 把 {@code unattended.pack} 对齐到给定包。
+	 *
+	 * <p>空串（「沿用界面选中」）保持原样：那是显式选择，写死成包名反而失去了「跟随界面」的语义。</p>
+	 */
+	private static void syncPackField(ScriptPack active) {
+		TurboMCConfig config = TurboMCConfig.get();
+		String current = config.unattendedPack();
+		if (current.isEmpty()) {
+			return;
+		}
+		String next = active == null ? "" : active.fileName;
+		if (next.equals(current)) {
+			return;
+		}
+		config.unattended.pack = next;
+		TurboMCConfig.save();
+		LOG.info("[script] 包字段已对齐：unattended.pack={}", next.isEmpty() ? "（清空）" : next);
+	}
+
+	/**
+	 * 无人值守模式启用时打一次日志。
+	 *
+	 * <p>此前只在「重启 / 放弃 / 热重载」这些故障路径留痕，正常进入无人值守反而静默——
+	 * 而没有窗口的部署里，这条日志是唯一能确认「这次真的按无人值守在跑」的证据。</p>
+	 */
+	private void logUnattendedOnce(TurboMCConfig config) {
+		if (!config.unattendedEnabled()) {
+			// 关掉后重新打开要能再打一次，否则第二次开启仍然静默
+			unattendedLogged = false;
+			return;
+		}
+		if (unattendedLogged) {
+			return;
+		}
+		unattendedLogged = true;
+		String pack = config.unattendedPack();
+		LOG.info("[script] 无人值守模式已启用：包={}，脚本自停={}，重启上限={}，退避={} ms，引擎开关={}",
+				pack.isEmpty() ? "沿用界面选中" : pack,
+				config.unattendedRestartOnHalt() ? "重启" : "停住",
+				config.unattendedMaxRestarts(),
+				config.unattendedBackoffMs(),
+				config.scriptEngineEnabled ? "开" : "关");
 	}
 
 	/**
@@ -517,7 +623,9 @@ public final class ScriptEngine {
 	 * 否则「当按下 W」在远程模式下永远不会触发。</p>
 	 */
 	private void refreshRemoteContext() {
-		ScriptPack pack = PackStore.get().activePack();
+		// 与 start() 同一个选包判据：这里若自己读 activePack()，无人值守指定包时键表会从
+		// 另一个包收集——「按了没反应」就变成两套真相之间的裂缝。
+		ScriptPack pack = pickPack();
 		if (pack == null) {
 			activeName = "";
 			scriptCount = 0;
@@ -977,6 +1085,12 @@ public final class ScriptEngine {
 		}
 		if (!running) {
 			if (config.unattendedEnabled() && config.scriptEngineEnabled) {
+				if (status == Status.REMOTE) {
+					// 内 VM 已让位：包更新留到会话结束后的首次启动。这里若照常写 reloadNotice，
+					// 玩家会以为内 VM 真的重载了，而它连工程都没载。
+					LOG.info("[script] 无人值守：启用中的包已更新（远程让位中，会话结束后生效）");
+					return;
+				}
 				// 无人值守下「引擎没跑」正是最需要重载的时刻：载入失败停在那里时，
 				// 换掉文件是唯一能自愈的动作，而没有人会去按 F6。
 				reloadNotice = Text.translatable("status.turbomc.reloaded");
@@ -1018,8 +1132,20 @@ public final class ScriptEngine {
 		return true;
 	}
 
-	/** 重启：下次 tick 重新载入当前启用的包。 */
+	/**
+	 * 重启：下次 tick 重新载入当前启用的包。
+	 *
+	 * <p><b>远程调试（{@code REMOTE}）下不重启</b>：内 VM 已让位，真正在跑的是浏览器侧那份工程。
+	 * 这里若把状态改写成 {@code NO_WORLD}，下一 tick 的 {@code if (!running) start()} 就会拉起
+	 * 内 VM，与浏览器同时驱动同一个玩家——按键、寻路、聊天、画框全部双份，坐标互相踩。
+	 * 该状态下只重算远程会话要用的上下文（包名与触发键）。</p>
+	 */
 	public void restart() {
+		if (status == Status.REMOTE) {
+			refreshRemoteContext();
+			LOG.info("[script] 远程调试中：重启请求改为只重算键表，内 VM 保持让位");
+			return;
+		}
 		// 收尾与「停止」同一条路径（键表、寻路、转向、监视器、AI、聊天队列、画框），
 		// 这里只补重启独有的状态复位
 		teardown("切换工程");

@@ -898,14 +898,21 @@ public final class WorldQueries {
 		JsonArray scores = new JsonArray();
 		out.add("lines", lines);
 		out.add("scores", scores);
+		// 顶层 visible 与 HUD 一族同义：F1 隐藏时原版连侧边栏一起跳过，
+		// 此时 title/lines 仍有数据，但屏幕上没有——脚本要判的就是这个差
+		out.addProperty("visible", client != null && client.world != null
+				&& !client.options.hudHidden);
 		if (client == null || client.world == null) {
 			return out;
 		}
-		Scoreboard board = client.world.getScoreboard();
-		ScoreboardObjective objective = board.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
+		ScoreboardObjective objective = sidebarObjective(client);
 		if (objective == null) {
 			return out;
 		}
+		// 原版渲染用的是 objective 自己所属的 Scoreboard：重连/切维度的窗口期里
+		// client.world.getScoreboard() 可能与 objective 不是同一实例，用错实例的
+		// 表现正是「标题有值、条目为空」。
+		Scoreboard board = objective.getScoreboard();
 		out.addProperty("title", plainText(objective.getDisplayName()));
 		List<ScoreboardEntry> entries = new ArrayList<>(board.getScoreboardEntries(objective));
 		entries.removeIf(ScoreboardEntry::hidden);
@@ -920,16 +927,57 @@ public final class WorldQueries {
 		return out;
 	}
 
-	/** 一行 sidebar：队伍前缀 + 显示名 + 队伍后缀，剥掉格式码。 */
-	private static String boardLine(Scoreboard board, ScoreboardEntry entry) {
-		Text name = entry.display();
-		if (name == null) {
-			name = Text.literal(entry.owner());
+	/**
+	 * 取屏幕上此刻真正在画的那个 sidebar objective。
+	 *
+	 * <p><b>不能只认 {@code SIDEBAR} 槽</b>：原版 {@code InGameHud} 先看玩家所在队伍的颜色，
+	 * 把颜色映射成 {@code TEAM_*} 槽（{@code ScoreboardDisplaySlot} 除 {@code SIDEBAR} 外
+	 * 还有 16 个队伍色槽），取不到才回退 {@code SIDEBAR}。服务端给玩家分了带颜色的队伍时，
+	 * 面板被放在队伍色槽里，只读 {@code SIDEBAR} 会读到另一个（往往是空的面板）。</p>
+	 */
+	private static ScoreboardObjective sidebarObjective(MinecraftClient client) {
+		if (client == null || client.world == null) {
+			return null;
 		}
-		Team team = board.getTeam(entry.owner());
+		Scoreboard board = client.world.getScoreboard();
+		ClientPlayerEntity player = client.player;
+		if (player != null) {
+			Team team = board.getScoreHolderTeam(player.getNameForScoreboard());
+			if (team != null) {
+				ScoreboardDisplaySlot slot = ScoreboardDisplaySlot.fromFormatting(team.getColor());
+				if (slot != null) {
+					ScoreboardObjective byTeam = board.getObjectiveForSlot(slot);
+					if (byTeam != null) {
+						return byTeam;
+					}
+				}
+			}
+		}
+		return board.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
+	}
+
+	/**
+	 * 一行 sidebar：队伍前缀 + 显示名 + 队伍后缀，剥掉格式码。
+	 *
+	 * <p><b>必须用 {@code getScoreHolderTeam} 而不是 {@code getTeam}</b>：前者按「成员名」查
+	 * 队伍，后者按「队伍名」查。行的 owner 是行标识（玩家名、占位符或空串），从来不是队伍名，
+	 * 用 {@code getTeam} 恒返回 null，队伍前缀/后缀会被整段丢掉。</p>
+	 *
+	 * <p>这一步是 Paper/Bukkit 系插件的主路径：它们把行文本放在 team 的 prefix 里，
+	 * owner 用空串或 {@code §f} 占位。丢掉前缀的后果是「行数对、每行都是空串」——
+	 * 与 {@code getTeam} 误用完全对应，2026-12 实测的 SunWorld 面板即此症状。</p>
+	 *
+	 * <p>取 {@code name()} 而不是 {@code display()}：前者自带「display 为空则回退 owner」，
+	 * 与原版 {@code InGameHud} 拼行的取值一致。</p>
+	 *
+	 * <p>{@code Team.decorateName} 的静态重载对空队伍安全（team 为 null 时返回 {@code name.copy()}），
+	 * 所以不必自己判空。</p>
+	 */
+	private static String boardLine(Scoreboard board, ScoreboardEntry entry) {
+		Text name = entry.name();
+		Team team = board.getScoreHolderTeam(entry.owner());
 		// decorateName 就是原版拼队伍前后缀的那一步（含样式合并），这里只要纯文本
-		String text = team == null ? name.getString() : team.decorateName(name).getString();
-		return stripFormatting(text);
+		return stripFormatting(Team.decorateName(team, name).getString());
 	}
 
 	private static String plainText(Text text) {

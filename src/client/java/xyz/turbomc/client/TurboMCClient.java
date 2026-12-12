@@ -211,6 +211,9 @@ public class TurboMCClient implements ClientModInitializer {
 	 * 默认关闭，所以对普通玩家这条路径永远只是两次布尔比较。</p>
 	 */
 	private void syncRemoteBridge() {
+		// 无条件判定一次（结果有缓存）：无头结论与它的日志不能因为 dev.enabled 已经为真
+		// 就被跳过——`remoteEnabled() || autoDev()` 会短路，恰好把「这次是无头」的证据吞掉。
+		HeadlessDetect.headless();
 		boolean wanted = TurboMCConfig.get().remoteEnabled() || autoDev();
 		boolean running = RemoteBridge.get().running();
 		if (wanted && !running) {

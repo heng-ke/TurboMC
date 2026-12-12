@@ -3328,6 +3328,46 @@ const BLOCK_TABLE = [
 							KIND: {type: Scratch.ArgumentType.STRING, defaultValue: 'player', menu: 'snapshotKind'}
 						}
 					},
+					{blockType: Scratch.BlockType.LABEL, text: T('Screen HUD', '屏幕 HUD')},
+					{
+						opcode: 'hudJson',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('HUD snapshot', 'HUD 快照')
+					},
+					{
+						opcode: 'hudField',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('HUD [PART] [FIELD]', 'HUD [PART] 的 [FIELD]'),
+						argOrder: ['PART', 'FIELD'],
+						arguments: {
+							PART: {type: Scratch.ArgumentType.STRING, defaultValue: 'title', menu: 'hudPart'},
+							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'text', menu: 'hudField'}
+						}
+					},
+					{
+						opcode: 'hudBossBarCount',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('boss bar count', 'Boss 栏数量')
+					},
+					{
+						opcode: 'hudBossBarField',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('boss bar [N] [FIELD]', 'Boss 栏第 [N] 的 [FIELD]'),
+						argOrder: ['N', 'FIELD'],
+						arguments: {
+							N: {type: Scratch.ArgumentType.NUMBER, defaultValue: 1},
+							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'name', menu: 'bossBarField'}
+						}
+					},
+					{
+						opcode: 'hudMatch',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('HUD text containing [KEYWORD]', 'HUD 含 [KEYWORD] 的文本'),
+						argOrder: ['KEYWORD'],
+						arguments: {
+							KEYWORD: {type: Scratch.ArgumentType.STRING, defaultValue: '剩余'}
+						}
+					},
 					{blockType: Scratch.BlockType.LABEL, text: T('Entities', '实体查询')},
 					{
 						opcode: 'nearestEntityField',
@@ -4080,7 +4120,27 @@ const BLOCK_TABLE = [
 							{text: T('online players (list item)', '在线玩家（列表项）'), value: 'players'},
 							{text: T('area scan', '区域扫描'), value: 'scan'},
 							{text: T('scoreboard', '侧边记分板'), value: 'scoreboard'},
+							{text: T('screen HUD', '屏幕 HUD'), value: 'hud'},
 							{text: T('chat history', '聊天历史'), value: 'chat'}
+					]},
+					hudPart: {acceptReporters: false, items: [
+							{text: T('whole HUD', '整体'), value: 'overall'},
+							{text: T('title', '标题'), value: 'title'},
+							{text: T('subtitle', '副标题'), value: 'subtitle'},
+							{text: T('action bar', '动作栏'), value: 'actionbar'},
+							{text: T('tab header', '页眉'), value: 'header'},
+							{text: T('tab footer', '页脚'), value: 'footer'}
+					]},
+					hudField: {acceptReporters: false, items: [
+							{text: T('text', '文本'), value: 'text'},
+							{text: T('seconds', '剩余秒数'), value: 'seconds'},
+							{text: T('visible', '可见'), value: 'visible'}
+					]},
+					bossBarField: {acceptReporters: false, items: [
+							{text: T('name', '名称'), value: 'name'},
+							{text: T('percent', '进度'), value: 'percent'},
+							{text: T('color', '颜色'), value: 'color'},
+							{text: T('style', '样式'), value: 'style'}
 					]},
 					scoreboardField: {acceptReporters: false, items: [
 							{text: T('text', '文本'), value: 'text'},
@@ -4295,7 +4355,7 @@ const BLOCK_TABLE = [
 		scoreboardCount(args, util) { return this.__tmc('turbomc_scoreboardCount', [], 'reporter', function () { return 0; }, util); }
 		scoreboardLine(args, util) { return this.__tmc('turbomc_scoreboardLine', [args.N, args.FIELD], 'reporter', function () { return ''; }, util); }
 		scoreboardMatch(args, util) { return this.__tmc('turbomc_scoreboardMatch', [args.KEYWORD], 'reporter', function () { return ''; }, util); }
-		scoreboardJson(args, util) { return this.__tmc('turbomc_scoreboardJson', [], 'reporter', function () { return '{"title":"","lines":[],"scores":[]}'; }, util); }
+		scoreboardJson(args, util) { return this.__tmc('turbomc_scoreboardJson', [], 'reporter', function () { return '{"title":"","lines":[],"scores":[],"visible":false}'; }, util); }
 		worldJson(args, util) { return this.__tmc('turbomc_worldJson', [], 'reporter', function () { return '{"time":0,"day":1,"moon_phase":0,"raining":false,"thundering":false,"dimension":"","biome":"","light":0}'; }, util); }
 		scanJson(args, util) { return this.__tmc('turbomc_scanJson', [args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2, args.LIMIT], 'reporter', function () { return '{"x1":0,"y1":0,"z1":0,"x2":0,"y2":0,"z2":0,"truncated":false,"blocks":[]}'; }, util); }
 		queryBlockVar(args, util) { return this.__tmcIntoVar('turbomc_blockAt', [args.X, args.Y, args.Z], args.VAR, util); }
@@ -4304,6 +4364,11 @@ const BLOCK_TABLE = [
 		queryNearestVar(args, util) { return this.__tmcIntoVar('turbomc_nearestBlockField', [args.BLOCK, args.FIELD, args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2], args.VAR, util); }
 		nearestBlockField(args, util) { return this.__tmc('turbomc_nearestBlockField', [args.BLOCK, args.FIELD, args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2], 'reporter', function () { return 0; }, util); }
 		snapshotKeys(args, util) { return this.__tmc('turbomc_snapshotKeys', [args.KIND], 'reporter', function () { return '[]'; }, util); }
+		hudJson(args, util) { return this.__tmc('turbomc_hudJson', [], 'reporter', function () { return '{"visible":false,"title":{"text":"","subtitle":"","ticks":0,"fade_in":0,"stay":0,"fade_out":0,"visible":false},"actionbar":{"text":"","ticks":0,"tinted":false,"visible":false},"bossbars":[],"tab":{"visible":false,"header":[],"footer":[]}}'; }, util); }
+		hudField(args, util) { return this.__tmc('turbomc_hudField', [args.PART, args.FIELD], 'reporter', function () { return ''; }, util); }
+		hudBossBarCount(args, util) { return this.__tmc('turbomc_hudBossBarCount', [], 'reporter', function () { return 0; }, util); }
+		hudBossBarField(args, util) { return this.__tmc('turbomc_hudBossBarField', [args.N, args.FIELD], 'reporter', function () { return ''; }, util); }
+		hudMatch(args, util) { return this.__tmc('turbomc_hudMatch', [args.KEYWORD], 'reporter', function () { return ''; }, util); }
 		nearestEntityField(args, util) { return this.__tmc('turbomc_nearestEntityField', [args.TYPE, args.FIELD], 'reporter', function () { return 0; }, util); }
 		entityCount(args, util) { return this.__tmc('turbomc_entityCount', [args.TYPE, args.NAME], 'reporter', function () { return 0; }, util); }
 		entitiesJson(args, util) { return this.__tmc('turbomc_entitiesJson', [args.TYPE, args.RADIUS, args.LIMIT], 'reporter', function () { return '[]'; }, util); }
@@ -8050,7 +8115,7 @@ function installRemote(Scratch, ext, meta) {
 				return '';
 			},
 		'turbomc_scoreboardJson': (s) => JSON.stringify(s && s.scoreboard
-				? s.scoreboard : {title: '', lines: [], scores: []}),
+				? s.scoreboard : {title: '', lines: [], scores: [], visible: false}),
 		'turbomc_worldJson': (s) => JSON.stringify(s && s.worldInfo ? s.worldInfo : {}),
 		'turbomc_snapshotKeys': (s, a) => {
 				const kind = String((a && a[0]) || 'player').trim().toLowerCase();
@@ -8059,6 +8124,94 @@ function installRemote(Scratch, ext, meta) {
 					return '[]';
 				}
 				return JSON.stringify(Array.isArray(table[kind]) ? table[kind] : []);
+			},
+		'turbomc_hudJson': (s) => JSON.stringify(s && s.hud ? s.hud : {
+				visible: false,
+				title: {text: '', subtitle: '', ticks: 0, fade_in: 0, stay: 0, fade_out: 0, visible: false},
+				actionbar: {text: '', ticks: 0, tinted: false, visible: false},
+				bossbars: [],
+				tab: {visible: false, header: [], footer: []}
+			}),
+		'turbomc_hudField': (s, a) => {
+				const hud = s && s.hud ? s.hud : null;
+				if (!hud) {
+					return '';
+				}
+				const part = String((a && a[0]) || 'title').trim().toLowerCase();
+				const field = String((a && a[1]) || 'text').trim().toLowerCase();
+				if (part === 'overall') {
+					return field === 'visible' ? !!hud.visible : (field === 'seconds' ? 0 : '');
+				}
+				const isHeader = part === 'header' || part === 'tab_header';
+				const isFooter = part === 'footer' || part === 'tab_footer';
+				const block = part === 'actionbar' ? hud.actionbar : (isHeader || isFooter ? hud.tab : hud.title);
+				if (!block) {
+					return field === 'seconds' ? 0 : '';
+				}
+				if (isHeader || isFooter) {
+					if (field === 'visible') {
+						return !!block.visible;
+					}
+					if (field !== 'text') {
+						return '';
+					}
+					const lines = block[isHeader ? 'header' : 'footer'];
+					return Array.isArray(lines) ? lines.join('\n') : '';
+				}
+				if (field === 'text') {
+					return part === 'subtitle' ? (block.subtitle || '') : (block.text || '');
+				}
+				// 剩余秒数：tick / 20，保留一位小数（Math.round(t / 2) / 10 等价且不留浮点尾巴）
+				if (field === 'seconds') {
+					return Math.round((Number(block.ticks) || 0) / 2) / 10;
+				}
+				if (field === 'visible') {
+					return !!block.visible;
+				}
+				return '';
+			},
+		'turbomc_hudBossBarCount': (s) => (s && s.hud && Array.isArray(s.hud.bossbars) ? s.hud.bossbars.length : 0),
+		'turbomc_hudBossBarField': (s, a) => {
+				const bars = s && s.hud && Array.isArray(s.hud.bossbars) ? s.hud.bossbars : [];
+				const index = Math.floor(Number(a && a[0]) || 1);
+				if (!(index >= 1 && index <= bars.length)) {
+					return '';
+				}
+				const field = String((a && a[1]) || 'name').trim().toLowerCase();
+				const bar = bars[index - 1] || {};
+				const value = bar[field];
+				return value === undefined || value === null ? '' : value;
+			},
+		'turbomc_hudMatch': (s, a) => {
+				const keyword = String((a && a[0]) === undefined ? '' : a[0]);
+				if (!keyword) {
+					return '';
+				}
+				const hud = s && s.hud;
+				if (!hud) {
+					return '';
+				}
+				const texts = [];
+				if (hud.title && hud.title.visible) {
+					texts.push(hud.title.text, hud.title.subtitle);
+				}
+				if (hud.actionbar && hud.actionbar.visible) {
+					texts.push(hud.actionbar.text);
+				}
+				if (hud.tab && hud.tab.visible) {
+					texts.push(...(hud.tab.header || []), ...(hud.tab.footer || []));
+				}
+				if (Array.isArray(hud.bossbars)) {
+					for (const bar of hud.bossbars) {
+						texts.push(bar.name);
+					}
+				}
+				for (const text of texts) {
+					if (text && String(text).indexOf(keyword) >= 0) {
+						return text;
+					}
+				}
+				return '';
 			},
 		'turbomc_nearestEntityField': (s, a) => nearestEntityField(s, a),
 		'turbomc_entityCount': (s, a) => countEntities(s, entityFilter(a && a[0]), a && a[1]),

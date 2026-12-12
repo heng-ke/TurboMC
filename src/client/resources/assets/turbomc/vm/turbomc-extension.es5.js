@@ -3313,6 +3313,45 @@ var BLOCK_TABLE = [
 						}
 					},
 					{
+						opcode: 'hudJson',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('HUD snapshot', 'HUD 快照')
+					},
+					{
+						opcode: 'hudField',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('HUD [PART] [FIELD]', 'HUD [PART] 的 [FIELD]'),
+						argOrder: ['PART', 'FIELD'],
+						arguments: {
+							PART: {type: Scratch.ArgumentType.STRING, defaultValue: 'title', menu: 'hudPart'},
+							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'text', menu: 'hudField'}
+						}
+					},
+					{
+						opcode: 'hudBossBarCount',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('boss bar count', 'Boss 栏数量')
+					},
+					{
+						opcode: 'hudBossBarField',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('boss bar [N] [FIELD]', 'Boss 栏第 [N] 的 [FIELD]'),
+						argOrder: ['N', 'FIELD'],
+						arguments: {
+							N: {type: Scratch.ArgumentType.NUMBER, defaultValue: 1},
+							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'name', menu: 'bossBarField'}
+						}
+					},
+					{
+						opcode: 'hudMatch',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('HUD text containing [KEYWORD]', 'HUD 含 [KEYWORD] 的文本'),
+						argOrder: ['KEYWORD'],
+						arguments: {
+							KEYWORD: {type: Scratch.ArgumentType.STRING, defaultValue: '剩余'}
+						}
+					},
+					{
 						opcode: 'nearestEntityField',
 						blockType: Scratch.BlockType.REPORTER,
 						text: T('nearest [TYPE] [FIELD]', '最近 [TYPE] 的 [FIELD]'),
@@ -4056,7 +4095,27 @@ var BLOCK_TABLE = [
 							{text: T('online players (list item)', '在线玩家（列表项）'), value: 'players'},
 							{text: T('area scan', '区域扫描'), value: 'scan'},
 							{text: T('scoreboard', '侧边记分板'), value: 'scoreboard'},
+							{text: T('screen HUD', '屏幕 HUD'), value: 'hud'},
 							{text: T('chat history', '聊天历史'), value: 'chat'}
+					]},
+					hudPart: {acceptReporters: false, items: [
+							{text: T('whole HUD', '整体'), value: 'overall'},
+							{text: T('title', '标题'), value: 'title'},
+							{text: T('subtitle', '副标题'), value: 'subtitle'},
+							{text: T('action bar', '动作栏'), value: 'actionbar'},
+							{text: T('tab header', '页眉'), value: 'header'},
+							{text: T('tab footer', '页脚'), value: 'footer'}
+					]},
+					hudField: {acceptReporters: false, items: [
+							{text: T('text', '文本'), value: 'text'},
+							{text: T('seconds', '剩余秒数'), value: 'seconds'},
+							{text: T('visible', '可见'), value: 'visible'}
+					]},
+					bossBarField: {acceptReporters: false, items: [
+							{text: T('name', '名称'), value: 'name'},
+							{text: T('percent', '进度'), value: 'percent'},
+							{text: T('color', '颜色'), value: 'color'},
+							{text: T('style', '样式'), value: 'style'}
 					]},
 					scoreboardField: {acceptReporters: false, items: [
 							{text: T('text', '文本'), value: 'text'},

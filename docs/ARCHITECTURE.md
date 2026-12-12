@@ -1006,8 +1006,8 @@ AI 对话 / 开发者 / 按键权限，共八页。同一主题的项必须在�
 
 ### 26. 快照类积木是单向只读出口
 
-九块快照：玩家 / 附近实体列表 / 方块 / 背包 / 界面 / 世界 / 在线玩家 / 区域扫描 / 聊天历史，
-另有「当打开 [界面]」帽子。开发时注意 **1.21.11 的 NBT 键名是 snake_case**。
+十一块快照：玩家 / 附近实体列表 / 方块 / 背包 / 界面 / 世界 / 在线玩家 / 区域扫描 / 侧边记分板 /
+屏幕 HUD / 聊天历史，另有「当打开 [界面]」帽子。开发时注意 **1.21.11 的 NBT 键名是 snake_case**。
 另外三个事件类帽子（当实体进入范围 / 当血量低于 X / 当准星方块变化）不做（X-25），
 需要时用「重复执行 + 条件判断」轮询。
 
@@ -1029,9 +1029,10 @@ AI 对话 / 开发者 / 按键权限，共八页。同一主题的项必须在�
 5. **代价**：读写要在脚本里显式展开成两步；换来的是没有隐式副作用与「快照是否还持有对象引用」
    的生命周期问题。这是取舍，不是遗漏。
 
-已实现的九个 opcode：`world.player_json`、`world.block_json`（x / y / z）、
+已实现的十一个 opcode：`world.player_json`、`world.block_json`（x / y / z）、
 `world.entities_json`（类型 / 半径 / 上限）、`world.inventory_json`、`world.screen_json`、
 `world.world_json`、`world.players_json`、`world.scan_json`（两角 + 上限）、
+`world.scoreboard_json`（侧边记分板）、`hud.json`（屏幕 HUD 四组）、
 `query.chat_history`（条数）。三条形状约定：
 
 - **固定字段扁平**（`x` / `motion_x` / `health`），只有随游戏变化的开放结构才做子对象
@@ -1041,6 +1042,36 @@ AI 对话 / 开发者 / 按键权限，共八页。同一主题的项必须在�
   `json.array_map_field` / 把列表设为。真实总数由旁边的计数积木或 `slots` 字段给。
 - **缺数据给空容器不给空串**：无玩家/无世界时返回 `{}` 或 `[]`，
   空串会让下游 JSON 积木直接解析失败。
+
+**屏幕 HUD 用 `hud.*` 前缀，与 `screen.*` 同属「屏幕层」例外**：`world.*` 的前提是
+「读的是世界状态」，而标题、动作栏、Boss 栏、Tab 页眉页脚读的是 `InGameHud` /
+`BossBarHud` / `PlayerListHud` 的字段——既不是世界状态，也不与界面控件同源。五块：
+`hud.json`（全量）、`hud.field`（部分 × 字段）、`hud.bossbar_count`、
+`hud.bossbar_field`（1 基）、`hud.match`（跨分块搜关键词，不含计分板）。
+
+**HUD 读数必须自带可见性判定，这是它与其它快照的根本差别**：计分板「有数据就在」，
+HUD 上的字「有数据也可能没画」。三层条件缺一不可——`options.hudHidden`（F1，原版
+`InGameHud.render` 直接跳过整层）、分块自身（标题 `title != null && titleRemainTicks > 0`、
+动作栏 `overlayMessage != null && overlayRemaining > 0`）、Tab 的 `PlayerListHud.visible`
+（按住 Tab 或服务端常显）。单点积木因此在不可见时返回空串：宁可让脚本读到空、
+由它判「没显示」，也不要读到一串屏幕上没有的字然后据此点错；原始值留在 `hud.json`
+里并各带 `visible`，供诊断。
+
+**三个 accessor mixin 是必需的，不引入反射**：`title` / `subtitle` / `overlayMessage` /
+`titleRemainTicks` 等在 `InGameHud` 是 private，`BossBarHud.bossBars` 是包级私有，
+`PlayerListHud.header/footer/visible` 是 private 且只有 setter 没有 getter。
+Fabric 生产环境只 remap 方法引用、不 remap 字符串常量，按名反射在线上必然找不到；
+accessor 走编译期解析，字段改名会在构建或启动阶段被 `defaultRequire: 1` 拦住。
+
+**与侧边记分板同层不同源，刻意不合并**：两者都在 `InGameHud` 里绘制、共享同一个
+`hudHidden`，但计分板数据在 `Scoreboard`（网络同步的持久状态），HUD 在实例字段
+（瞬时显示状态）。合并成一个快照会出现「一半是本 tick、一半是上一 tick」，
+且会让已发布的 `world.scoreboard_*` 契约被牵连。`记分板快照` 因此补了 `visible`，
+让两边可见性语义对齐；差别只剩「正在播放」这一条，那是瞬时性固有的，不是遗漏。
+
+**不覆盖两类**：客户端模组自绘的 HUD 没有统一数据源（`HudElementRegistry` 里的元素
+不一定有可读字段，局部变量更是画完即丢）；资源包私有区字符拼的字符画能拿到码点，
+但拿不到语义，需要解析字体 JSON 建反查表。
 
 **键名的可见性由三处守卫**：键只存在于代码里，用户在编辑器看不见，所以
 `Snapshots` 里为每种快照声明了键清单常量（`PLAYER_KEYS` 等），并配三处对齐：
@@ -1411,7 +1442,7 @@ S→C {"t":"stopped"} | {"t":"pong"} | {"t":"evicted"} | {"t":"snap",...} | {"t"
 |---|---|
 | 时钟与状态 | `tick` / `schema` / `inWorld` / `paused` |
 | 玩家扁平 | `x` `y` `z` / `yaw` `pitch` / `motion_*` / `hp` `maxHp` `absorption` / `food` `saturation` / `air` `xpLevel` `xpProgress` `armor` / `dim` `slot` |
-| 结构化子对象 | `hand` / `aim` / `below` / `mining` / `mouse` / `me` / `worldInfo` / `players` / `inv` / `ui` / `chat` / `ai` / `ents` / `hostile` / `scoreboard` |
+| 结构化子对象 | `hand` / `aim` / `below` / `mining` / `mouse` / `me` / `worldInfo` / `players` / `inv` / `ui` / `chat` / `ai` / `ents` / `hostile` / `scoreboard` / `hud` |
 | 环境 | `onGround` / `isDay` / `inWater` / `inLava` / `biome` / `ping` |
 
 **拼装只有一处**：`Snapshots` 里返回 `JsonObject` 的方法同时服务两条路——游戏内动作
@@ -1424,8 +1455,13 @@ S→C {"t":"stopped"} | {"t":"pong"} | {"t":"evicted"} | {"t":"snap",...} | {"t"
 **`scoreboard` 按屏幕顺序给**：先丢掉 `#` 开头的占位行，再按「分数降序 + owner 忽略大小写」
 排，最后只留 15 行——这三步与原版 `InGameHud` 的取舍逐条一致。`getScoreboardEntries`
 本身是 HashMap 顺序、且原版只画 15 行，少任何一步「第 N 行」都会与屏幕错位。
-行文本用 `team.decorateName` 拼队伍前后缀并剥掉 `§` 码（负空格等字体偏移字符保留），
-`lines` 与 `scores` 按行对齐；图形化面板（地图画、隐形实体）读不到，这是覆盖边界。
+行文本用 `Team.decorateName` 拼队伍前后缀并剥掉 `§` 码（负空格等字体偏移字符保留），
+**队伍必须用 `getScoreHolderTeam(owner)` 查**（按成员名），不能用 `getTeam(owner)`（按队伍名）——
+后者恒返回 null，Paper 系插件「把行文本放在 team prefix」时整表会读成空串（2026-12 实测）。
+`lines` 与 `scores` 按行对齐；`visible` 取 `!hudHidden`，让可见性语义与 `hud` 一族对齐；
+图形化面板（地图画、隐形实体）读不到，这是覆盖边界。
+objective 的选取也照原版：先看玩家队伍颜色映射的 `TEAM_*` 槽，取不到才回退 `SIDEBAR`，
+数据源用 `objective.getScoreboard()` 而不是 `client.world.getScoreboard()`。`
 
 **`ui` 只在当前界面带槽位（`ScreenHandlerProvider`）时才有值**。用 `currentScreenHandler` 顶替的话，
 暂停菜单、聊天界面都会被当成 46 格背包，槽位编号整体错位。
@@ -1704,6 +1740,18 @@ REMOTE 拒绝 → `halted` 走 `resumeFromHalt()` → 否则翻转并 `restart()
 **换包只在引擎正跑时重启**：`unattended.pack` 在「引擎关闭 / `HALTED` / `REMOTE`」三种状态下
 无条件 `restart()` 会闪一帧「载入中」，更糟的是把脚本自己「停止全部」的闩锁静默解除。
 不在跑就只落盘，下次启动生效。
+
+**包选择只有一个判据（1.7.6 起）**：`ScriptEngine.pickPack()` 只在 `unattended.enabled=true`
+时认 `unattended.pack`，否则一律以 `packages/index.json` 的 `active` 为准——那是 F7 界面与控制
+面板共同写入的唯一真相。任一处切包都同时写这两处（`switchPack` / 面板 `unattendedPack`），
+面板回显取「实际生效的包」而非配置字面值。此前只判「字段非空」，导致面板选过一次包后
+界面切换永久失效，且两端显示互相矛盾。
+
+**远程让位期间不重启内 VM（1.7.6 起）**：`restart()` 在 `REMOTE` 状态下只重算远程上下文
+（包名与触发键），不 `teardown` 后直接重启——否则状态被写成 `NO_WORLD`，下一 tick 的
+`if (!running) start()` 就会拉起内 VM，与浏览器侧同时驱动同一实体（按键、寻路、聊天、
+画框全部双份）。F7 的切包 / 改名 / 删除与运行面板的「重新载入」在该状态下置灰，
+`switchPack()` 亦直接返回 `false` 兜底；无人值守热重载命中时只记日志，等会话结束后生效。
 
 **控制会话照常执行动作与取帧**：`control` 只跳过「不需要」的快照频率，不是跳过整条管线。
 早期实现把 `executor.tick` / `StreamPublisher.tick` 一起 return，结果浏览器侧所有 reporter

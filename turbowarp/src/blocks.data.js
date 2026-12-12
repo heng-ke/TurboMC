@@ -348,8 +348,8 @@ module.exports = {
 			stub: 'return \'\';'},
 		{opcode: 'scoreboardJson', blockType: 'reporter', text: {en: 'scoreboard snapshot', zh: '记分板快照'},
 			read: (s) => JSON.stringify(s && s.scoreboard
-				? s.scoreboard : {title: '', lines: [], scores: []}),
-			stub: 'return \'{"title":"","lines":[],"scores":[]}\';'},
+				? s.scoreboard : {title: '', lines: [], scores: [], visible: false}),
+			stub: 'return \'{"title":"","lines":[],"scores":[],"visible":false}\';'},
 		{opcode: 'worldJson', blockType: 'reporter', text: {en: 'world snapshot', zh: '世界快照'}, read: (s) => JSON.stringify(s && s.worldInfo ? s.worldInfo : {}), stub: 'return \'{"time":0,"day":1,"moon_phase":0,"raining":false,"thundering":false,"dimension":"","biome":"","light":0}\';'},
 		// 区域扫描：只给非空气方块；体积上限 8192 格、条数上限 [LIMIT]，超出置 truncated
 		{opcode: 'scanJson', blockType: 'reporter', text: {en: 'scan x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] max [LIMIT]', zh: '扫描 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] 限 [LIMIT]'}, arguments: {X1: {type: 'number', defaultValue: 0}, Y1: {type: 'number', defaultValue: 64}, Z1: {type: 'number', defaultValue: 0}, X2: {type: 'number', defaultValue: 15}, Y2: {type: 'number', defaultValue: 79}, Z2: {type: 'number', defaultValue: 15}, LIMIT: {type: 'number', defaultValue: 4096}}, stub: 'return \'{"x1":0,"y1":0,"z1":0,"x2":0,"y2":0,"z2":0,"truncated":false,"blocks":[]}\';', unsupported: true},
@@ -390,6 +390,117 @@ module.exports = {
 				return JSON.stringify(Array.isArray(table[kind]) ? table[kind] : []);
 			}
 		},
+		{label: {en: 'Screen HUD', zh: '屏幕 HUD'}},
+		// 原版 HUD 的文字层：标题 / 副标题 / 动作栏 / Boss 栏 / Tab 页眉页脚。
+		// 与上面「世界查询」不同源——那些是常驻数据，HUD 上的字播完就没，
+		// 所以每个读数都带「此刻是否在屏幕上」，不可见时文本给空串。
+		// 客户端模组自绘的 HUD 没有统一数据源，不在此列（读不到，不是读取失败）。
+		{opcode: 'hudJson', blockType: 'reporter', text: {en: 'HUD snapshot', zh: 'HUD 快照'},
+			read: (s) => JSON.stringify(s && s.hud ? s.hud : {
+				visible: false,
+				title: {text: '', subtitle: '', ticks: 0, fade_in: 0, stay: 0, fade_out: 0, visible: false},
+				actionbar: {text: '', ticks: 0, tinted: false, visible: false},
+				bossbars: [],
+				tab: {visible: false, header: [], footer: []}
+			}),
+			stub: 'return \'{"visible":false,"title":{"text":"","subtitle":"","ticks":0,"fade_in":0,"stay":0,"fade_out":0,"visible":false},"actionbar":{"text":"","ticks":0,"tinted":false,"visible":false},"bossbars":[],"tab":{"visible":false,"header":[],"footer":[]}}\';'},
+		{opcode: 'hudField', blockType: 'reporter',
+			text: {en: 'HUD [PART] [FIELD]', zh: 'HUD [PART] 的 [FIELD]'},
+			arguments: {PART: {type: 'string', defaultValue: "title", menu: 'hudPart'},
+				FIELD: {type: 'string', defaultValue: "text", menu: 'hudField'}},
+			read: (s, a) => {
+				const hud = s && s.hud ? s.hud : null;
+				if (!hud) {
+					return '';
+				}
+				const part = String((a && a[0]) || 'title').trim().toLowerCase();
+				const field = String((a && a[1]) || 'text').trim().toLowerCase();
+				if (part === 'overall') {
+					return field === 'visible' ? !!hud.visible : (field === 'seconds' ? 0 : '');
+				}
+				const isHeader = part === 'header' || part === 'tab_header';
+				const isFooter = part === 'footer' || part === 'tab_footer';
+				const block = part === 'actionbar' ? hud.actionbar : (isHeader || isFooter ? hud.tab : hud.title);
+				if (!block) {
+					return field === 'seconds' ? 0 : '';
+				}
+				if (isHeader || isFooter) {
+					if (field === 'visible') {
+						return !!block.visible;
+					}
+					if (field !== 'text') {
+						return '';
+					}
+					const lines = block[isHeader ? 'header' : 'footer'];
+					return Array.isArray(lines) ? lines.join('\n') : '';
+				}
+				if (field === 'text') {
+					return part === 'subtitle' ? (block.subtitle || '') : (block.text || '');
+				}
+				// 剩余秒数：tick / 20，保留一位小数（Math.round(t / 2) / 10 等价且不留浮点尾巴）
+				if (field === 'seconds') {
+					return Math.round((Number(block.ticks) || 0) / 2) / 10;
+				}
+				if (field === 'visible') {
+					return !!block.visible;
+				}
+				return '';
+			},
+			stub: 'return \'\';'},
+		{opcode: 'hudBossBarCount', blockType: 'reporter', text: {en: 'boss bar count', zh: 'Boss 栏数量'},
+			read: (s) => (s && s.hud && Array.isArray(s.hud.bossbars) ? s.hud.bossbars.length : 0),
+			stub: 'return 0;'},
+		{opcode: 'hudBossBarField', blockType: 'reporter',
+			text: {en: 'boss bar [N] [FIELD]', zh: 'Boss 栏第 [N] 的 [FIELD]'},
+			arguments: {N: {type: 'number', defaultValue: 1},
+				FIELD: {type: 'string', defaultValue: "name", menu: 'bossBarField'}},
+			read: (s, a) => {
+				const bars = s && s.hud && Array.isArray(s.hud.bossbars) ? s.hud.bossbars : [];
+				const index = Math.floor(Number(a && a[0]) || 1);
+				if (!(index >= 1 && index <= bars.length)) {
+					return '';
+				}
+				const field = String((a && a[1]) || 'name').trim().toLowerCase();
+				const bar = bars[index - 1] || {};
+				const value = bar[field];
+				return value === undefined || value === null ? '' : value;
+			},
+			stub: 'return \'\';'},
+		{opcode: 'hudMatch', blockType: 'reporter',
+			text: {en: 'HUD text containing [KEYWORD]', zh: 'HUD 含 [KEYWORD] 的文本'},
+			arguments: {KEYWORD: {type: 'string', defaultValue: "剩余"}},
+			read: (s, a) => {
+				const keyword = String((a && a[0]) === undefined ? '' : a[0]);
+				if (!keyword) {
+					return '';
+				}
+				const hud = s && s.hud;
+				if (!hud) {
+					return '';
+				}
+				const texts = [];
+				if (hud.title && hud.title.visible) {
+					texts.push(hud.title.text, hud.title.subtitle);
+				}
+				if (hud.actionbar && hud.actionbar.visible) {
+					texts.push(hud.actionbar.text);
+				}
+				if (hud.tab && hud.tab.visible) {
+					texts.push(...(hud.tab.header || []), ...(hud.tab.footer || []));
+				}
+				if (Array.isArray(hud.bossbars)) {
+					for (const bar of hud.bossbars) {
+						texts.push(bar.name);
+					}
+				}
+				for (const text of texts) {
+					if (text && String(text).indexOf(keyword) >= 0) {
+						return text;
+					}
+				}
+				return '';
+			},
+			stub: 'return \'\';'},
 		{label: {en: 'Entities', zh: '实体查询'}},
 		// 距离 / 三轴 / 名称合成一块：共享同一次世界遍历（WorldQueries 的单 tick 缓存按类型键控）
 		{opcode: 'nearestEntityField', blockType: 'reporter', text: {en: 'nearest [TYPE] [FIELD]', zh: '最近 [TYPE] 的 [FIELD]'}, arguments: {TYPE: {type: 'string', defaultValue: "minecraft:zombie", menu: 'entityType'}, FIELD: {type: 'string', defaultValue: "distance", menu: 'entityField'}}, read: (s, a) => nearestEntityField(s, a), stub: 'return 0;'},
@@ -817,7 +928,27 @@ module.exports = {
 			{text: {en: 'online players (list item)', zh: '在线玩家（列表项）'}, value: 'players'},
 			{text: {en: 'area scan', zh: '区域扫描'}, value: 'scan'},
 			{text: {en: 'scoreboard', zh: '侧边记分板'}, value: 'scoreboard'},
+			{text: {en: 'screen HUD', zh: '屏幕 HUD'}, value: 'hud'},
 			{text: {en: 'chat history', zh: '聊天历史'}, value: 'chat'}
+		]},
+		hudPart: {acceptReporters: false, items: [
+			{text: {en: 'whole HUD', zh: '整体'}, value: 'overall'},
+			{text: {en: 'title', zh: '标题'}, value: 'title'},
+			{text: {en: 'subtitle', zh: '副标题'}, value: 'subtitle'},
+			{text: {en: 'action bar', zh: '动作栏'}, value: 'actionbar'},
+			{text: {en: 'tab header', zh: '页眉'}, value: 'header'},
+			{text: {en: 'tab footer', zh: '页脚'}, value: 'footer'}
+		]},
+		hudField: {acceptReporters: false, items: [
+			{text: {en: 'text', zh: '文本'}, value: 'text'},
+			{text: {en: 'seconds', zh: '剩余秒数'}, value: 'seconds'},
+			{text: {en: 'visible', zh: '可见'}, value: 'visible'}
+		]},
+		bossBarField: {acceptReporters: false, items: [
+			{text: {en: 'name', zh: '名称'}, value: 'name'},
+			{text: {en: 'percent', zh: '进度'}, value: 'percent'},
+			{text: {en: 'color', zh: '颜色'}, value: 'color'},
+			{text: {en: 'style', zh: '样式'}, value: 'style'}
 		]},
 		scoreboardField: {acceptReporters: false, items: [
 			{text: {en: 'text', zh: '文本'}, value: 'text'},

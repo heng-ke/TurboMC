@@ -57,6 +57,7 @@ public final class NativeRegistry {
 		ContainerActions.registerAll();
 		ScreenActions.registerAll();
 		WorldQueries.registerAll();
+		HudQueries.registerAll();
 		AiActions.registerAll();
 	}
 }

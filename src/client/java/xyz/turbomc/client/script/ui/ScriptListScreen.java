@@ -124,14 +124,18 @@ public class ScriptListScreen extends Screen {
 
 		// 重命名 / 删除作用于「选中的包」。没选中时按钮原本静默 return，
 		// 点下去毫无反应，玩家会以为界面卡了——因此直接置灰并说明原因。
+		// 远程调试中同样置灰：改/删包会影响内 VM 已让位后的键表来源，会话结束后再动。
+		boolean remote = ScriptEngine.get().status() == ScriptEngine.Status.REMOTE;
 		boolean hasSelection = selectedPack() != null;
 		ButtonWidget renameButton = addDrawableChild(ButtonWidget.builder(
 				Text.translatable("screen.turbomc.rename"),
 				button -> renameSelected()
 		).dimensions(bx, bottom, buttonWidth, ROW_HEIGHT).build());
-		renameButton.active = hasSelection;
+		renameButton.active = hasSelection && !remote;
 		if (!hasSelection) {
 			renameButton.setTooltip(Tooltip.of(Text.translatable("screen.turbomc.select_first")));
+		} else if (remote) {
+			renameButton.setTooltip(Tooltip.of(Text.translatable("screen.turbomc.remote_no_switch")));
 		}
 		bx += buttonWidth + gap;
 
@@ -139,9 +143,11 @@ public class ScriptListScreen extends Screen {
 				Text.translatable("screen.turbomc.delete"),
 				button -> confirmDeleteSelected()
 		).dimensions(bx, bottom, buttonWidth, ROW_HEIGHT).build());
-		deleteButton.active = hasSelection;
+		deleteButton.active = hasSelection && !remote;
 		if (!hasSelection) {
 			deleteButton.setTooltip(Tooltip.of(Text.translatable("screen.turbomc.select_first")));
+		} else if (remote) {
+			deleteButton.setTooltip(Tooltip.of(Text.translatable("screen.turbomc.remote_no_switch")));
 		}
 		bx += buttonWidth + gap;
 
@@ -229,6 +235,7 @@ public class ScriptListScreen extends Screen {
 		int y = LIST_TOP;
 
 		// 状态圆点：点击即切换启用（互斥，其余包自动关闭）
+		boolean remote = ScriptEngine.get().status() == ScriptEngine.Status.REMOTE;
 		ButtonWidget dot = ButtonWidget.builder(
 				Text.literal(pack.enabled ? "\u25CF" : "\u25CB"),
 				button -> {
@@ -239,17 +246,25 @@ public class ScriptListScreen extends Screen {
 						localMessage = Text.translatable("screen.turbomc.pack_running_hint");
 						return;
 					}
-					// 切包成功时清掉上一句提示，否则「已在运行」会留在新包的界面上
-					localMessage = Text.empty();
-					store.setActive(pack);
-					ScriptEngine.get().restart();
+					// 远程调试下内 VM 已让位，切包只会改索引、运行时仍是浏览器那份工程；
+					// switchPack 会拒绝并回 false，这里如实说明，而不是假装切了。
+					if (!ScriptEngine.get().switchPack(pack)) {
+						localMessage = Text.translatable("screen.turbomc.remote_no_switch");
+						return;
+					}
+					// 切包成功时清掉上一句提示，否则「已在运行」会留在新包的界面上。
+					localMessage = Text.translatable("screen.turbomc.pack_switched", pack.displayName());
 					refresh();
 				}
 		).dimensions(left, y, 20, ROW_HEIGHT).build();
+		// 远程调试中置灰：该模式没有「切运行时包」这件事，可点等于给出错误的承诺
+		dot.active = !remote;
 		// 互斥只写在注释里，玩家看不出来：用 tooltip 说清「点了会发生什么」
-		dot.setTooltip(Tooltip.of(Text.translatable(pack.enabled
-				? "screen.turbomc.toggle_running.tooltip"
-				: "screen.turbomc.toggle_enable.tooltip")));
+		dot.setTooltip(Tooltip.of(Text.translatable(remote
+				? "screen.turbomc.remote_no_switch"
+				: pack.enabled
+						? "screen.turbomc.toggle_running.tooltip"
+						: "screen.turbomc.toggle_enable.tooltip")));
 		widgets.add(add(dot));
 
 		ButtonWidget nameButton = ButtonWidget.builder(
@@ -382,11 +397,18 @@ public class ScriptListScreen extends Screen {
 		if (pack == null || client == null) {
 			return;
 		}
+		if (ScriptEngine.get().status() == ScriptEngine.Status.REMOTE) {
+			// 按钮已置灰，这里兜住其它调用路径：改文件名会让远程键表指向不存在的包
+			localMessage = Text.translatable("screen.turbomc.remote_no_switch");
+			return;
+		}
 		client.setScreen(new TextInputScreen(this,
 				Text.translatable("screen.turbomc.rename"),
 				pack.displayName(),
 				name -> {
 					PackStore.get().rename(pack, name);
+					// 索引已改到新文件名；无人值守指定若停在旧名，下次启动会「找不到包」
+					ScriptEngine.get().syncPackFieldToActive();
 					ScriptEngine.get().restart();
 					if (client != null) {
 						client.setScreen(new ScriptListScreen(parent));
@@ -399,10 +421,17 @@ public class ScriptListScreen extends Screen {
 		if (pack == null || client == null) {
 			return;
 		}
+		if (ScriptEngine.get().status() == ScriptEngine.Status.REMOTE) {
+			// 远程调试中删包不会影响浏览器侧（它跑自己的副本），但会话结束后就没包可跑了
+			localMessage = Text.translatable("screen.turbomc.remote_no_switch");
+			return;
+		}
 		client.setScreen(new ConfirmScreen(
 				confirmed -> {
 					if (confirmed) {
 						PackStore.get().delete(pack);
+						// 删掉的若正是无人值守指定的包，字段要跟着清/对齐，否则每次启动都告警
+						ScriptEngine.get().syncPackFieldToActive();
 						ScriptEngine.get().restart();
 					}
 					if (client != null) {

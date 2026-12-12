@@ -550,7 +550,12 @@ TurboWarp 是本项目**唯一**的脚本编辑方式。游戏内只负责加载
 - `gui` —— 界面控件树（打开任意界面时的按钮/输入框/滑块）
   键：class, scroll, max_scroll, count, result, widgets；`widgets` 的每一项是 i, kind, type, label, text, x, y, w, h, value, active, visible, clickable, depth
 - `scoreboard` —— 侧边记分板（服务器显示在屏幕右侧的那一列）
-  键：title, lines, scores；行序与屏幕一致（分数降序），最多 15 行，颜色码已剥离
+  键：title, lines, scores, visible；行序与屏幕一致（分数降序），最多 15 行，颜色码已剥离；
+  `visible` 为假表示 F1 隐藏了 HUD（数据仍在，屏幕上没有）
+- `hud` —— 屏幕 HUD 的文字层（标题 / 动作栏 / Boss 栏 / Tab 页眉页脚）
+  键：visible, title, actionbar, bossbars, tab；`title` 是 text, subtitle, ticks, fade_in, stay, fade_out, visible，
+  `actionbar` 是 text, ticks, tinted, visible，`bossbars` 每一项是 name, percent, color, style，
+  `tab` 是 visible, header, footer；不可见的分块其文本为空串
 - `block` —— 方块快照
   键：id, x, y, z, state, hardness, is_air, is_solid, is_fluid, light, biome, block_entity
 - `block_entity` —— 方块里的内容（箱子/告示牌/熔炉…）
