@@ -13,12 +13,14 @@ import xyz.turbomc.client.script.action.NativeRegistry;
 import xyz.turbomc.client.script.action.motion.TurnSession;
 import xyz.turbomc.client.script.action.path.PathFollower;
 import xyz.turbomc.client.script.ai.AiService;
+import xyz.turbomc.client.script.runtime.FoldedLog;
 import xyz.turbomc.client.script.runtime.MonitorStore;
 import xyz.turbomc.client.script.runtime.ScriptContext;
 import xyz.turbomc.client.script.sb3.Sb3Mapping;
 import xyz.turbomc.client.script.ui.AskScreen;
 
 import java.util.function.Consumer;
+import xyz.turbomc.TurboLog;
 
 /**
  * JS 运行时与 Java 动作层之间的唯一桥。
@@ -32,6 +34,14 @@ import java.util.function.Consumer;
  */
 public final class ScriptBridge {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/vm");
+	/**
+	 * 积木级告警的折叠窗口。
+	 *
+	 * <p>脚本在「重复执行」里反复触发同一个坏积木时，这里能到 20~60 条/秒。
+	 * 按 {@code opcode} 做 key（而不是按模板）是刻意的：100 来种积木各自的第一条都保留下来，
+	 * 才看得出「到底哪几块积木坏了」；只按模板折叠会把不同积木的错误压成一条。</p>
+	 */
+	private static final long WARN_WINDOW_MS = 30_000L;
 	private static final String[] NO_ARGS = new String[0];
 
 	/** 当前 tick 的宿主上下文；动作在 tick 内同步执行，故用静态字段即可。 */
@@ -99,14 +109,14 @@ public final class ScriptBridge {
 			}
 		}
 		if (missing.isEmpty() && extra.isEmpty()) {
-			LOG.info("[vm] 扩展自检通过：{} 块积木与映射表一致", expected.size());
+			LOG.info(TurboLog.TAG + "[vm] 扩展自检通过：{} 块积木与映射表一致", expected.size());
 			return "";
 		}
 		if (!missing.isEmpty()) {
-			LOG.warn("[vm] 扩展缺少 {} 块积木（多为扩展未重新加载）：{}", missing.size(), missing);
+			LOG.warn(TurboLog.TAG + "[vm] 扩展缺少 {} 块积木（多为扩展未重新加载）：{}", missing.size(), missing);
 		}
 		if (!extra.isEmpty()) {
-			LOG.warn("[vm] 扩展多出 {} 块未映射积木（多为模组版本较旧）：{}", extra.size(), extra);
+			LOG.warn(TurboLog.TAG + "[vm] 扩展多出 {} 块未映射积木（多为模组版本较旧）：{}", extra.size(), extra);
 		}
 		StringBuilder message = new StringBuilder();
 		if (!missing.isEmpty()) {
@@ -179,7 +189,7 @@ public final class ScriptBridge {
 		} catch (Throwable t) {
 			// 界面打不开（纯 JVM、渲染异常等）时给空回答：宁可少一次输入，
 			// 也不能让询问线程永久挂在 PROMISE_WAIT
-			LOG.warn("[vm] 打开询问界面失败，按空回答继续: {}", t.toString());
+			LOG.warn(TurboLog.TAG + "[vm] 打开询问界面失败，按空回答继续: {}", t.toString());
 			submitAnswer("");
 		}
 	}
@@ -260,14 +270,16 @@ public final class ScriptBridge {
 		pendingWait = 0;
 		ScriptContext context = current;
 		if (context == null) {
-			LOG.warn("[vm] 动作在 tick 之外被调用，已忽略: {}", opcode);
+			FoldedLog.warn(LOG, "vm.outside_tick:" + opcode, WARN_WINDOW_MS,
+					TurboLog.TAG + "[vm] 动作在 tick 之外被调用，已忽略: {}", opcode);
 			return null;
 		}
 
 		String type = Sb3Mapping.typeOf(opcode);
 		if (type == null) {
 			misses++;
-			LOG.warn("[vm] 未映射的扩展积木: {}", opcode);
+			FoldedLog.warn(LOG, "vm.unmapped:" + opcode, WARN_WINDOW_MS,
+					TurboLog.TAG + "[vm] 未映射的扩展积木: {}", opcode);
 			return null;
 		}
 
@@ -286,12 +298,14 @@ public final class ScriptBridge {
 					result = function.apply(context, values);
 				} else {
 					misses++;
-					LOG.warn("[vm] 积木 {} 已映射为 {}，但动作层没有实现", opcode, type);
+					FoldedLog.warn(LOG, "vm.nohandler:" + opcode, WARN_WINDOW_MS,
+							TurboLog.TAG + "[vm] 积木 {} 已映射为 {}，但动作层没有实现", opcode, type);
 				}
 			}
 		} catch (RuntimeException e) {
 			// 单个动作失败不应该让整条脚本链断掉
-			LOG.warn("[vm] 执行积木 {} 时出错: {}", opcode, e.toString());
+			FoldedLog.warn(LOG, "vm.exec:" + opcode, WARN_WINDOW_MS,
+					TurboLog.TAG + "[vm] 执行积木 {} 时出错: {}", opcode, e.toString());
 		}
 		pendingWait = context.takeWaitTicks();
 		pendingCheck = context.takeWaitCheck();

@@ -7,6 +7,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
 import java.util.function.IntSupplier;
+import xyz.turbomc.TurboLog;
 
 /**
  * 聊天发送队列。
@@ -74,7 +75,7 @@ public final class ChatQueue {
 				// 丢弃是静默的：玩家只会看到回复变短，不知道为什么
 				if (!warnedOverflow) {
 					warnedOverflow = true;
-					LOG.warn("[script] 聊天待发队列已满（上限 {} 段），多出的段落被丢弃"
+					LOG.warn(TurboLog.TAG + "[script] 聊天待发队列已满（上限 {} 段），多出的段落被丢弃"
 							+ "（本提示只出现一次；脚本连续大量发送时会触发）", limit);
 				}
 				break;

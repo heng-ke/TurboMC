@@ -12,6 +12,7 @@ import xyz.turbomc.client.detect.HeadlessDetect;
 import xyz.turbomc.client.script.ScriptEngine;
 import xyz.turbomc.client.script.store.PackStore;
 import xyz.turbomc.client.script.store.ScriptPack;
+import xyz.turbomc.TurboLog;
 
 /**
  * {@code control} 会话的业务侧：改配置、控制引擎。
@@ -105,7 +106,7 @@ public final class ControlService {
 				ret.addProperty("ok", true);
 				ret.addProperty("result", "reload");
 				send(ret);
-				LOG.info("[control] 远程请求重启引擎");
+				LOG.info(TurboLog.TAG + "[control] 远程请求重启引擎");
 			}
 			case "status" -> {
 				JsonObject ret = base(RemoteProtocol.T_ENGINE, id);
@@ -403,7 +404,7 @@ public final class ControlService {
 				if (wanted.isEmpty()) {
 					config.unattended.pack = "";
 					requestSave(true);
-					LOG.info("[control] 面板选择「沿用启用中的包」，不再显式指定");
+					LOG.info(TurboLog.TAG + "[control] 面板选择「沿用启用中的包」，不再显式指定");
 					return Grade.LIVE;
 				}
 				ScriptPack target = findPack(wanted);
@@ -417,7 +418,7 @@ public final class ControlService {
 				config.unattended.pack = target.fileName;
 				requestSave(true);
 				boolean reloaded = ScriptEngine.get().reloadIfRunning("面板切换工程");
-				LOG.info("[control] 面板切包 → {}（{}）", target.fileName,
+				LOG.info(TurboLog.TAG + "[control] 面板切包 → {}（{}）", target.fileName,
 						reloaded ? "内 VM 已重启" : "引擎未运行 / 自停 / 让位，下次启动生效");
 				// 已重启就不必再提示「需重启引擎」；没重启时才把「下次启动生效」说清楚
 				return reloaded ? Grade.LIVE : Grade.ENGINE;

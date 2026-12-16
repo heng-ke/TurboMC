@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import xyz.turbomc.TurboLog;
 
 /**
  * 轻量性能打点：统计「宿主侧同步占住主线程」的几个调用。
@@ -54,7 +55,10 @@ public final class PerfProbe {
 		long ms = (now - start) / 1_000_000L;
 		STATS.computeIfAbsent(label, key -> new Stats()).add(ms);
 		if (ms >= SPIKE_MS) {
-			LOG.warn("[perf] {} 单次 {} ms（≥{} ms，约 {} 帧），这一下会看得见掉帧",
+			// vm.step / hud.read 是每 tick 打点：某个阶段持续慢下来时会变成每帧一条 warn，
+			// 按 label 折叠成「首条 + 窗口计数」，既保住「哪个阶段卡」，又不会把日志刷爆
+			FoldedLog.warn(LOG, "perf.spike:" + label, WINDOW_NANOS / 1_000_000L,
+					TurboLog.TAG + "[perf] {} 单次 {} ms（≥{} ms，约 {} 帧），这一下会看得见掉帧",
 					label, ms, SPIKE_MS, Math.max(2, ms / FRAME_MS));
 		}
 		if (now - windowStart >= WINDOW_NANOS) {
@@ -67,6 +71,9 @@ public final class PerfProbe {
 	 * 立即输出并清零当前窗口。退出世界（一局结束）时调用，免得等下一个 30 秒窗口。
 	 */
 	public static void flush() {
+		// 折叠摘要的收尾点：这里本来就每 30 秒跑一次（退出世界还会额外调一次），
+		// 不需要为 FoldedLog 再单独挂一个 tick。
+		FoldedLog.flushExpired();
 		if (!ENABLED || STATS.isEmpty()) {
 			STATS.clear();
 			return;
@@ -78,7 +85,7 @@ public final class PerfProbe {
 			}
 			builder.append(label).append(' ').append(stats.describe());
 		});
-		LOG.info("[perf] 最近一窗（{} ms）：{}", WINDOW_NANOS / 1_000_000L, builder);
+		LOG.info(TurboLog.TAG + "[perf] 最近一窗（{} ms）：{}", WINDOW_NANOS / 1_000_000L, builder);
 		STATS.clear();
 	}
 

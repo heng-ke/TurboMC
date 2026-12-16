@@ -39,6 +39,7 @@ import xyz.turbomc.client.script.ui.ScriptListScreen;
 import xyz.turbomc.client.script.view.ViewSmoother;
 import xyz.turbomc.client.script.vm.ExtensionExporter;
 import xyz.turbomc.client.ui.EnchantPenaltyTooltip;
+import xyz.turbomc.TurboLog;
 
 public class TurboMCClient implements ClientModInitializer {
 	private static KeyBinding toggleScriptKey;
@@ -244,7 +245,7 @@ public class TurboMCClient implements ClientModInitializer {
 		}
 		if (!autoDevLogged) {
 			autoDevLogged = true;
-			TurboMC.LOGGER.info("[dev] 检测到无头环境，自动开启远程桥"
+			TurboMC.LOGGER.info(TurboLog.TAG + "[dev] 检测到无头环境，自动开启远程桥"
 					+ "（仅本进程；监听地址沿用 dev.bindAddress，实际地址见下一行 [remote] 监听日志）");
 		}
 		return true;
@@ -274,7 +275,7 @@ public class TurboMCClient implements ClientModInitializer {
 			if (pauseOnLostFocusBackup == null && client.options != null) {
 				pauseOnLostFocusBackup = client.options.pauseOnLostFocus;
 				client.options.pauseOnLostFocus = false;
-				TurboMC.LOGGER.info("[focus] 已临时关闭「失焦暂停」（{}）",
+				TurboMC.LOGGER.info(TurboLog.TAG + "[focus] 已临时关闭「失焦暂停」（{}）",
 						remote ? "远程会话" : "配置项");
 			}
 			// 只有一个备份字段，所以两条件并存时不会互相覆盖；都撤掉才恢复
@@ -294,7 +295,7 @@ public class TurboMCClient implements ClientModInitializer {
 		if (pauseOnLostFocusBackup != null && client.options != null) {
 			client.options.pauseOnLostFocus = pauseOnLostFocusBackup;
 			pauseOnLostFocusBackup = null;
-			TurboMC.LOGGER.info("[focus] 已恢复「失焦暂停」设置");
+			TurboMC.LOGGER.info(TurboLog.TAG + "[focus] 已恢复「失焦暂停」设置");
 		}
 	}
 
@@ -349,7 +350,7 @@ public class TurboMCClient implements ClientModInitializer {
 		MinecraftClient client = MinecraftClient.getInstance();
 		if (client != null && !client.isOnThread()
 				&& WARNED_OFF_THREAD_CHAT.compareAndSet(false, true)) {
-			TurboMC.LOGGER.warn("[chat] {} 回调不在主线程：引擎状态与 VM 访问需要重新评估（本警告只出现一次）",
+			TurboMC.LOGGER.warn(TurboLog.TAG + "[chat] {} 回调不在主线程：引擎状态与 VM 访问需要重新评估（本警告只出现一次）",
 					channel);
 		}
 	}

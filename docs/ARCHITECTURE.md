@@ -1152,6 +1152,15 @@ accessor 走编译期解析，字段改名会在构建或启动阶段被 `defaul
 `items_total` 给出真实槽位数），告示牌走 `text_front` / `text_back`，
 其余标量 NBT 放 `nbt`（上限 32 键，剔除与顶层重复的 `x`/`y`/`z`/`id`）。
 
+**物品快照带出 `lore` 与 `custom_data`**（2026-12-16）：同 id 的服务器自定义物品靠
+`minecraft:lore`（描述行，`Text.getString()` 去样式码）与 `minecraft:custom_data`
+（NBT 标量）区分，两者都是 ItemStack 组件，客户端可读，本地快照与远程桥共用
+`WorldQueries.itemOf()` 这一处读取。`lore` 是裸字符串数组，`custom_data` 是对象，
+数字保持数字以便直接比较（与 `block_entity.nbt` 同策略）；嵌套 compound 与列表
+**刻意跳过**，避免把整个物品树倒进每 tick 快照。上限：lore 16 行、custom_data 32 键、
+单值 256 字符（`Snapshots.LORE_LIMIT` / `NBT_LIMIT` / `ITEM_TEXT_LIMIT`）。
+`item` 与 `screen.items` 都带这两个键，`screen` 仍多一个 `player_slot`。
+
 **熔炉进度拿不到**（实机验证，2026-11-19）：1.21.11 的 NBT 键名已改为 snake_case
 （`cooking_time_spent` / `cooking_total_time` / `lit_time_remaining` / `lit_total_time`），
 但客户端方块实体的这四个值**恒为 0**，即使 `state.lit = true`——方块实体更新不会同步进度。
@@ -1233,6 +1242,33 @@ API 层拿不到。
 2026-12-05 决定**保持现状**（BACKLOG BLK-02 结案为方案 C），由本节承担「说清」的责任。
 新增按名字查询的积木时先归类：**定位**（空名无意义 → 查不到）还是**过滤**（空名 = 不限）。
 
+### 30. 结果恒定的派生数据必须缓存，且必须写清失效条件
+
+每动作 / 每帧重新计算「输入没变、结果当然没变」的东西，是分配与 CPU 的双重浪费，
+而且**不会报错**——只能靠 JFR 或帧间对比发现。2026-12-13 的内存审计把这类点集中收口，
+现状如下（新增同类优化请先对表，避免重复叠缓存）：
+
+| 位置 | 缓存 | 失效条件 |
+|---|---|---|
+| 触发键边沿检测 | `ScriptEngine` 收键时预解析成 `TriggerKey(name, code)`，tick 内只查 GLFW | 启动 / 切包 / 远程上下文重建 / teardown |
+| 「按下 [键]?」解析 | `InputKeys.resolve` 的 `Map<String, Key>`（上限 256） | 键名空间由工程决定，不失效；上限只防脚本传随机串 |
+| 按键黑白名单 | `TurboMCConfig.blockedKeySet/allowedKeySet` 惰性构建 | `invalidateKeyCaches()`：加载归一化、`save()`、模组菜单保存 |
+| HUD 行 | `ScriptHudElement.rowCache`（LRU 128）+ 状态行/寻路行各自的 key | 内容、`think`、列表总数变化；**不缓存 `translatable` 行**（语言） |
+| 监视器表 | `MonitorStore.snapshot` 按登记表变化重建的不可变副本；`kindOf` 走 `KIND_BY_NAME` 索引 | `set` / `clear`（`invalidate()` 重建派生表） |
+| 气泡视图 | `SpeechBubbleBook.view` 版本化缓存 | 说话 / 过期 / 清空 |
+| 寻路状态 | `PathFollower.status` 按「会话 + `ticks`」缓存 | 会话切换或 tick 推进（终态不推进，缓存即停帧） |
+
+**三条硬要求**：
+
+1. **key 必须覆盖全部渲染/判定输入**。漏一个不报错，只表现为「改了不生效」（颜色、`think`、
+   宽度、语言都是漏过的类型）。
+2. **涉及翻译的文本不缓存，或把语言纳入 key**。HUD 选了前者——`Text.translatable` 的结果
+   会随语言变化，而内容 key 不变。
+3. **派生表要么版本化、要么有显式失效点**。靠「很快就会刷新」兜底，迟早停在旧值。
+
+**不要过度**：A\* 的节点预算、sb3 解析（mtime 缓存）、聊天/AI 快照（版本缓存）已经各自正确，
+不要再叠一层同语义缓存——多层缓存会让「为什么显示旧值」的排查跨好几层。
+
 ## 六、HUD
 HUD 的第一行是引擎状态，由 `ScriptEngine.Status` 单一来源决定，三处界面共用
 （HUD / 包列表 / 运行面板），不各自判断 `isRunning()`：
@@ -1289,13 +1325,24 @@ HUD 的第一行是引擎状态，由 `ScriptEngine.Status` 单一来源决定�
 （时间戳相同，稳定排序按登记顺序），没有这行提示，玩家会以为它没开口。
 
 **HUD 在渲染帧上跑，只缓存「不变的东西」**：气泡 JSON 与列表解析结果按原始字符串比较后
-缓存（VM 每帧返回同一份 JSON 是常态），AI 快照 250 ms 采一次，寻路两行按内容变化才重建 `Text`。
+缓存，AI 快照 250 ms 采一次，寻路两行按内容变化才重建 `Row`。
 **监视器读数（变量 + 列表）100 ms 采一次**（2026-11-29 PERF-03）：`vm.getVariable` /
 `vm.getList` 是这条路径上的 Rhino 往返，每帧读 5 个变量在 60 fps 下就是每秒 300 次；
 改为定时采样、渲染帧仍逐帧从缓存取文本。代价是数字最多滞后 100 ms——监视器是「看趋势」
-而非逐帧同步，调脚本时 6 帧内的滞后可接受。气泡轮询**不节流**（usageId 去重，延迟会漏短句）。
+而非逐帧同步，调脚本时 6 帧内的滞后可接受。
+**气泡轮询 15 Hz（1.7.6）**：`__tmcSpeech` 每次调用都要遍历全部 target、构建对象数组并
+`JSON.stringify`，60 Hz 下即使没人说话也要跑一遍。改为 66 ms 抽样后，气泡仍是「说话即出现」
+的观感（停留 5 秒），代价是 ≤66 ms 的延迟；`usageId` 去重与过期判定不变，过期仍每帧跑。
 这片缓存是原先「每帧读 VM、宁可留着」决议的修订，微基准见
 `.workbuddy/memory/PERF三项性能对比报告-20261129.md`。
+
+**渲染行缓存与宽度预量（1.7.6）**：`Row` 携带构造时量好的宽度，`draw` 不再逐行 `getWidth`。
+监视器变量/列表行与气泡行按「类型 + 内容」进 LRU（128 条），命中时跳过字符串拼接、
+`trimToWidth`、`Text.literal` 与测宽四步；状态行/寻路行保留各自的 key 缓存。
+**刻意不缓存 `Text.translatable` 行**（「…还有 N 条」、AI 行、统计行）：翻译结果随语言变化，
+key 不含语言就会永久显示旧语言。寻路状态 `PathFollower.status()` 按「会话 + 会话内 tick 数」
+缓存，HUD 每帧读、每 tick 只构建一次；终态期间 tick 不推进，缓存正好让画面停在最后状态。
+`MAX_WIDTH` 目前是常量，若将来配置化，行 key 必须补上宽度；换字体资源包后缓存的宽度可能过期。
 **同名变量与列表分开登记**：登记键包含类型，二者的显示互不覆盖；渲染时按稳定的登记顺序输出。
 判断要不要优化的依据是 `hud.read` 的 PerfProbe 窗口（`avg` 长期为 0，`max` 才是有意义的那一列）。
 
@@ -1479,6 +1526,16 @@ objective 的选取也照原版：先看玩家队伍颜色映射的 `TEAM_*` 槽
 **对端消费不过来时丢帧**：`tick()` 在采集之前先看 `outQueue.size()`，超过
 `MAX_PENDING_SNAPSHOTS`（64 帧 ≈ 3 秒）就跳过这一帧——连采集都省。快照是全量的，
 丢一帧不丢状态；这里不是增量协议。
+
+**实体列表用 Top-K，不做全量排序（1.7.6）**：`ents` 只输出最近 64 条，先前却先把方盒内
+每个实体都构建成完整条目（类型 id、名字、UUID 字符串、坐标、速度、血量）再全量排序。
+现在先用「平方距离 + 实体 id」做比较器，在容量 64 的堆里保留最近的一批，**再只为这 64 条
+构建条目**；比较用平方距离，只在最后的 64 条上开方。同距离按 id 升序，浏览器侧列表不会抖动。
+选择逻辑抽成 `SnapshotPublisher.topK`，由 `SnapshotTopKTest` 钉住「别把堆方向弄反」。
+
+**快照序列化复用缓冲（1.7.6）**：`GSON.toJson(Object)` 内部先建 `StringWriter` 再取
+`toString()`，一份快照要复制两次。改为 `GSON.toJson(element, snapshotBuffer)` + `toString()`，
+去掉中间 writer 与一次整串复制。缓冲只在渲染线程的 tick 里使用，**不可挪到会并发发送的路径**。
 
 **按坐标查询：结果落变量**（§7.4.1）。`blockAt` / `blockJson` / `scanJson` / `nearestBlockField`
 无法进快照——它们的参数是任意坐标，而快照是每 tick 固定字段。这四块在远程模式一度恒返回空，

@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import xyz.turbomc.TurboLog;
 
 /**
  * 会改变世界状态的动作：移动、挖掘、使用、放置、聊天与命令、界面操作。
@@ -67,7 +68,7 @@ public final class GameActions {
 	 */
 	private static void warnKey(String raw, String reason) {
 		if (WARNED_KEYS.add(raw)) {
-			LOG.warn("[script] 按键 \"{}\" 无效：{}", raw, reason);
+			LOG.warn(TurboLog.TAG + "[script] 按键 \"{}\" 无效：{}", raw, reason);
 		}
 	}
 	/** 「执行命令」的时间槽（50 ms 一个）：同一槽内只放行一条，防止循环节流关闭时
@@ -122,7 +123,7 @@ public final class GameActions {
 		// 「键名没解析」「GLFW 没读到」三种情况，比逐层加打印快
 		Boolean previous = LAST_MOUSE_STATE.put(raw, down);
 		if (previous == null || previous != down) {
-			LOG.info("[script] 鼠标「{}」{}（glfw button={}）",
+			LOG.info(TurboLog.TAG + "[script] 鼠标「{}」{}（glfw button={}）",
 					raw, down ? "按下" : "松开", InputKeys.mouseButton(raw));
 		}
 		return down;
@@ -206,7 +207,7 @@ public final class GameActions {
 
 
 	private static void log(ScriptContext ctx, Object[] args) {
-		LOG.info("{}", ScratchCast.toString(args[0]));
+		LOG.info(TurboLog.TAG + "{}", ScratchCast.toString(args[0]));
 	}
 
 	/**
@@ -282,7 +283,7 @@ public final class GameActions {
 			warnedChatSanitize = true;
 			// 只提示一次：模型每轮都可能带换行，逐条刷日志没有意义。
 			// 记长度不记内容——聊天内容不该进日志。
-			LOG.warn("[script] 「在聊天栏说」的内容含换行/控制字符，已清洗后发送："
+			LOG.warn(TurboLog.TAG + "[script] 「在聊天栏说」的内容含换行/控制字符，已清洗后发送："
 					+ "原始 {} 字 → 发送 {} 字（单条上限 {} 字符 / {} 字节；本提示只出现一次）",
 					raw.length(), text.length(), ChatText.MAX_LENGTH, ChatText.MAX_BYTES);
 		}
@@ -291,7 +292,7 @@ public final class GameActions {
 		if (segments.size() > 1 && !warnedChatSegmented) {
 			warnedChatSegmented = true;
 			// 分段是正常行为，但用户会看到聊天栏连着冒出好几条，提示一次免得以为重复了
-			LOG.info("[script] 「在聊天栏说」的内容超过单条上限，已分成 {} 段按间隔发送"
+			LOG.info(TurboLog.TAG + "[script] 「在聊天栏说」的内容超过单条上限，已分成 {} 段按间隔发送"
 					+ "（本提示只出现一次）", segments.size());
 		}
 		ChatQueue.offer(segments, maxSegments * 2);
@@ -371,7 +372,7 @@ public final class GameActions {
 		if (!clean.equals(body) && !warnedCommandSanitize) {
 			warnedCommandSanitize = true;
 			// 只记长度不记内容：命令里可能带玩家名、坐标或物品参数
-			LOG.warn("[script] 「执行命令」的内容含换行/格式符或控制字符，已清洗后发送："
+			LOG.warn(TurboLog.TAG + "[script] 「执行命令」的内容含换行/格式符或控制字符，已清洗后发送："
 					+ "原始 {} 字 → 发送 {} 字（本提示只出现一次）", body.length(), clean.length());
 		}
 		if (commandThrottled()) {

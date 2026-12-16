@@ -63,9 +63,18 @@ public final class Snapshots {
 	 * @param slot         槽位号：背包是 0–40 的 inventory 索引，界面是 ScreenHandler 的槽位号
 	 *                     （与「点击槽位」同一套编号，可直接拿去点）
 	 * @param enchantments 附魔：附魔 id → 等级；没有附魔时为空表
+	 * @param lore         描述行（{@code minecraft:lore} 组件），每行去样式码；没有描述时为空表
+	 * @param customData   {@code minecraft:custom_data} 组件的标量字段；嵌套与列表跳过，
+	 *                     策略与 {@link BlockEntity#nbt()} 一致
 	 */
 	public record Item(int slot, String id, int count, int damage, int maxDamage, String customName,
-					   Map<String, Integer> enchantments) {
+					   Map<String, Integer> enchantments, List<String> lore,
+					   Map<String, Object> customData) {
+		/** 旧构造点：没有 lore / custom_data 的场合显式给空值，键仍然存在，脚本不必判在不在。 */
+		public Item(int slot, String id, int count, int damage, int maxDamage, String customName,
+					Map<String, Integer> enchantments) {
+			this(slot, id, count, damage, maxDamage, customName, enchantments, List.of(), Map.of());
+		}
 	}
 
 	/** 界面快照的条目：多一个「这格是不是玩家自己的背包」。 */
@@ -144,12 +153,13 @@ public final class Snapshots {
 			"health", "max_health", "is_baby", "on_ground");
 
 	public static final List<String> ITEM_KEYS = List.of(
-			"slot", "id", "count", "damage", "max_damage", "custom_name", "enchantments");
+			"slot", "id", "count", "damage", "max_damage", "custom_name", "enchantments",
+			"lore", "custom_data");
 
 	/** 界面里的物品条目比背包条目多一个 `player_slot`。 */
 	public static final List<String> SCREEN_ITEM_KEYS = List.of(
 			"slot", "id", "count", "damage", "max_damage", "custom_name", "enchantments",
-			"player_slot");
+			"lore", "custom_data", "player_slot");
 
 	public static final List<String> SCREEN_KEYS = List.of("type", "slots", "items");
 
@@ -251,8 +261,12 @@ public final class Snapshots {
 
 	/** 单次快照最多带出的容器槽位数：大箱子 27 格、潜影盒 27 格，64 足够覆盖常见容器。 */
 	public static final int ITEM_LIMIT = 64;
-	/** 标量 NBT 的条数上限，防止模组方块实体带出上百个键。 */
+	/** 标量 NBT 的条数上限，防止模组方块实体带出上百个键；物品的 custom_data 共用此上限。 */
 	public static final int NBT_LIMIT = 32;
+	/** 单件物品最多带出的 lore 行数；服务器自定义物品通常 5–10 行，16 留余量。 */
+	public static final int LORE_LIMIT = 16;
+	/** 单个 lore 行 / custom_data 字符串值的最大字符数，防止异常物品撑爆每 tick 快照。 */
+	public static final int ITEM_TEXT_LIMIT = 256;
 	/**
 	 * 界面快照的槽位上限定为 128：原版最大界面是「大箱子 + 玩家背包」90 格，
 	 * 128 留出模组容器的余量；超出时 {@code slots} 仍给真实总数，脚本能看出被截断。
@@ -428,6 +442,24 @@ public final class Snapshots {
 			}
 		}
 		i.add("enchantments", enchantments);
+		JsonArray lore = new JsonArray();
+		if (item.lore() != null) {
+			for (String line : item.lore()) {
+				lore.add(line == null ? "" : line);
+			}
+		}
+		i.add("lore", lore);
+		JsonObject customData = new JsonObject();
+		if (item.customData() != null) {
+			for (Map.Entry<String, Object> entry : item.customData().entrySet()) {
+				if (entry.getValue() instanceof Number number) {
+					customData.addProperty(entry.getKey(), number.doubleValue());
+				} else {
+					customData.addProperty(entry.getKey(), String.valueOf(entry.getValue()));
+				}
+			}
+		}
+		i.add("custom_data", customData);
 		return i;
 	}
 

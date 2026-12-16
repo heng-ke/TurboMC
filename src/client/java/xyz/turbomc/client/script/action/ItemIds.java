@@ -5,10 +5,10 @@ import net.minecraft.registry.Registries;
 import net.minecraft.util.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import xyz.turbomc.client.script.runtime.FoldedLog;
 
 import java.util.Locale;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import xyz.turbomc.TurboLog;
 
 /**
  * 物品 id 的解析与校验。
@@ -22,7 +22,6 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class ItemIds {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
-	private static final Set<String> WARNED = ConcurrentHashMap.newKeySet();
 
 	private ItemIds() {
 	}
@@ -67,8 +66,8 @@ final class ItemIds {
 
 	private static void warnOnce(String raw, String reason) {
 		String key = String.valueOf(raw);
-		if (WARNED.add(key)) {
-			LOG.warn("[script] {} \"{}\"；可用菜单选，或填物品 id（如 minecraft:iron_ore 或 iron_ore）", reason, key);
-		}
+		// 同一个 raw 只会命中其中一种失败；key 里带上名字，才看得出是「哪几个物品」写错了
+		FoldedLog.once(LOG, "item:" + key,
+				TurboLog.TAG + "[script] {} \"{}\"；可用菜单选，或填物品 id（如 minecraft:iron_ore 或 iron_ore）", reason, key);
 	}
 }

@@ -16,10 +16,12 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import xyz.turbomc.client.script.runtime.FoldedLog;
 import xyz.turbomc.client.script.runtime.ScriptContext;
 import xyz.turbomc.client.script.runtime.ScratchCast;
 
 import java.util.Locale;
+import xyz.turbomc.TurboLog;
 
 /**
  * 容器交互：打开指定容器、点击槽位、快速转移、关闭界面。
@@ -36,11 +38,6 @@ public final class ContainerActions {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
 	/** 服务端的交互距离上限约 4.5 格，超出会被拒绝且不会有任何提示。 */
 	private static final double REACH_LIMIT = 5.0d;
-	/** 距离超限的告警节流，避免每 tick 刷屏。 */
-	private static final long REACH_WARN_INTERVAL = 5_000_000_000L;
-	private static long lastReachWarn;
-	/** 已提示过的非法按钮名，避免每 tick 刷屏。 */
-	private static final java.util.Set<String> WARNED_BUTTONS = new java.util.HashSet<>();
 
 	private ContainerActions() {
 	}
@@ -84,11 +81,8 @@ public final class ContainerActions {
 		double distance = client.player.getEyePos().distanceTo(center);
 		if (distance > REACH_LIMIT) {
 			// 服务端会静默拒绝，这里提前说清楚，否则用户只看到「界面没打开」
-			long now = System.nanoTime();
-			if (now - lastReachWarn > REACH_WARN_INTERVAL) {
-				lastReachWarn = now;
-				LOG.warn("[script] 容器距离 {} 格超过交互上限，无法打开", String.format("%.1f", distance));
-			}
+			FoldedLog.warn(LOG, "container.reach", 5_000L,
+					TurboLog.TAG + "[script] 容器距离 {} 格超过交互上限，无法打开", String.format("%.1f", distance));
 			return;
 		}
 
@@ -130,9 +124,8 @@ public final class ContainerActions {
 
 	/** 未知按钮名只提示一次，避免循环脚本把日志刷爆。 */
 	private static void warnUnknownButton(String raw) {
-		if (WARNED_BUTTONS.add(raw.toLowerCase(Locale.ROOT))) {
-			LOG.warn("[script] 「点击槽位」的按钮 \"{}\" 无法识别，按 left 处理；可选 left / right / middle", raw);
-		}
+		FoldedLog.once(LOG, "container.button:" + raw.toLowerCase(Locale.ROOT),
+				TurboLog.TAG + "[script] 「点击槽位」的按钮 \"{}\" 无法识别，按 left 处理；可选 left / right / middle", raw);
 	}
 
 	/**

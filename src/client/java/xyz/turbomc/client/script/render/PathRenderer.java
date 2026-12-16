@@ -13,6 +13,7 @@ import xyz.turbomc.client.script.action.path.PathFollower;
 
 import static xyz.turbomc.client.script.render.LineBox.PATH_LINE_WIDTH;
 import static xyz.turbomc.client.script.render.LineBox.edge;
+import xyz.turbomc.TurboLog;
 
 /**
  * 把「走向」的路线画到世界里：折线 + 当前节点框 + 终点框。
@@ -70,7 +71,7 @@ public final class PathRenderer {
 			consecutiveFailures++;
 			retryAfterNanos = now + RETRY_COOLDOWN_NANOS;
 			if (consecutiveFailures <= MAX_LOGGED_FAILURES) {
-				LOG.error("[path] 路线渲染失败（连续第 {} 次），{} 秒后重试: {}",
+				LOG.error(TurboLog.TAG + "[path] 路线渲染失败（连续第 {} 次），{} 秒后重试: {}",
 						consecutiveFailures, RETRY_COOLDOWN_NANOS / 1_000_000_000L, e.toString());
 			}
 		}

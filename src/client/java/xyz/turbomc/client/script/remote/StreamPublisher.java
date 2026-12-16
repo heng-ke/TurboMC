@@ -20,6 +20,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import xyz.turbomc.TurboLog;
 
 /**
  * 远程画面的取帧与编码：把当前帧压成 JPEG，交给 {@link RemoteBridge} 发出去。
@@ -163,7 +164,7 @@ public final class StreamPublisher {
 		}
 		Framebuffer framebuffer = client.getFramebuffer();
 		if (framebuffer == null) {
-			LOG.debug("[frame] 没有 framebuffer，跳过");
+			LOG.debug(TurboLog.TAG + "[frame] 没有 framebuffer，跳过");
 			return;
 		}
 		int width = framebuffer.textureWidth;
@@ -177,7 +178,7 @@ public final class StreamPublisher {
 		} catch (RuntimeException e) {
 			// 窗口最小化时 framebuffer 可能已被释放：
 			// "Tried to capture screenshot of an incomplete framebuffer"
-			LOG.warn("[frame] 取帧失败：{}", e.toString());
+			LOG.warn(TurboLog.TAG + "[frame] 取帧失败：{}", e.toString());
 		}
 	}
 
@@ -225,7 +226,7 @@ public final class StreamPublisher {
 			// 先把像素拷出来再 close：NativeImage 是 native 内存，不关就每帧漏一块
 			pixels = image.copyPixelsArgb();
 		} catch (RuntimeException e) {
-			LOG.warn("[frame] 读取像素失败：{}", e.toString());
+			LOG.warn(TurboLog.TAG + "[frame] 读取像素失败：{}", e.toString());
 			return;
 		} finally {
 			image.close();
@@ -233,7 +234,7 @@ public final class StreamPublisher {
 		try {
 			encoder.execute(() -> encodeAndSend(width, height, pixels));
 		} catch (RuntimeException e) {
-			LOG.debug("[frame] 编码任务被拒绝：{}", e.toString());
+			LOG.debug(TurboLog.TAG + "[frame] 编码任务被拒绝：{}", e.toString());
 		}
 	}
 
@@ -252,7 +253,7 @@ public final class StreamPublisher {
 			}
 		} catch (Throwable t) {
 			// 编码失败不得影响游戏：这条线程没有别的东西在跑，但也不能静默
-			LOG.warn("[frame] 编码失败：{}", t.toString());
+			LOG.warn(TurboLog.TAG + "[frame] 编码失败：{}", t.toString());
 		}
 	}
 
@@ -268,7 +269,7 @@ public final class StreamPublisher {
 	static byte[] encodeJpeg(BufferedImage image) throws IOException {
 		Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpg");
 		if (!writers.hasNext()) {
-			LOG.warn("[frame] 没有可用的 JPEG 编码器");
+			LOG.warn(TurboLog.TAG + "[frame] 没有可用的 JPEG 编码器");
 			return null;
 		}
 		ImageWriter writer = writers.next();

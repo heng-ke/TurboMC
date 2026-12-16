@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import xyz.turbomc.client.script.action.ActionStats;
 import xyz.turbomc.client.script.action.NativeRegistry;
 import xyz.turbomc.client.script.action.WorldQueries;
+import xyz.turbomc.client.script.runtime.FoldedLog;
 import xyz.turbomc.client.script.runtime.ScriptContext;
 import xyz.turbomc.client.script.sb3.Sb3Mapping;
 import xyz.turbomc.client.script.vm.ScriptBridge;
@@ -19,6 +20,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import xyz.turbomc.TurboLog;
 
 /**
  * 远程动作的执行器：把浏览器发来的 {@code call} 在 tick 边界落到 {@link NativeRegistry}。
@@ -84,7 +86,9 @@ public final class RemoteExecutor {
 		synchronized (queue) {
 			if (queue.size() >= RemoteProtocol.QUEUE_CAPACITY) {
 				Pending dropped = queue.pollFirst();
-				LOG.warn("[remote] 队列已满，丢弃最旧请求 kind={}", dropped == null ? "?" : dropped.kind);
+				// 过载时每 tick 都可能命中，5 秒窗口足够暴露规模又不会刷屏
+				FoldedLog.warn(LOG, "remote.queuefull", 5_000L,
+						TurboLog.TAG + "[remote] 队列已满，丢弃最旧请求 kind={}", dropped == null ? "?" : dropped.kind);
 			}
 			queue.addLast(pending);
 		}
@@ -132,7 +136,7 @@ public final class RemoteExecutor {
 			executed++;
 		}
 		if (executed < batch.size()) {
-			LOG.debug("[remote] 本 tick 执行 {}/{}，其余回 rate", executed, batch.size());
+			LOG.debug(TurboLog.TAG + "[remote] 本 tick 执行 {}/{}，其余回 rate", executed, batch.size());
 		}
 	}
 
@@ -147,7 +151,7 @@ public final class RemoteExecutor {
 		try {
 			done = ScriptBridge.poll(pending.key, context);
 		} catch (RuntimeException e) {
-			LOG.warn("[remote] 轮询 {} 时出错: {}", pending.key, e.toString());
+			LOG.warn(TurboLog.TAG + "[remote] 轮询 {} 时出错: {}", pending.key, e.toString());
 			done = true;
 		}
 		JsonObject ret = new JsonObject();
@@ -187,7 +191,7 @@ public final class RemoteExecutor {
 			return success(call.id, result, wait, check, limit);
 		} catch (RuntimeException e) {
 			// 与 ScriptBridge 同一口径：单个动作失败不停脚本
-			LOG.warn("[remote] 执行 {} 时出错: {}", call.opcode, e.toString());
+			LOG.warn(TurboLog.TAG + "[remote] 执行 {} 时出错: {}", call.opcode, e.toString());
 			return error(call.id, RemoteProtocol.E_INTERNAL, e.toString());
 		} finally {
 			// 异常路径下可能没取干净，兜一次；正常路径此时已经是 0 / null

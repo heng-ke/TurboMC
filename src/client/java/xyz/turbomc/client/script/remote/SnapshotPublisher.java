@@ -25,7 +25,9 @@ import xyz.turbomc.client.script.runtime.ChatState;
 import xyz.turbomc.client.script.runtime.TriggerDispatcher;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.PriorityQueue;
 
 /**
  * 每 tick 采集一次游戏状态，序列化成一个 JSON 对象推给浏览器。
@@ -225,38 +227,70 @@ public final class SnapshotPublisher {
 	/**
 	 * 附近实体：按距离升序，最多 {@value #ENTITY_LIMIT} 条。
 	 *
-	 * <p><b>「是不是主动怪」单独一张 uuid 表</b>，不塞进实体对象：多一个键就会破坏
-	 * 「实体快照」与游戏内的键序一致，宁可多一个并行的数组。</p>
+	 * <p><b>Top-K 而不是全量排序</b>：原来先把方盒内每个实体都构建成
+	 * {@link Snapshots.Entity}（类型 id、名字、UUID 字符串、坐标、速度、血量）再全量排序，
+	 * 最后只输出前 64 条——没被选中的那几十个条目全白造了，还多一次 O(n log n) 排序。
+	 * 现在先用平方距离在 {@link PriorityQueue} 里保留最近的 K 个，再只为它们构建条目；
+	 * 距离比较用平方值，只在最后的 K 条上开方。</p>
+	 *
+	 * <p><b>次序必须确定</b>：距离相同时按实体 id 升序，与「先到先得」无关但每次运行一致，
+	 * 否则浏览器侧的实体列表会在相同距离的实体之间抖动。</p>
+	 *
+	 * <p><b>「是不是主动怪」不再单开 uuid 表</b>：只对输出的 K 条判定，顺路写进 hostile 数组。</p>
 	 */
 	private static void addEntities(MinecraftClient client, JsonObject snap) {
-		JsonArray ents = new JsonArray();
-		JsonArray hostile = new JsonArray();
 		ClientPlayerEntity player = client.player;
 		List<Entity> found = client.world.getOtherEntities(player,
 				player.getBoundingBox().expand(ENTITY_RADIUS));
-		List<Snapshots.Entity> entries = new ArrayList<>(found.size());
-		java.util.Set<String> hostileIds = new java.util.HashSet<>();
+		// 死亡但尚未移除的实体会让结果抖动，游戏内的两个统计都只认存活
+		List<Entity> alive = new ArrayList<>(found.size());
 		for (Entity entity : found) {
-			// 死亡但尚未移除的实体会让结果抖动，游戏内的两个统计都只认存活
-			if (!entity.isAlive()) {
-				continue;
-			}
-			entries.add(WorldQueries.entityEntry(player, entity));
-			if (entity instanceof net.minecraft.entity.mob.Monster) {
-				hostileIds.add(entity.getUuidAsString());
+			if (entity.isAlive()) {
+				alive.add(entity);
 			}
 		}
-		entries.sort(java.util.Comparator.comparingDouble(Snapshots.Entity::distance));
-		int limit = Math.min(entries.size(), ENTITY_LIMIT);
-		for (int i = 0; i < limit; i++) {
-			Snapshots.Entity entry = entries.get(i);
+		// 排序键：平方距离（省掉每次比较的开方）+ id（同距离时次序确定）
+		Comparator<Entity> byDistance = Comparator
+				.comparingDouble((Entity entity) -> player.squaredDistanceTo(entity))
+				.thenComparingInt(Entity::getId);
+		List<Entity> chosen = topK(alive, ENTITY_LIMIT, byDistance);
+		JsonArray ents = new JsonArray();
+		JsonArray hostile = new JsonArray();
+		for (Entity entity : chosen) {
+			Snapshots.Entity entry = WorldQueries.entityEntry(player, entity);
 			ents.add(Snapshots.entityObject(entry));
-			if (hostileIds.contains(entry.uuid())) {
+			if (entity instanceof net.minecraft.entity.mob.Monster) {
 				hostile.add(entry.uuid());
 			}
 		}
 		snap.add("ents", ents);
 		snap.add("hostile", hostile);
+	}
+
+	/**
+	 * 按 {@code order} 的自然次序保留最靠前的 k 个元素，返回升序列表。
+	 *
+	 * <p><b>为什么不是排序后截断</b>：调用方只输出前 k 条，排序把没用的也排了。
+	 * 这里用容量 k 的堆，{@code order.reversed()} 作堆序，堆顶始终是「当前保留集合里
+	 * 最靠后的一个」，新元素比它靠前就替换。复杂度 O(n log k)。</p>
+	 *
+	 * <p>单独抽出来是为了能脱离 Minecraft 世界单测——堆的逆序方向搞反过一次，
+	 * 症状是「取到了最远的 64 个」，但快照里看不出来。</p>
+	 */
+	static <T> List<T> topK(Iterable<T> source, int k, Comparator<T> order) {
+		int capacity = Math.max(1, k);
+		PriorityQueue<T> heap = new PriorityQueue<>(capacity, order.reversed());
+		for (T item : source) {
+			if (heap.size() < capacity) {
+				heap.add(item);
+			} else if (order.compare(item, heap.peek()) < 0) {
+				heap.poll();
+				heap.add(item);
+			}
+		}
+		List<T> kept = new ArrayList<>(heap);
+		kept.sort(order);
+		return kept;
 	}
 
 	/** 挖掘状态：{@code progress} 为 -1 表示没在挖（与「挖了 0%」不是一回事）。 */

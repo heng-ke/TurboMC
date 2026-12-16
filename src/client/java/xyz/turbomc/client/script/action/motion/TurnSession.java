@@ -6,6 +6,7 @@ import net.minecraft.util.math.MathHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import xyz.turbomc.client.script.view.ViewSmoother;
+import xyz.turbomc.TurboLog;
 
 /**
  * 一次「平滑转向」的会话：每 tick 把 yaw / pitch 朝目标收敛一段。
@@ -47,7 +48,7 @@ public final class TurnSession {
 			return false;
 		}
 		if (!Float.isFinite(yaw) || !Float.isFinite(pitch)) {
-			LOG.warn("[turn] 目标角度不是有限值（yaw={}, pitch={}），已忽略", yaw, pitch);
+			LOG.warn(TurboLog.TAG + "[turn] 目标角度不是有限值（yaw={}, pitch={}），已忽略", yaw, pitch);
 			return false;
 		}
 		// 折成最短路径，并且不归一化：yaw 保持连续累加，服务端看到的就是小增量。
@@ -161,11 +162,12 @@ public final class TurnSession {
 		// 转向结束就不再接管视角：旧目标留着会让镜头继续往那个方向偏
 		ViewSmoother.clear("转向结束");
 		if (state == State.DONE) {
-			LOG.info("[turn] 到达目标视角：{} tick{}", s.ticks, note == null ? "" : "（" + note + "）");
+			// 到达视角的效果玩家肉眼可见（镜头到没到一目了然），属正常控制流，降到 debug
+			LOG.debug(TurboLog.TAG + "[turn] 到达目标视角：{} tick{}", s.ticks, note == null ? "" : "（" + note + "）");
 		} else if (state == State.TIMEOUT) {
-			LOG.info("[turn] 超时：{} tick（{}）", s.ticks, note == null ? "" : note);
+			LOG.warn(TurboLog.TAG + "[turn] 超时：{} tick（{}）", s.ticks, note == null ? "" : note);
 		} else {
-			LOG.info("[turn] 中止：{}", note == null ? "未知" : note);
+			LOG.debug(TurboLog.TAG + "[turn] 中止：{}", note == null ? "未知" : note);
 		}
 	}
 

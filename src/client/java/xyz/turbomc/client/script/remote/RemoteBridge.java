@@ -35,6 +35,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import xyz.turbomc.TurboLog;
 
 /**
  * 远程开发桥的 WebSocket 服务端，也是协议的唯一入口。
@@ -171,6 +172,16 @@ public final class RemoteBridge {
 	 */
 	private volatile WebSocket pending;
 	private final SnapshotPublisher snapshotPublisher = new SnapshotPublisher();
+	/**
+	 * 快照序列化缓冲。
+	 *
+	 * <p>Gson 的 {@code toJson(Object)} 内部先建 {@code StringWriter} 再取 {@code toString()}，
+	 * 一份快照要复制两次。这些快照每 tick 一份（20 Hz），缓冲复用后只剩一次 {@code toString()}
+	 * （{@code send(String)} 必须给 String，这一步省不掉）。</p>
+	 *
+	 * <p>只在渲染线程的 {@code tick} 里使用，天然串行；不要把这个缓冲挪到会并发发送的路径上。</p>
+	 */
+	private final StringBuilder snapshotBuffer = new StringBuilder(8192);
 	private final RemoteExecutor executor = new RemoteExecutor();
 
 	private RemoteBridge() {
@@ -273,7 +284,7 @@ public final class RemoteBridge {
 		}
 		if (!value.equals(warnedBindAddress)) {
 			warnedBindAddress = value;
-			LOG.warn("[remote] 绑定地址 \"{}\" 不是合法的 IP 字面量，按 127.0.0.1 处理", value);
+			LOG.warn(TurboLog.TAG + "[remote] 绑定地址 \"{}\" 不是合法的 IP 字面量，按 127.0.0.1 处理", value);
 		}
 		return LOOPBACK;
 	}
@@ -288,7 +299,7 @@ public final class RemoteBridge {
 		cachedInstance = instanceName();
 		activeToken = ensureToken();
 		displayHost = displayHostFor(host);
-		LOG.info("[remote] 监听 {}:{}（{}）{}", host, boundPort, how,
+		LOG.info(TurboLog.TAG + "[remote] 监听 {}:{}（{}）{}", host, boundPort, how,
 				RemoteAuth.isLoopback(host) ? "" : "—— 局域网可访问，连接需要令牌");
 		return true;
 	}
@@ -338,7 +349,7 @@ public final class RemoteBridge {
 				}
 			}
 		} catch (SocketException e) {
-			LOG.debug("[remote] 枚举网卡失败: {}", e.toString());
+			LOG.debug(TurboLog.TAG + "[remote] 枚举网卡失败: {}", e.toString());
 		}
 		return "";
 	}
@@ -371,15 +382,15 @@ public final class RemoteBridge {
 
 	/** 生成 / 轮换后把完整令牌写一次日志，附一句该说什么。 */
 	private static void logTokenCreated(String token) {
-		LOG.info("[remote] 远程桥令牌：{}", RemoteAuth.format(token));
-		LOG.info("[remote] 此令牌用于远程桥认证，请勿连同日志一并分享；随时可在 F7 运行面板查看");
+		LOG.info(TurboLog.TAG + "[remote] 远程桥令牌：{}", RemoteAuth.format(token));
+		LOG.info(TurboLog.TAG + "[remote] 此令牌用于远程桥认证，请勿连同日志一并分享；随时可在 F7 运行面板查看");
 	}
 
 	/** 启动失败：记原因并进入冷却，避免每 tick 重试把主线程卡在绑定等待上。 */
 	private boolean failed(String reason) {
 		lastError = reason;
 		retryAfter = System.currentTimeMillis() + RETRY_MS;
-		LOG.error("[remote] 远程桥未启动：{}（{} 秒后重试）", reason, RETRY_MS / 1000);
+		LOG.error(TurboLog.TAG + "[remote] 远程桥未启动：{}（{} 秒后重试）", reason, RETRY_MS / 1000);
 		return false;
 	}
 
@@ -411,9 +422,9 @@ public final class RemoteBridge {
 		try {
 			current.stop(1000);
 		} catch (Exception e) {
-			LOG.warn("[remote] 停止服务端时出错: {}", e.toString());
+			LOG.warn(TurboLog.TAG + "[remote] 停止服务端时出错: {}", e.toString());
 		}
-		LOG.info("[remote] 已停止监听");
+		LOG.info(TurboLog.TAG + "[remote] 已停止监听");
 	}
 
 	/**
@@ -444,7 +455,7 @@ public final class RemoteBridge {
 			Thread.currentThread().interrupt();
 			return false;
 		} catch (RuntimeException e) {
-			LOG.warn("[remote] 端口 {} 绑定异常: {}", candidate, e.toString());
+			LOG.warn(TurboLog.TAG + "[remote] 端口 {} 绑定异常: {}", candidate, e.toString());
 			return false;
 		}
 		server = instance;
@@ -464,7 +475,7 @@ public final class RemoteBridge {
 		if (socket == null) {
 			return;
 		}
-		LOG.info("[remote] 令牌已变更，断开当前连接");
+		LOG.info(TurboLog.TAG + "[remote] 令牌已变更，断开当前连接");
 		controller = null;
 		controllerOrigin = null;
 		// 旧令牌的会话积压的按键/移动不能在新令牌的会话里执行
@@ -474,7 +485,7 @@ public final class RemoteBridge {
 			socket.send("{\"t\":\"" + RemoteProtocol.T_STOPPED + "\"}");
 			socket.close(1008, "token rotated");
 		} catch (RuntimeException e) {
-			LOG.warn("[remote] 断开旧令牌连接失败: {}", e.toString());
+			LOG.warn(TurboLog.TAG + "[remote] 断开旧令牌连接失败: {}", e.toString());
 		}
 		onMainThread(() -> ScriptEngine.get().endRemoteSession());
 	}
@@ -498,7 +509,7 @@ public final class RemoteBridge {
 		boolean portChanged = TurboMCConfig.get().remotePort() != wantedPort;
 		boolean addressChanged = !configuredAddress.equals(wantedAddress == null ? "" : wantedAddress);
 		if (running() && (portChanged || addressChanged)) {
-			LOG.info("[remote] 监听参数已变更，重启监听");
+			LOG.info(TurboLog.TAG + "[remote] 监听参数已变更，重启监听");
 			stop();
 			start();
 		}
@@ -572,10 +583,13 @@ public final class RemoteBridge {
 			return;
 		}
 		try {
-			socket.send(GSON.toJson(snapshotPublisher.capture(client)));
+			// 复用缓冲：省掉每 tick 新建 StringWriter 与整串复制（见 snapshotBuffer 注释）
+			snapshotBuffer.setLength(0);
+			GSON.toJson(snapshotPublisher.capture(client), snapshotBuffer);
+			socket.send(snapshotBuffer.toString());
 		} catch (RuntimeException e) {
 			// 快照异常不得影响游戏：记一次日志，下一 tick 继续
-			LOG.warn("[remote] 快照推送失败: {}", e.toString());
+			LOG.warn(TurboLog.TAG + "[remote] 快照推送失败: {}", e.toString());
 		}
 	}
 
@@ -598,12 +612,12 @@ public final class RemoteBridge {
 			return;
 		}
 		String shown = controllerOrigin == null || controllerOrigin.isEmpty() ? "null" : controllerOrigin;
-		LOG.warn("[remote] 来源 {} 已不在白名单，断开当前连接", shown);
+		LOG.warn(TurboLog.TAG + "[remote] 来源 {} 已不在白名单，断开当前连接", shown);
 		try {
 			socket.send("{\"t\":\"" + RemoteProtocol.T_EVICTED + "\"}");
 			socket.close(1008, "origin revoked");
 		} catch (RuntimeException e) {
-			LOG.warn("[remote] 断开已撤销的来源时出错: {}", e.toString());
+			LOG.warn(TurboLog.TAG + "[remote] 断开已撤销的来源时出错: {}", e.toString());
 		}
 	}
 
@@ -626,7 +640,7 @@ public final class RemoteBridge {
 		try {
 			socket.send(GSON.toJson(message));
 		} catch (RuntimeException e) {
-			LOG.debug("[remote] 事件推送失败：{}", e.toString());
+			LOG.debug(TurboLog.TAG + "[remote] 事件推送失败：{}", e.toString());
 		}
 	}
 
@@ -661,9 +675,9 @@ public final class RemoteBridge {
 				socket.close(1000, "session ended");
 			}
 		} catch (RuntimeException e) {
-			LOG.warn("[remote] 结束会话失败: {}", e.toString());
+			LOG.warn(TurboLog.TAG + "[remote] 结束会话失败: {}", e.toString());
 		}
-		LOG.info("[remote] 会话已结束，继续监听 127.0.0.1:{}", port);
+		LOG.info(TurboLog.TAG + "[remote] 会话已结束，继续监听 127.0.0.1:{}", port);
 	}
 
 	// 浏览器侧发来的一帧文本（快照请求 / 事件回报）
@@ -672,7 +686,7 @@ public final class RemoteBridge {
 		try {
 			parsed = JsonParser.parseString(text);
 		} catch (RuntimeException e) {
-			LOG.warn("[remote] 收到非 JSON 文本，已忽略");
+			LOG.warn(TurboLog.TAG + "[remote] 收到非 JSON 文本，已忽略");
 			return;
 		}
 		if (!parsed.isJsonObject()) {
@@ -692,7 +706,7 @@ public final class RemoteBridge {
 			return;
 		}
 		if (conn != controller) {
-			LOG.debug("[remote] 未认证连接发来 {}，已忽略", type);
+			LOG.debug(TurboLog.TAG + "[remote] 未认证连接发来 {}，已忽略", type);
 			return;
 		}
 
@@ -756,14 +770,14 @@ public final class RemoteBridge {
 				}
 				onMainThread(() -> ControlService.get().handleConfig(message));
 			}
-			default -> LOG.debug("[remote] 未知消息类型: {}", type);
+			default -> LOG.debug(TurboLog.TAG + "[remote] 未知消息类型: {}", type);
 		}
 	}
 
 	private void handleHello(WebSocket conn, JsonObject message) {
 		// 暂停受理期直接关，不回 denied：任何回包都在向对方确认「这里有一个服务」
 		if (blocked(conn)) {
-			LOG.debug("[remote] 来源 {} 处于暂停受理期，直接关闭", ipOf(conn));
+			LOG.debug(TurboLog.TAG + "[remote] 来源 {} 处于暂停受理期，直接关闭", ipOf(conn));
 			conn.close(1008, "blocked");
 			return;
 		}
@@ -817,7 +831,7 @@ public final class RemoteBridge {
 		welcome.add("hats", hats());
 		welcome.add("snapshotKeys", snapshotKeys());
 		replyTo(conn, GSON.toJson(welcome));
-		LOG.info("[remote] 握手完成（{}）", control ? "控制会话" : "驱动会话");
+		LOG.info(TurboLog.TAG + "[remote] 握手完成（{}）", control ? "控制会话" : "驱动会话");
 		// 会话建立即让位：本方法跑在 WebSocket I/O 线程上，收尾动作必须回主线程。
 		// 控制会话不让位——它存在的意义就是「不下线也能改配置、控启停」。
 		if (!control) {
@@ -841,9 +855,9 @@ public final class RemoteBridge {
 			conn.send(GSON.toJson(message));
 			conn.close(1008, code);
 		} catch (RuntimeException e) {
-			LOG.debug("[remote] 拒绝连接时出错: {}", e.toString());
+			LOG.debug(TurboLog.TAG + "[remote] 拒绝连接时出错: {}", e.toString());
 		}
-		LOG.warn("[remote] 拒绝连接（{}）：{} 来自 {}", code, reason, conn.getRemoteSocketAddress());
+		LOG.warn(TurboLog.TAG + "[remote] 拒绝连接（{}）：{} 来自 {}", code, reason, conn.getRemoteSocketAddress());
 	}
 
 	/**
@@ -863,13 +877,13 @@ public final class RemoteBridge {
 			return;
 		}
 		if (socket instanceof WebSocketImpl impl && impl.outQueue.size() > MAX_PENDING_FRAMES) {
-			LOG.debug("[frame] 出站积压 {} 条，丢弃本帧", impl.outQueue.size());
+			LOG.debug(TurboLog.TAG + "[frame] 出站积压 {} 条，丢弃本帧", impl.outQueue.size());
 			return;
 		}
 		try {
 			socket.send(data);
 		} catch (RuntimeException e) {
-			LOG.debug("[frame] 发送失败：{}", e.toString());
+			LOG.debug(TurboLog.TAG + "[frame] 发送失败：{}", e.toString());
 		}
 	}
 
@@ -892,9 +906,9 @@ public final class RemoteBridge {
 				previous.send("{\"t\":\"" + RemoteProtocol.T_EVICTED + "\"}");
 				previous.close(1000, "evicted");
 			} catch (RuntimeException e) {
-				LOG.warn("[remote] 踢掉旧连接失败: {}", e.toString());
+				LOG.warn(TurboLog.TAG + "[remote] 踢掉旧连接失败: {}", e.toString());
 			}
-			LOG.info("[remote] 新连接接管，旧连接已断开");
+			LOG.info(TurboLog.TAG + "[remote] 新连接接管，旧连接已断开");
 		}
 	}
 
@@ -935,7 +949,7 @@ public final class RemoteBridge {
 			failure.lastSeen = now;
 			if (failure.count >= MAX_AUTH_FAILURES && failure.blockedUntil <= now) {
 				failure.blockedUntil = now + AUTH_BLOCK_MS;
-				LOG.warn("[remote] 来源 {} 连续 {} 次认证失败，暂停受理 {} 秒",
+				LOG.warn(TurboLog.TAG + "[remote] 来源 {} 连续 {} 次认证失败，暂停受理 {} 秒",
 						ip, failure.count, AUTH_BLOCK_MS / 1000);
 			}
 		}
@@ -975,9 +989,9 @@ public final class RemoteBridge {
 		try {
 			conn.close(1008, "hello timeout");
 		} catch (RuntimeException e) {
-			LOG.debug("[remote] 关闭超时待认证连接失败: {}", e.toString());
+			LOG.debug(TurboLog.TAG + "[remote] 关闭超时待认证连接失败: {}", e.toString());
 		}
-		LOG.info("[remote] 连接 {} 秒内未完成认证，已关闭", HELLO_TIMEOUT_MS / 1000);
+		LOG.info(TurboLog.TAG + "[remote] 连接 {} 秒内未完成认证，已关闭", HELLO_TIMEOUT_MS / 1000);
 	}
 
 	/** 把手上的活丢回客户端主线程；已经在线程上就直接执行。 */
@@ -1103,7 +1117,7 @@ public final class RemoteBridge {
 		try {
 			socket.send(GSON.toJson(message));
 		} catch (RuntimeException e) {
-			LOG.debug("[remote] 引擎状态推送失败：{}", e.toString());
+			LOG.debug(TurboLog.TAG + "[remote] 引擎状态推送失败：{}", e.toString());
 		}
 	}
 
@@ -1128,7 +1142,7 @@ public final class RemoteBridge {
 		try {
 			socket.send(text);
 		} catch (RuntimeException e) {
-			LOG.warn("[remote] 发送失败: {}", e.toString());
+			LOG.warn(TurboLog.TAG + "[remote] 发送失败: {}", e.toString());
 		}
 	}
 
@@ -1186,7 +1200,7 @@ public final class RemoteBridge {
 		public void onError(WebSocket conn, Exception ex) {
 			// 启动阶段的错误要唤醒等待者，否则 start() 会一直等满超时
 			startLatch.countDown();
-			LOG.warn("[remote] 服务端异常: {}", ex.toString());
+			LOG.warn(TurboLog.TAG + "[remote] 服务端异常: {}", ex.toString());
 		}
 
 		@Override
@@ -1195,7 +1209,7 @@ public final class RemoteBridge {
 			String origin = request.getFieldValue("origin");
 			// 读主线程维护的快照而不是配置本体：模组菜单里改完，这里下一次握手就用新的
 			if (!RemoteProtocol.originAllowed(origin, allowedOrigins)) {
-				LOG.warn("[remote] 拒绝握手：Origin 不在白名单（{}）", origin == null ? "null" : origin);
+				LOG.warn(TurboLog.TAG + "[remote] 拒绝握手：Origin 不在白名单（{}）", origin == null ? "null" : origin);
 				throw new InvalidDataException(1008, "origin not allowed");
 			}
 			return super.onWebsocketHandshakeReceivedAsServer(conn, draft, request);
@@ -1214,10 +1228,10 @@ public final class RemoteBridge {
 				try {
 					stale.close(1008, "superseded");
 				} catch (RuntimeException e) {
-					LOG.debug("[remote] 关闭上一个待认证连接失败: {}", e.toString());
+					LOG.debug(TurboLog.TAG + "[remote] 关闭上一个待认证连接失败: {}", e.toString());
 				}
 			}
-			LOG.info("[remote] 已连接（待认证）：{}", conn.getRemoteSocketAddress());
+			LOG.info(TurboLog.TAG + "[remote] 已连接（待认证）：{}", conn.getRemoteSocketAddress());
 		}
 
 		@Override
@@ -1245,7 +1259,7 @@ public final class RemoteBridge {
 					onMainThread(() -> ScriptEngine.get().endRemoteSession());
 				}
 			}
-			LOG.info("[remote] 连接关闭（code={}, reason={}）", code, reason);
+			LOG.info(TurboLog.TAG + "[remote] 连接关闭（code={}, reason={}）", code, reason);
 		}
 
 		@Override

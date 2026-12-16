@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+import xyz.turbomc.TurboLog;
 
 /**
  * 脚本包仓库：管理 {@code config/turbomc/packages/} 下的 sb3 文件。
@@ -113,7 +114,7 @@ public final class PackStore {
 			if (packs.isEmpty()) {
 				int added = importFrom(importsDir(), new ArrayList<>());
 				if (added > 0) {
-					LOG.info("[pack] 首次启动：从 imports 自动接管 {} 个 sb3", added);
+					LOG.info(TurboLog.TAG + "[pack] 首次启动：从 imports 自动接管 {} 个 sb3", added);
 					reload();
 				}
 			}
@@ -147,9 +148,9 @@ public final class PackStore {
 				writeIndex();
 			}
 		} catch (IOException e) {
-			LOG.error("[pack] 包目录读取失败: {}", directory(), e);
+			LOG.error(TurboLog.TAG + "[pack] 包目录读取失败: {}", directory(), e);
 		}
-		LOG.info("[pack] 脚本包就绪：{} 个，启用 {}",
+		LOG.info(TurboLog.TAG + "[pack] 脚本包就绪：{} 个，启用 {}",
 				packs.size(), activePack() == null ? "无" : activePack().fileName);
 	}
 
@@ -191,7 +192,7 @@ public final class PackStore {
 		try (ZipFile zip = new ZipFile(path.toFile())) {
 			ZipEntry entry = zip.getEntry("project.json");
 			if (entry == null) {
-				LOG.warn("[pack] {} 内缺少 project.json", pack.fileName);
+				LOG.warn(TurboLog.TAG + "[pack] {} 内缺少 project.json", pack.fileName);
 				return null;
 			}
 			try (InputStream in = zip.getInputStream(entry)) {
@@ -199,14 +200,14 @@ public final class PackStore {
 				// 不设上限时压缩炸弹能把堆顶爆
 				byte[] data = in.readNBytes(Sb3Importer.MAX_PROJECT_JSON_BYTES + 1);
 				if (data.length > Sb3Importer.MAX_PROJECT_JSON_BYTES) {
-					LOG.warn("[pack] {} 的 project.json 超过 {} MB，已拒绝",
+					LOG.warn(TurboLog.TAG + "[pack] {} 的 project.json 超过 {} MB，已拒绝",
 							pack.fileName, Sb3Importer.MAX_PROJECT_JSON_BYTES >> 20);
 					return null;
 				}
 				return new String(data, StandardCharsets.UTF_8);
 			}
 		} catch (IOException e) {
-			LOG.error("[pack] 读取工程失败: {}", pack.fileName, e);
+			LOG.error(TurboLog.TAG + "[pack] 读取工程失败: {}", pack.fileName, e);
 			return null;
 		}
 	}
@@ -275,7 +276,7 @@ public final class PackStore {
 			lastMessage = Text.translatable("message.turbomc.pack.sync", added, updated);
 			lastDetail = Text.empty();
 		}
-		LOG.info("[pack] 同步完成：新增 {}，更新 {}，失败 {}", added, updated, failures.size());
+		LOG.info(TurboLog.TAG + "[pack] 同步完成：新增 {}，更新 {}，失败 {}", added, updated, failures.size());
 		return new SyncResult(added, updated, activeUpdated, List.copyOf(failures));
 	}
 
@@ -293,7 +294,7 @@ public final class PackStore {
 		if (current.equals(lastImportsFingerprint)) {
 			return null;
 		}
-		LOG.info("[pack] 检测到 imports 变化，开始同步");
+		LOG.info(TurboLog.TAG + "[pack] 检测到 imports 变化，开始同步");
 		// 先同步、成功后再消费指纹：importAll 内的无条件 reload 会完成对账，
 		// 即便本客户端因对方已复制而 added==0，这次变化也算处理过；
 		// 若同步抛异常，指纹保持不变，下一轮还能重试，而不是永久丢掉这次变化。
@@ -325,7 +326,7 @@ public final class PackStore {
 				}
 			});
 		} catch (IOException e) {
-			LOG.warn("[pack] imports 指纹读取失败: {}", e.getMessage());
+			LOG.warn(TurboLog.TAG + "[pack] imports 指纹读取失败: {}", e.getMessage());
 			return "";
 		}
 		return sb.toString();
@@ -339,7 +340,7 @@ public final class PackStore {
 		try {
 			Files.createDirectories(directory());
 		} catch (IOException e) {
-			LOG.error("[pack] 创建包目录失败: {}", directory(), e);
+			LOG.error(TurboLog.TAG + "[pack] 创建包目录失败: {}", directory(), e);
 			failures.add(Text.translatable("message.turbomc.pack.fail_item", directory().toString(), reasonOf(e)));
 			return 0;
 		}
@@ -354,13 +355,13 @@ public final class PackStore {
 					Files.copy(path, target, StandardCopyOption.REPLACE_EXISTING);
 					added++;
 				} catch (IOException e) {
-					LOG.error("[pack] 导入失败: {}", path, e);
+					LOG.error(TurboLog.TAG + "[pack] 导入失败: {}", path, e);
 					failures.add(Text.translatable("message.turbomc.pack.fail_item",
 							path.getFileName().toString(), reasonOf(e)));
 				}
 			}
 		} catch (IOException e) {
-			LOG.error("[pack] 导入目录读取失败: {}", dir, e);
+			LOG.error(TurboLog.TAG + "[pack] 导入目录读取失败: {}", dir, e);
 			failures.add(Text.translatable("message.turbomc.pack.fail_item", dir.toString(), reasonOf(e)));
 		}
 		return added;
@@ -385,7 +386,7 @@ public final class PackStore {
 			}
 			return Files.mismatch(source, target) == -1L ? null : source;
 		} catch (IOException e) {
-			LOG.warn("[pack] 更新检测失败：{} - {}", pack.fileName, e.getMessage());
+			LOG.warn(TurboLog.TAG + "[pack] 更新检测失败：{} - {}", pack.fileName, e.getMessage());
 			return null;
 		}
 	}
@@ -413,12 +414,12 @@ public final class PackStore {
 					// 临时文件清理失败不影响结论
 				}
 			}
-			LOG.error("[pack] 更新失败: {}", pack.fileName, e);
+			LOG.error(TurboLog.TAG + "[pack] 更新失败: {}", pack.fileName, e);
 			return reasonOf(e);
 		}
 		// 解析缓存以 mtime 为键：保留时间戳的复制不会改 mtime，必须显式失效
 		cache.remove(pack.fileName);
-		LOG.info("[pack] 已用 imports 的新版本覆盖 {}", pack.fileName);
+		LOG.info(TurboLog.TAG + "[pack] 已用 imports 的新版本覆盖 {}", pack.fileName);
 		return null;
 	}
 
@@ -450,7 +451,7 @@ public final class PackStore {
 		try {
 			Files.move(from, to, StandardCopyOption.REPLACE_EXISTING);
 		} catch (IOException e) {
-			LOG.error("[pack] 重命名失败: {}", pack.fileName, e);
+			LOG.error(TurboLog.TAG + "[pack] 重命名失败: {}", pack.fileName, e);
 			lastMessage = Text.translatable("message.turbomc.pack.rename_failed", reasonOf(e));
 			lastDetail = Text.empty();
 			return false;
@@ -488,7 +489,7 @@ public final class PackStore {
 		try {
 			Files.deleteIfExists(pathOf(pack));
 		} catch (IOException e) {
-			LOG.error("[pack] 删除失败: {}", pack.fileName, e);
+			LOG.error(TurboLog.TAG + "[pack] 删除失败: {}", pack.fileName, e);
 			lastMessage = Text.translatable("message.turbomc.pack.delete_failed", reasonOf(e));
 			lastDetail = Text.empty();
 			return false;
@@ -507,7 +508,7 @@ public final class PackStore {
 			Files.createDirectories(directory());
 			Files.createDirectories(importsDir());
 		} catch (IOException e) {
-			LOG.warn("[pack] 创建目录失败: {}", e.getMessage());
+			LOG.warn(TurboLog.TAG + "[pack] 创建目录失败: {}", e.getMessage());
 		}
 	}
 
@@ -522,7 +523,7 @@ public final class PackStore {
 					? root.get("active").getAsString()
 					: null;
 		} catch (Exception e) {
-			LOG.warn("[pack] 索引读取失败，按无启用处理: {}", e.getMessage());
+			LOG.warn(TurboLog.TAG + "[pack] 索引读取失败，按无启用处理: {}", e.getMessage());
 			return null;
 		}
 	}
@@ -571,7 +572,7 @@ public final class PackStore {
 					// 临时文件清理失败不影响结论
 				}
 			}
-			LOG.error("[pack] 索引写入失败", e);
+			LOG.error(TurboLog.TAG + "[pack] 索引写入失败", e);
 		}
 	}
 

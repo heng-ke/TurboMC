@@ -15,6 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import xyz.turbomc.client.script.action.WorldQueries;
 import xyz.turbomc.client.script.runtime.ExtensionHealth;
+import xyz.turbomc.client.script.runtime.FoldedLog;
 import xyz.turbomc.client.script.runtime.PerfProbe;
 import xyz.turbomc.client.script.runtime.ScriptContext;
 
@@ -24,6 +25,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
+import xyz.turbomc.TurboLog;
 
 /**
  * Rhino 宿主：承载 scratch-vm，把每个客户端 tick 变成一次 VM 步进。
@@ -84,9 +86,6 @@ public final class RhinoVm {
 	private static int printBudget;
 	/** 本帧是否已报过「输出被抑制」，避免抑制本身把日志刷爆。 */
 	private static boolean printSuppressed;
-	/** 静默调用失败的提醒闩：只 warn 一次，之后降为 debug。 */
-	private final java.util.concurrent.atomic.AtomicBoolean callFailureWarned =
-			new java.util.concurrent.atomic.AtomicBoolean();
 	/**
 	 * 冷启动帧豁免计数。
 	 *
@@ -178,12 +177,12 @@ public final class RhinoVm {
 				ExtensionHealth.report("扩展未上报积木清单，无法自检");
 			}
 		} catch (RuntimeException e) {
-			LOG.error("[vm] 初始化失败", e);
+			LOG.error(TurboLog.TAG + "[vm] 初始化失败", e);
 			throw e;
 		} finally {
 			Context.exit();
 		}
-		LOG.info("[vm] 初始化完成，耗时 {} ms，积木 {} 个",
+		LOG.info(TurboLog.TAG + "[vm] 初始化完成，耗时 {} ms，积木 {} 个",
 				(System.nanoTime() - start) / 1_000_000L, blockCount());
 		PerfProbe.end("vm.init", start);
 	}
@@ -400,14 +399,14 @@ public final class RhinoVm {
 			long now = System.nanoTime();
 			if (now - lastTimeoutLogNanos > TIMEOUT_LOG_INTERVAL) {
 				lastTimeoutLogNanos = now;
-				LOG.warn("[vm] 单帧执行超出预算（{} ms × {}），已跳过该帧并继续运行",
+				LOG.warn(TurboLog.TAG + "[vm] 单帧执行超出预算（{} ms × {}），已跳过该帧并继续运行",
 						budgetNanos / 1_000_000L, DEADLINE_SLACK);
 			}
 		} catch (RuntimeException e) {
 			// 完整堆栈交给引擎显示：只写 e.toString() 的话，运行面板里只有一行
 			// 「异常类: message」，真正的调用栈仍只能去翻日志。
 			fatalError = stackTraceOf(e);
-			LOG.error("[vm] 执行异常，已停止全部脚本", e);
+			LOG.error(TurboLog.TAG + "[vm] 执行异常，已停止全部脚本", e);
 			stopAll(cx);
 		} finally {
 			// 超时帧同样记一次：它正是「这一帧卡了」的直接证据
@@ -574,7 +573,7 @@ public final class RhinoVm {
 				}
 			}
 		} catch (RuntimeException e) {
-			LOG.warn("[vm] 停止全部脚本时出错: {}", e.getMessage());
+			LOG.warn(TurboLog.TAG + "[vm] 停止全部脚本时出错: {}", e.getMessage());
 		}
 	}
 
@@ -603,12 +602,9 @@ public final class RhinoVm {
 		} catch (RuntimeException e) {
 			// 允许失败（初始化中途属性还不存在），但不能完全静默：
 			// 「积木数恒为 0」「钩子恒为 false」这类现象会变得没有任何线索。
-			if (callFailureWarned.compareAndSet(false, true)) {
-				LOG.warn("[vm] 内部调用 {} 失败（后续同类失败降为 debug）: {}",
-						functionName, e.toString());
-			} else {
-				LOG.debug("[vm] 内部调用 {} 失败: {}", functionName, e.toString());
-			}
+			// 闩按函数名分开——原来是一个全局闩，第一个失败的函数会把其余函数的提醒全部吃掉。
+			FoldedLog.escalate(LOG, "vm.call:" + functionName,
+					TurboLog.TAG + "[vm] 内部调用 {} 失败: {}", functionName, e.toString());
 			return null;
 		} finally {
 			Context.exit();
@@ -627,10 +623,10 @@ public final class RhinoVm {
 				if (args.length > 0) {
 					if (printBudget < MAX_PRINT_PER_TICK) {
 						printBudget++;
-						LOG.info("[vm/js] {}", Context.toString(args[0]));
+						LOG.info(TurboLog.TAG + "[vm/js] {}", Context.toString(args[0]));
 					} else if (!printSuppressed) {
 						printSuppressed = true;
-						LOG.warn("[vm/js] 本帧 print 超过 {} 条，后续输出抑制到下一帧",
+						LOG.warn(TurboLog.TAG + "[vm/js] 本帧 print 超过 {} 条，后续输出抑制到下一帧",
 								MAX_PRINT_PER_TICK);
 					}
 				}

@@ -6,6 +6,7 @@ import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import xyz.turbomc.client.config.TurboMCConfig;
+import xyz.turbomc.TurboLog;
 
 /**
  * 判断当前是不是无头环境（HeadlessMC 之类没有真实窗口的客户端）。
@@ -85,7 +86,7 @@ public final class HeadlessDetect {
 			return;
 		}
 		loggedHeadless = true;
-		LOG.info("[headless] 判定为无头环境（mode={}）：没有可用图形栈，配置面走远程面板", mode);
+		LOG.info(TurboLog.TAG + "[headless] 判定为无头环境（mode={}）：没有可用图形栈，配置面走远程面板", mode);
 	}
 
 	/** 清掉缓存；改配置后想立刻重新判定时调用（mode 变化也会自动失效）。 */

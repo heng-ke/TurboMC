@@ -34,6 +34,13 @@ final class SpeechBubbleBook {
 	/** 已经播完（或已被新的覆盖）的 usageId，用于判定「不该复活」。 */
 	private final Set<String> retired = new LinkedHashSet<>();
 
+	/** 显示内容版本号：说话、过期、清空时自增；用于让 {@link #view} 复用上一次结果。 */
+	private int version;
+	/** 上一次渲染视图的缓存，配合 {@link #version} 与 limit 判定是否可复用。 */
+	private View cachedView;
+	private int cachedVersion = -1;
+	private int cachedLimit = -1;
+
 	SpeechBubbleBook(long holdMs) {
 		this.holdMs = holdMs;
 	}
@@ -56,6 +63,7 @@ final class SpeechBubbleBook {
 	void clear() {
 		current.clear();
 		retired.clear();
+		version++;
 	}
 
 	/**
@@ -80,6 +88,7 @@ final class SpeechBubbleBook {
 			retire(existing.usageId());
 		}
 		current.put(name, new Bubble(name, text, think, usageId, now));
+		version++;
 	}
 
 	/** 到点的气泡移除，并记住它的 usageId，避免下一帧被重新登记。 */
@@ -90,6 +99,7 @@ final class SpeechBubbleBook {
 			if (now - bubble.updatedAt() > holdMs) {
 				it.remove();
 				retire(bubble.usageId());
+				version++;
 			}
 		}
 	}
@@ -112,14 +122,22 @@ final class SpeechBubbleBook {
 	 * 否则四个角色同时说话只看到三条，会以为第四个没说话。</p>
 	 */
 	View view(int limit) {
+		int cap = Math.max(1, limit);
+		// 绝大多数帧里内容没变：直接复用上一次结果，避免每帧复制 + 排序 + 再复制
+		if (cachedView != null && cachedVersion == version && cachedLimit == cap) {
+			return cachedView;
+		}
 		List<Bubble> ordered = snapshot();
 		ordered.sort(Comparator.comparingLong(Bubble::updatedAt));
-		int cap = Math.max(1, limit);
 		if (ordered.size() <= cap) {
-			return new View(List.copyOf(ordered), 0);
+			cachedView = new View(List.copyOf(ordered), 0);
+		} else {
+			List<Bubble> shown = new ArrayList<>(ordered.subList(ordered.size() - cap, ordered.size()));
+			cachedView = new View(List.copyOf(shown), ordered.size() - cap);
 		}
-		List<Bubble> shown = new ArrayList<>(ordered.subList(ordered.size() - cap, ordered.size()));
-		return new View(List.copyOf(shown), ordered.size() - cap);
+		cachedVersion = version;
+		cachedLimit = cap;
+		return cachedView;
 	}
 
 	int size() {

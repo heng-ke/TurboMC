@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
+import xyz.turbomc.TurboLog;
 
 /**
  * 动作调用的只读统计。
@@ -119,7 +120,7 @@ public final class ActionStats {
 			peakTick = tick;
 			peakSource = remoteCalls > localCalls ? Source.REMOTE : Source.LOCAL;
 			peakDetail = topTypes();
-			LOG.info("[stats] 单 tick 峰值 {}（本地 {} / 远程 {}）tick={}{}",
+			LOG.info(TurboLog.TAG + "[stats] 单 tick 峰值 {}（本地 {} / 远程 {}）tick={}{}",
 					total, localCalls, remoteCalls, tick, peakDetail);
 		}
 
@@ -132,7 +133,7 @@ public final class ActionStats {
 		}
 		lastReportTick = tick;
 		if (windowLocal + windowRemote > 0) {
-			LOG.debug("[stats] 近 {} tick：动作 {}（本地 {} / 远程 {}），被拒 {}，窗口峰值 {}/tick",
+			LOG.debug(TurboLog.TAG + "[stats] 近 {} tick：动作 {}（本地 {} / 远程 {}），被拒 {}，窗口峰值 {}/tick",
 					REPORT_TICKS, windowLocal + windowRemote, windowLocal, windowRemote,
 					windowRejected, windowPeak);
 		}

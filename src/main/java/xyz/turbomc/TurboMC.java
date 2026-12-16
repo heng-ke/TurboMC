@@ -21,7 +21,7 @@ public class TurboMC implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
-		LOGGER.info("[turbomc] 主入口就绪（客户端功能由 TurboMCClient 初始化）");
+		LOGGER.info(TurboLog.TAG + "主入口就绪（客户端功能由 TurboMCClient 初始化）");
 	}
 
 	public static Identifier id(String path) {

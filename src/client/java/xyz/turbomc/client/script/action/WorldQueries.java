@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
+import net.minecraft.component.DataComponentTypes;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.SignBlockEntity;
 import net.minecraft.block.entity.SignText;
@@ -53,6 +54,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
+import xyz.turbomc.TurboLog;
 
 /**
  * 世界状态查询：血量、坐标、背包、方块、环境、实体，以及九块「快照」（游戏状态 → JSON 文本）。
@@ -1329,7 +1331,14 @@ public final class WorldQueries {
 		}
 	}
 
-	/** 物品条目：背包、界面、方块实体共用一份，附魔也在这里取。 */
+	/**
+	 * 物品条目：背包、界面、方块实体共用一份，附魔、lore 与 custom_data 都在这里取。
+	 *
+	 * <p>lore 与 custom_data 是服务器自定义物品的主要识别依据（同 id 多实例靠它们区分）。
+	 * 两者都设上限：lore 最多 {@link Snapshots#LORE_LIMIT} 行，custom_data 最多
+	 * {@link Snapshots#NBT_LIMIT} 个标量，单值最多 {@link Snapshots#ITEM_TEXT_LIMIT} 字符——
+	 * 快照每 tick 生成，不能让一件异常物品把整包撑爆。</p>
+	 */
 	private static Snapshots.Item itemOf(int slot, ItemStack stack) {
 		java.util.Map<String, Integer> enchantments = new LinkedHashMap<>();
 		var component = stack.getEnchantments();
@@ -1341,13 +1350,45 @@ public final class WorldQueries {
 				}
 			}
 		}
+		List<String> lore = new ArrayList<>();
+		var loreComponent = stack.get(DataComponentTypes.LORE);
+		if (loreComponent != null) {
+			for (Text line : loreComponent.lines()) {
+				if (lore.size() >= Snapshots.LORE_LIMIT) {
+					break;
+				}
+				lore.add(clipItemText(line.getString()));
+			}
+		}
+		java.util.Map<String, Object> customData = new LinkedHashMap<>();
+		var custom = stack.get(DataComponentTypes.CUSTOM_DATA);
+		if (custom != null) {
+			NbtCompound data = custom.copyNbt();
+			for (String key : data.getKeys()) {
+				if (customData.size() >= Snapshots.NBT_LIMIT) {
+					break;
+				}
+				NbtElement element = data.get(key);
+				if (element instanceof AbstractNbtNumber number) {
+					customData.put(key, number.doubleValue());
+				} else if (element instanceof NbtString string) {
+					customData.put(key, clipItemText(string.asString().orElse("")));
+				}
+			}
+		}
 		return new Snapshots.Item(slot,
 				Registries.ITEM.getId(stack.getItem()).toString(),
 				stack.getCount(),
 				stack.getDamage(),
 				stack.getMaxDamage(),
 				stack.getCustomName() == null ? "" : stack.getCustomName().getString(),
-				enchantments);
+				enchantments, lore, customData);
+	}
+
+	/** 截断到 {@link Snapshots#ITEM_TEXT_LIMIT} 字符；组件文本不会为 null。 */
+	private static String clipItemText(String value) {
+		return value.length() <= Snapshots.ITEM_TEXT_LIMIT
+				? value : value.substring(0, Snapshots.ITEM_TEXT_LIMIT);
 	}
 
 	/**
@@ -1396,7 +1437,7 @@ public final class WorldQueries {
 			}
 		} catch (RuntimeException e) {
 			// 模组方块实体可能拒绝客户端取 NBT；只丢 nbt 段，id/items/文本照常给
-			LOG.debug("[script] 方块实体 NBT 读取失败 {}", pos, e);
+			LOG.debug(TurboLog.TAG + "[script] 方块实体 NBT 读取失败 {}", pos, e);
 		}
 		String front = "";
 		String back = "";

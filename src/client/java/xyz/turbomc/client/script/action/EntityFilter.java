@@ -7,10 +7,10 @@ import net.minecraft.registry.Registries;
 import net.minecraft.util.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import xyz.turbomc.client.script.runtime.FoldedLog;
 
 import java.util.Locale;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import xyz.turbomc.TurboLog;
 
 /**
  * 实体过滤器：把积木上的「实体类型」文本参数解析成可复用判定。
@@ -25,8 +25,6 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class EntityFilter {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
-	/** 已警告过的实体名，避免每 tick 刷屏。 */
-	private static final Set<String> WARNED = ConcurrentHashMap.newKeySet();
 
 	/** 过滤器种类。 */
 	enum Kind {
@@ -94,9 +92,8 @@ final class EntityFilter {
 	}
 
 	private static void warnOnce(String name, String reason) {
-		if (WARNED.add(name)) {
-			LOG.warn("[script] {} \"{}\"；可用 any / hostile / player / 实体 id（如 minecraft:zombie）",
-					reason, name);
-		}
+		FoldedLog.once(LOG, "entity:" + name,
+				TurboLog.TAG + "[script] {} \"{}\"；可用 any / hostile / player / 实体 id（如 minecraft:zombie）",
+				reason, name);
 	}
 }

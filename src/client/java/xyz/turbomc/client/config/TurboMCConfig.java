@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import xyz.turbomc.TurboLog;
 
 /**
  * 客户端配置数据与持久化。
@@ -393,6 +394,20 @@ public final class TurboMCConfig {
 	public List<String> allowedKeys;
 
 	/**
+	 * 按键黑白名单的归一化缓存。
+	 *
+	 * <p><b>为什么要缓存</b>：{@code GameActions#isBlockedName} 在<b>每一次按键动作</b>都会查这两张表，
+	 * 而早期实现每次查询都新建 {@link HashSet} 并对每个条目做 {@code trim + toLowerCase}。
+	 * 一个 20 Hz 的循环按键脚本每秒就会重复几十次同样的解析，结果却一字不变。</p>
+	 *
+	 * <p>配置改动只有三条路径（加载归一化、模组菜单保存、代码侧赋值），三处都必须调
+	 * {@link #invalidateKeyCaches()}；漏掉一处就会读到旧名单。{@code transient} 是刻意的：
+	 * 它只是运行期派生数据，不该被写进配置文件。</p>
+	 */
+	private transient volatile Set<String> cachedBlockedKeys;
+	private transient volatile Set<String> cachedAllowedKeys;
+
+	/**
 	 * 大模型对话配置。段内字段用包装类型，读取走 {@link #aiSettings()} 等 getter。
 	 */
 	public Ai ai = new Ai();
@@ -618,16 +633,39 @@ public final class TurboMCConfig {
 
 	/**
 	 * 归一化后的黑名单集合。
+	 *
+	 * <p>结果按配置缓存：每动作查询一次，重建 Set 的代价会随脚本频率线性放大。</p>
 	 */
 	public Set<String> blockedKeySet() {
-		return canonicalSet(blockedKeys);
+		Set<String> cached = cachedBlockedKeys;
+		if (cached == null) {
+			cached = canonicalSet(blockedKeys);
+			cachedBlockedKeys = cached;
+		}
+		return cached;
 	}
 
 	/**
 	 * 归一化后的白名单集合；空集表示不限制。
 	 */
 	public Set<String> allowedKeySet() {
-		return canonicalSet(allowedKeys);
+		Set<String> cached = cachedAllowedKeys;
+		if (cached == null) {
+			cached = canonicalSet(allowedKeys);
+			cachedAllowedKeys = cached;
+		}
+		return cached;
+	}
+
+	/**
+	 * 让黑白名单缓存失效。
+	 *
+	 * <p>必须在所有写入口调用：加载归一化、模组菜单保存、代码侧赋值。漏一处就会让
+	 * {@link #blockedKeySet()} 一直返回旧名单，症状是「设置里改了，游戏里不生效」。</p>
+	 */
+	public void invalidateKeyCaches() {
+		cachedBlockedKeys = null;
+		cachedAllowedKeys = null;
 	}
 
 	private static Set<String> canonicalSet(List<String> raw) {
@@ -848,7 +886,7 @@ public final class TurboMCConfig {
 
 	public static void load() {
 		if (!Files.exists(PATH)) {
-			TurboMC.LOGGER.info("未找到配置文件，写入默认配置: {}", PATH);
+			TurboMC.LOGGER.info(TurboLog.TAG + "未找到配置文件，写入默认配置: {}", PATH);
 			save();
 			return;
 		}
@@ -859,9 +897,9 @@ public final class TurboMCConfig {
 				loaded.normalizeSections();
 				instance = loaded;
 			}
-			TurboMC.LOGGER.info("配置已加载: {}", PATH);
+			TurboMC.LOGGER.info(TurboLog.TAG + "配置已加载: {}", PATH);
 		} catch (Exception e) {
-			TurboMC.LOGGER.error("配置读取失败: {}", PATH, e);
+			TurboMC.LOGGER.error(TurboLog.TAG + "配置读取失败: {}", PATH, e);
 			recoverCorrupt();
 		}
 	}
@@ -880,10 +918,10 @@ public final class TurboMCConfig {
 		try {
 			Files.move(PATH, backup, StandardCopyOption.REPLACE_EXISTING);
 			preserved = true;
-			TurboMC.LOGGER.warn("已把损坏的配置移到 {}，回退默认值", backup.getFileName());
+			TurboMC.LOGGER.warn(TurboLog.TAG + "已把损坏的配置移到 {}，回退默认值", backup.getFileName());
 		} catch (IOException moveFailed) {
 			preserved = false;
-			TurboMC.LOGGER.warn("损坏配置备份失败，本次不覆盖原文件: {}", moveFailed.toString());
+			TurboMC.LOGGER.warn(TurboLog.TAG + "损坏配置备份失败，本次不覆盖原文件: {}", moveFailed.toString());
 		}
 		instance = new TurboMCConfig();
 		instance.normalizeSections();
@@ -919,9 +957,13 @@ public final class TurboMCConfig {
 		if (blockedKeys == null) {
 			blockedKeys = new ArrayList<>(DEFAULT_BLOCKED_KEYS);
 		}
+		// 加载路径也会改名单（Gson 直接写字段），派生缓存必须一起失效
+		invalidateKeyCaches();
 	}
 
 	public static void save() {
+		// 兜底：菜单保存先赋字段、再走这里；不失效的话下一动作仍读旧名单
+		instance.invalidateKeyCaches();
 		Path temp = null;
 		try {
 			Path parent = PATH.getParent();
@@ -947,9 +989,9 @@ public final class TurboMCConfig {
 			}
 			temp = null; // 已成功移动，不需要清理
 		} catch (IOException e) {
-			TurboMC.LOGGER.error("配置写入失败: {}", PATH, e);
+			TurboMC.LOGGER.error(TurboLog.TAG + "配置写入失败: {}", PATH, e);
 		} catch (IllegalArgumentException e) {
-			TurboMC.LOGGER.error("配置序列化失败（含非法数值）: {}", PATH, e);
+			TurboMC.LOGGER.error(TurboLog.TAG + "配置序列化失败（含非法数值）: {}", PATH, e);
 		} finally {
 			if (temp != null) {
 				try {

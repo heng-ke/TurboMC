@@ -1,6 +1,7 @@
 package xyz.turbomc.client.script;
 
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
 import com.google.gson.JsonObject;
 import org.slf4j.Logger;
@@ -11,6 +12,7 @@ import xyz.turbomc.client.script.action.GameActions;
 import xyz.turbomc.client.script.action.HeldAttackDriver;
 import xyz.turbomc.client.script.action.NativeRegistry;
 import xyz.turbomc.client.script.action.ScriptKeys;
+import xyz.turbomc.client.script.action.InputKeys;
 import xyz.turbomc.client.script.action.motion.TurnSession;
 import xyz.turbomc.client.script.action.path.PathFollower;
 import xyz.turbomc.client.script.action.path.PathPlanner;
@@ -32,8 +34,11 @@ import xyz.turbomc.client.script.store.ScriptPack;
 import xyz.turbomc.client.script.vm.RhinoVm;
 import xyz.turbomc.client.script.vm.ScriptBridge;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import xyz.turbomc.TurboLog;
 
 /**
  * 脚本引擎门面。
@@ -51,6 +56,23 @@ public final class ScriptEngine {
 
 	/** 当前工程关心的按键名，启动时从 sb3 里收集一次。 */
 	private Set<String> cachedTriggerKeys = Set.of();
+	/**
+	 * 触发键的预解析结果（键名 + 键码）。
+	 *
+	 * <p>边沿检测每 tick 都要问「这些键里哪些刚按下」。键表来自工程、运行期不变，所以
+	 * 解析一次就够——早期实现每个键每 tick 都 {@code trim + toLowerCase} 并重查按键表，
+	 * 绑 10 个键的工程等于每秒 600 次相同解析。</p>
+	 */
+	private List<TriggerKey> cachedResolvedKeys = List.of();
+
+	/** 「任意键」：交给 {@link InputKeys#anyDown}，不落到具体键码。 */
+	public static final int ANY_KEY_CODE = -1;
+	/** 无法识别的键名：仍然走一次解析以触发「只警告一次」的日志。 */
+	public static final int UNKNOWN_KEY_CODE = -2;
+
+	/** 一条触发键：工程里的原始键名（派发帽子时按它匹配）+ 预解析键码。 */
+	public record TriggerKey(String name, int code) {
+	}
 
 	private boolean initialized;
 	private boolean running;
@@ -107,7 +129,7 @@ public final class ScriptEngine {
 		// 否则引擎会以「未初始化」的半个状态永久卡住，只能重启客户端
 		PackStore.get().load();
 		initialized = true;
-		LOG.info("[script] 引擎就绪：积木定义 {} 个，脚本包 {} 个",
+		LOG.info(TurboLog.TAG + "[script] 引擎就绪：积木定义 {} 个，脚本包 {} 个",
 				BlockRegistry.all().size(), PackStore.get().packs().size());
 	}
 
@@ -220,7 +242,7 @@ public final class ScriptEngine {
 			healthy = false;
 			setStatus(Status.RUNTIME_ERROR, Text.literal(shorten(fatal)), Text.literal(fatal));
 			teardown();
-			LOG.error("[script] 运行期异常，脚本已停用：{}", fatal);
+			LOG.error(TurboLog.TAG + "[script] 运行期异常，脚本已停用：{}", fatal);
 			return;
 		}
 
@@ -234,7 +256,7 @@ public final class ScriptEngine {
 			ScriptKeys.releaseEveryKey();
 			HeldAttackDriver.reset();
 			MonitorStore.clear();
-			LOG.info("[script] 检测到「停止全部」，已收尾，等待玩家按 F6 重新开启");
+			LOG.info(TurboLog.TAG + "[script] 检测到「停止全部」，已收尾，等待玩家按 F6 重新开启");
 			return;
 		}
 		// 放在 vm.tick 之后：会话是在 vm.tick 里启动的，放前面会白等一 tick。
@@ -288,10 +310,10 @@ public final class ScriptEngine {
 		try {
 			vm.preload();
 			PerfProbe.end("vm.preload", perf);
-			LOG.info("[script] VM 预热完成，进世界只需载入工程");
+			LOG.info(TurboLog.TAG + "[script] VM 预热完成，进世界只需载入工程");
 		} catch (RuntimeException e) {
 			PerfProbe.end("vm.preload", perf);
-			LOG.warn("[script] VM 预热失败，进世界后再试：{}", e.toString());
+			LOG.warn(TurboLog.TAG + "[script] VM 预热失败，进世界后再试：{}", e.toString());
 		}
 	}
 
@@ -303,10 +325,10 @@ public final class ScriptEngine {
 		if (pack == null) {
 			scriptCount = 0;
 			activeName = "";
-			cachedTriggerKeys = Set.of();
+			applyTriggerKeys(Set.of());
 			runningSinceMs = 0;
 			setStatus(Status.NO_PACK, null);
-			LOG.info("[script] 没有启用的脚本包，等待导入");
+			LOG.info(TurboLog.TAG + "[script] 没有启用的脚本包，等待导入");
 			return;
 		}
 
@@ -314,7 +336,7 @@ public final class ScriptEngine {
 		if (json == null) {
 			healthy = false;
 			setStatus(Status.LOAD_FAILED, Text.translatable("status.turbomc.detail.project_unreadable"));
-			LOG.error("[script] 无法读取工程 {}，脚本已停用", pack.fileName);
+			LOG.error(TurboLog.TAG + "[script] 无法读取工程 {}，脚本已停用", pack.fileName);
 			return;
 		}
 
@@ -325,7 +347,7 @@ public final class ScriptEngine {
 			if (problem != null) {
 				healthy = false;
 				setStatus(Status.LOAD_FAILED, Text.translatable(problem.key(), problem.args()));
-				LOG.error("[script] 工程 {} 未通过载入前校验：{} {}",
+				LOG.error(TurboLog.TAG + "[script] 工程 {} 未通过载入前校验：{} {}",
 						pack.fileName, problem.key(), java.util.Arrays.toString(problem.args()));
 				return;
 			}
@@ -349,19 +371,19 @@ public final class ScriptEngine {
 			vm.takeProjectStops();
 			activeName = pack.fileName;
 			scriptCount = countScripts(pack);
-			cachedTriggerKeys = collectKeys(pack);
+			applyTriggerKeys(collectKeys(pack));
 			PerfProbe.end("project.start", perf);
 			// 热重载提示只显示一次：取走即清，避免每次普通启动都挂着「已自动重载」
 			Text notice = reloadNotice;
 			reloadNotice = null;
 			setStatus(Status.RUNNING, notice);
 			runningSinceMs = System.currentTimeMillis();
-			LOG.info("[script] 已启动 {}（来源：{}）：{} 个脚本，线程 {} 个，监听按键 {} 个",
+			LOG.info(TurboLog.TAG + "[script] 已启动 {}（来源：{}）：{} 个脚本，线程 {} 个，监听按键 {} 个",
 					pack.fileName, choice.source(), scriptCount, vm.threadCount(), cachedTriggerKeys.size());
 		} catch (RuntimeException e) {
 			healthy = false;
 			setStatus(Status.LOAD_FAILED, Text.literal(shorten(e.toString())));
-			LOG.error("[script] 工程启动失败，脚本已停用", e);
+			LOG.error(TurboLog.TAG + "[script] 工程启动失败，脚本已停用", e);
 		}
 	}
 
@@ -385,12 +407,12 @@ public final class ScriptEngine {
 					// 永远指着另一个包，「两处信息」就不可能同步。
 					if (PackStore.get().activePack() != pack) {
 						PackStore.get().setActive(pack);
-						LOG.info("[script] 无人值守指定包，已同步 index.json → {}", pack.fileName);
+						LOG.info(TurboLog.TAG + "[script] 无人值守指定包，已同步 index.json → {}", pack.fileName);
 					}
 					return new PackChoice(pack, "无人值守指定");
 				}
 			}
-			LOG.warn("[script] unattended.pack={} 不在包列表里，回落到启用中的包", wanted);
+			LOG.warn(TurboLog.TAG + "[script] unattended.pack={} 不在包列表里，回落到启用中的包", wanted);
 		}
 		ScriptPack active = PackStore.get().activePack();
 		// 无人值守关闭时这个字段不参与选择；若它还停在旧包名上，面板会回显一个
@@ -421,7 +443,7 @@ public final class ScriptEngine {
 	 */
 	public boolean switchPack(ScriptPack pack) {
 		if (status == Status.REMOTE) {
-			LOG.info("[script] 远程调试中，忽略切包请求：{}", pack == null ? "null" : pack.fileName);
+			LOG.info(TurboLog.TAG + "[script] 远程调试中，忽略切包请求：{}", pack == null ? "null" : pack.fileName);
 			return false;
 		}
 		PackStore.get().setActive(pack);
@@ -457,7 +479,7 @@ public final class ScriptEngine {
 		}
 		config.unattended.pack = next;
 		TurboMCConfig.save();
-		LOG.info("[script] 包字段已对齐：unattended.pack={}", next.isEmpty() ? "（清空）" : next);
+		LOG.info(TurboLog.TAG + "[script] 包字段已对齐：unattended.pack={}", next.isEmpty() ? "（清空）" : next);
 	}
 
 	/**
@@ -477,7 +499,7 @@ public final class ScriptEngine {
 		}
 		unattendedLogged = true;
 		String pack = config.unattendedPack();
-		LOG.info("[script] 无人值守模式已启用：包={}，脚本自停={}，重启上限={}，退避={} ms，引擎开关={}",
+		LOG.info(TurboLog.TAG + "[script] 无人值守模式已启用：包={}，脚本自停={}，重启上限={}，退避={} ms，引擎开关={}",
 				pack.isEmpty() ? "沿用界面选中" : pack,
 				config.unattendedRestartOnHalt() ? "重启" : "停住",
 				config.unattendedMaxRestarts(),
@@ -533,7 +555,7 @@ public final class ScriptEngine {
 		if (restartAttempts >= config.unattendedMaxRestarts()) {
 			if (!unattendedGaveUp) {
 				unattendedGaveUp = true;
-				LOG.error("[script] 无人值守：{}，已连续重启 {} 次，放弃（改配置或人工按 F6）",
+				LOG.error(TurboLog.TAG + "[script] 无人值守：{}，已连续重启 {} 次，放弃（改配置或人工按 F6）",
 						reason, restartAttempts);
 			}
 			return false;
@@ -544,7 +566,7 @@ public final class ScriptEngine {
 		}
 		restartAttempts++;
 		nextRestartAt = now + config.unattendedBackoffMs();
-		LOG.warn("[script] 无人值守：{}，第 {} 次重启（退避 {} ms）",
+		LOG.warn(TurboLog.TAG + "[script] 无人值守：{}，第 {} 次重启（退避 {} ms）",
 				reason, restartAttempts, config.unattendedBackoffMs());
 		restart();
 		return true;
@@ -591,7 +613,7 @@ public final class ScriptEngine {
 		stop(Status.REMOTE, detail == null || detail.isBlank() ? Text.empty() : Text.literal(detail));
 		// teardown 会把键表清空，而远程会话恰恰要靠它做按键边沿检测
 		refreshRemoteContext();
-		LOG.info("[script] 远程会话建立，内 VM 让位");
+		LOG.info(TurboLog.TAG + "[script] 远程会话建立，内 VM 让位");
 	}
 
 	/**
@@ -605,14 +627,14 @@ public final class ScriptEngine {
 			teardown();
 			// 收手同样会清键表，不清回来后续的「当按下 W」就再也不触发了
 			refreshRemoteContext();
-			LOG.info("[script] 远程会话内停止全部：{}", reason == null ? "" : reason);
+			LOG.info(TurboLog.TAG + "[script] 远程会话内停止全部：{}", reason == null ? "" : reason);
 			return;
 		}
 		// 控制会话（内 VM 照跑）：浏览器红方块只能收回按住的键、寻路、待发聊天与画框。
 		// 这里不能 teardown——那会把游戏内引擎一起停掉，而「不停 VM」正是控制会话的卖点。
 		if (status == Status.RUNNING) {
 			releaseHeldActions(reason);
-			LOG.info("[script] 控制会话收手（不停引擎）：{}", reason == null ? "" : reason);
+			LOG.info(TurboLog.TAG + "[script] 控制会话收手（不停引擎）：{}", reason == null ? "" : reason);
 		}
 	}
 
@@ -629,20 +651,20 @@ public final class ScriptEngine {
 		if (pack == null) {
 			activeName = "";
 			scriptCount = 0;
-			cachedTriggerKeys = Set.of();
+			applyTriggerKeys(Set.of());
 			return;
 		}
 		try {
 			activeName = pack.fileName;
 			scriptCount = countScripts(pack);
-			cachedTriggerKeys = collectKeys(pack);
+			applyTriggerKeys(collectKeys(pack));
 			// 按键帽子在远程模式下靠这份键表做边沿检测：为 0 就说明「按了没反应」不是 VM 的问题
-			LOG.info("[script] 远程会话：监听按键 {} 个{}", cachedTriggerKeys.size(),
+			LOG.info(TurboLog.TAG + "[script] 远程会话：监听按键 {} 个{}", cachedTriggerKeys.size(),
 					cachedTriggerKeys.isEmpty() ? "（工程里没有「当按下」帽子）" : "：" + cachedTriggerKeys);
 		} catch (RuntimeException e) {
 			// 工程本身有问题时不要连累远程会话：没有键表就只是按键帽子不触发
-			cachedTriggerKeys = Set.of();
-			LOG.warn("[script] 远程会话读取触发键失败：{}", e.toString());
+			applyTriggerKeys(Set.of());
+			LOG.warn(TurboLog.TAG + "[script] 远程会话读取触发键失败：{}", e.toString());
 		}
 	}
 
@@ -662,14 +684,14 @@ public final class ScriptEngine {
 			TurboMCConfig.save();
 		}
 		stop(Status.OFF, null);
-		LOG.info("[script] 远程会话结束，脚本引擎保持关闭");
+		LOG.info(TurboLog.TAG + "[script] 远程会话结束，脚本引擎保持关闭");
 	}
 
 	/** 停止并记录原因：界面靠 {@link #statusText()} 区分「没开」「包坏了」「跑崩了」。 */
 	private void stop(Status status, Text detail) {
 		teardown();
 		setStatus(status, detail);
-		LOG.info("[script] 已停止：{}", statusText().getString());
+		LOG.info(TurboLog.TAG + "[script] 已停止：{}", statusText().getString());
 	}
 
 	/**
@@ -685,10 +707,10 @@ public final class ScriptEngine {
 	private void teardown(String reason) {
 		running = false;
 		scriptCount = 0;
-		// 键表与包名一起清：分发器只看 triggerKeys()，留着旧键表就等于「引擎关了
+		// 键表与包名一起清：分发器只看 resolvedTriggerKeys()，留着旧键表就等于「引擎关了
 		// 但按下 W 仍会被派发成一次帽子」，线程会堆进一个不再推进的 VM。
 		activeName = "";
-		cachedTriggerKeys = Set.of();
+		applyTriggerKeys(Set.of());
 		// 松开按键、停住寻路与转向、清待发聊天与画框：这部分与「谁在跑」无关，
 		// 控制会话的红方块也要用它（见 abortForRemote）
 		releaseHeldActions(reason);
@@ -738,7 +760,7 @@ public final class ScriptEngine {
 		// 不等下一 tick 的 player==null 分支：断线回调这一帧世界引用可能还在，
 		// 立刻收尾才能保证按键、会话与聊天队列在同一帧内释放干净。
 		stop(Status.OFF_WORLD_EXIT, null);
-		LOG.info("[script] 已按配置关闭引擎，下次进入世界需按 F6 开启");
+		LOG.info(TurboLog.TAG + "[script] 已按配置关闭引擎，下次进入世界需按 F6 开启");
 	}
 
 	/**
@@ -825,9 +847,9 @@ public final class ScriptEngine {
 			started += RhinoVm.get().startHat("turbomc_whenScreenOpen", "SCREEN", "any");
 		}
 		if (started == 0) {
-			LOG.debug("[script] 界面「{}」派发帽子但没起线程（工程里没有这块帽子？）", kind);
+			LOG.debug(TurboLog.TAG + "[script] 界面「{}」派发帽子但没起线程（工程里没有这块帽子？）", kind);
 		} else {
-			LOG.debug("[script] 界面「{}」派发帽子，起线程 {}", kind, started);
+			LOG.debug(TurboLog.TAG + "[script] 界面「{}」派发帽子，起线程 {}", kind, started);
 		}
 	}
 
@@ -855,9 +877,9 @@ public final class ScriptEngine {
 		}
 		int started = RhinoVm.get().startHat("event_whenkeypressed", "KEY_OPTION", key);
 		if (started == 0) {
-			LOG.warn("[script] 按键「{}」派发帽子但没起线程（工程里没有这个键的帽子？）", key);
+			LOG.warn(TurboLog.TAG + "[script] 按键「{}」派发帽子但没起线程（工程里没有这个键的帽子？）", key);
 		} else {
-			LOG.debug("[script] 按键「{}」派发帽子，起线程 {}", key, started);
+			LOG.debug(TurboLog.TAG + "[script] 按键「{}」派发帽子，起线程 {}", key, started);
 		}
 	}
 
@@ -930,14 +952,40 @@ public final class ScriptEngine {
 		int started = RhinoVm.get().startChatHat(message,
 				TurboMCConfig.get().chatServerAnyMatch);
 		if (started > 0) {
-			LOG.info("[chat] 服务端消息命中帽子 {} 个", started);
+			LOG.info(TurboLog.TAG + "[chat] 服务端消息命中帽子 {} 个", started);
 		} else {
-			LOG.debug("[chat] 服务端消息未命中帽子");
+			LOG.debug(TurboLog.TAG + "[chat] 服务端消息未命中帽子");
 		}
 	}
 
-	public Set<String> triggerKeys() {
-		return cachedTriggerKeys;
+	/** 预解析后的触发键表，供边沿检测直接读键码。 */
+	public List<TriggerKey> resolvedTriggerKeys() {
+		return cachedResolvedKeys;
+	}
+
+	/**
+	 * 更新触发键表与其预解析结果。
+	 *
+	 * <p><b>必须成对更新</b>：只写 {@code cachedTriggerKeys} 会让边沿检测继续用上一份键码。
+	 * 所有设置键表的地方（启动、远程上下文、收尾）都走这里，避免六处各写一遍。</p>
+	 */
+	private void applyTriggerKeys(Set<String> keys) {
+		cachedTriggerKeys = keys;
+		if (keys.isEmpty()) {
+			cachedResolvedKeys = List.of();
+			return;
+		}
+		List<TriggerKey> resolved = new ArrayList<>(keys.size());
+		for (String key : keys) {
+			if ("any".equalsIgnoreCase(key)) {
+				resolved.add(new TriggerKey(key, ANY_KEY_CODE));
+				continue;
+			}
+			InputUtil.Key parsed = InputKeys.resolve(key);
+			resolved.add(new TriggerKey(key,
+					parsed == InputUtil.UNKNOWN_KEY ? UNKNOWN_KEY_CODE : parsed.getCode()));
+		}
+		cachedResolvedKeys = List.copyOf(resolved);
 	}
 
 	/**
@@ -1080,7 +1128,7 @@ public final class ScriptEngine {
 			return;
 		}
 		if (!result.activeUpdated()) {
-			LOG.info("[script] 热重载：新增 {}，更新 {}", result.added(), result.updated());
+			LOG.info(TurboLog.TAG + "[script] 热重载：新增 {}，更新 {}", result.added(), result.updated());
 			return;
 		}
 		if (!running) {
@@ -1088,24 +1136,24 @@ public final class ScriptEngine {
 				if (status == Status.REMOTE) {
 					// 内 VM 已让位：包更新留到会话结束后的首次启动。这里若照常写 reloadNotice，
 					// 玩家会以为内 VM 真的重载了，而它连工程都没载。
-					LOG.info("[script] 无人值守：启用中的包已更新（远程让位中，会话结束后生效）");
+					LOG.info(TurboLog.TAG + "[script] 无人值守：启用中的包已更新（远程让位中，会话结束后生效）");
 					return;
 				}
 				// 无人值守下「引擎没跑」正是最需要重载的时刻：载入失败停在那里时，
 				// 换掉文件是唯一能自愈的动作，而没有人会去按 F6。
 				reloadNotice = Text.translatable("status.turbomc.reloaded");
-				LOG.info("[script] 无人值守：启用中的包已更新，重新载入");
+				LOG.info(TurboLog.TAG + "[script] 无人值守：启用中的包已更新，重新载入");
 				restartAttempts = 0;
 				restart();
 				return;
 			}
 			// 引擎没在跑：包已更新，但没人会看到提示。下次按 F6 自然加载新版本。
-			LOG.info("[script] 热重载：启用中的包已更新（引擎未运行）");
+			LOG.info(TurboLog.TAG + "[script] 热重载：启用中的包已更新（引擎未运行）");
 			return;
 		}
 		// 提示留到下一次 start() 成功后再显示：此刻 restart 会把状态重置成 NO_WORLD
 		reloadNotice = Text.translatable("status.turbomc.reloaded");
-		LOG.info("[script] 热重载：启用中的包已更新，重启引擎");
+		LOG.info(TurboLog.TAG + "[script] 热重载：启用中的包已更新，重启引擎");
 		restart();
 	}
 
@@ -1127,7 +1175,7 @@ public final class ScriptEngine {
 		if (!TurboMCConfig.get().scriptEngineEnabled || status != Status.RUNNING) {
 			return false;
 		}
-		LOG.info("[script] {}：重启引擎（{}）", reason == null ? "配置变更" : reason, activeName);
+		LOG.info(TurboLog.TAG + "[script] {}：重启引擎（{}）", reason == null ? "配置变更" : reason, activeName);
 		restart();
 		return true;
 	}
@@ -1143,7 +1191,7 @@ public final class ScriptEngine {
 	public void restart() {
 		if (status == Status.REMOTE) {
 			refreshRemoteContext();
-			LOG.info("[script] 远程调试中：重启请求改为只重算键表，内 VM 保持让位");
+			LOG.info(TurboLog.TAG + "[script] 远程调试中：重启请求改为只重算键表，内 VM 保持让位");
 			return;
 		}
 		// 收尾与「停止」同一条路径（键表、寻路、转向、监视器、AI、聊天队列、画框），
@@ -1179,7 +1227,7 @@ public final class ScriptEngine {
 			TurboMCConfig.save();
 		}
 		restart();
-		LOG.info("[script] 从「停止全部」直接重开");
+		LOG.info(TurboLog.TAG + "[script] 从「停止全部」直接重开");
 		return true;
 	}
 
@@ -1248,7 +1296,7 @@ public final class ScriptEngine {
 		}
 		config.scriptEngineEnabled = enabled;
 		TurboMCConfig.save();
-		LOG.info("[script] 开关切换为 {}", enabled);
+		LOG.info(TurboLog.TAG + "[script] 开关切换为 {}", enabled);
 		if (enabled) {
 			restartAttempts = 0;
 			nextRestartAt = 0;

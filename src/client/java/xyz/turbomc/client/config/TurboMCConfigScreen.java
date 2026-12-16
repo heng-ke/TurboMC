@@ -11,6 +11,7 @@ import xyz.turbomc.client.script.remote.RemoteAuth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import xyz.turbomc.TurboLog;
 
 /**
  * Cloth Config 配置界面。
@@ -530,7 +531,7 @@ public final class TurboMCConfigScreen {
 						return;
 					}
 					// 非法值不写入：留着原来的，重开界面就能看到真正生效的那个
-					TurboMC.LOGGER.warn("监听地址 \"{}\" 不是 IP 字面量，已忽略", text);
+					TurboMC.LOGGER.warn(TurboLog.TAG + "监听地址 \"{}\" 不是 IP 字面量，已忽略", text);
 				})
 				.build());
 
@@ -552,7 +553,7 @@ public final class TurboMCConfigScreen {
 						return;
 					}
 					if (!RemoteAuth.isAcceptableManual(text)) {
-						TurboMC.LOGGER.warn("令牌不合格（至少 "
+						TurboMC.LOGGER.warn(TurboLog.TAG + "令牌不合格（至少 "
 								+ RemoteAuth.MIN_MANUAL_LENGTH + " 位字母数字），已忽略");
 						return;
 					}
@@ -598,7 +599,10 @@ public final class TurboMCConfigScreen {
 						new ArrayList<>(config.blockedKeys))
 				.setDefaultValue(TurboMCConfig.DEFAULT_BLOCKED_KEYS)
 				.setTooltip(Text.translatable("config.turbomc.blocked_keys.tooltip"))
-				.setSaveConsumer(value -> config.blockedKeys = new ArrayList<>(value))
+				.setSaveConsumer(value -> {
+					config.blockedKeys = new ArrayList<>(value);
+					config.invalidateKeyCaches();
+				})
 				.build());
 
 		keys.addEntry(entries
@@ -606,7 +610,10 @@ public final class TurboMCConfigScreen {
 						config.allowedKeys == null ? new ArrayList<>() : new ArrayList<>(config.allowedKeys))
 				.setDefaultValue(new ArrayList<>())
 				.setTooltip(Text.translatable("config.turbomc.allowed_keys.tooltip"))
-				.setSaveConsumer(value -> config.allowedKeys = new ArrayList<>(value))
+				.setSaveConsumer(value -> {
+					config.allowedKeys = new ArrayList<>(value);
+					config.invalidateKeyCaches();
+				})
 				.build());
 
 		// 速查做成可展开子分类：点开就是全部写法，比悬停 tooltip 好读

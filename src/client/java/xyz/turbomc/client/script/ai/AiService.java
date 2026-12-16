@@ -27,6 +27,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
+import xyz.turbomc.TurboLog;
 
 /**
  * 大模型请求与会话管理。
@@ -96,7 +97,7 @@ public final class AiService {
 		 *
 		 * <p>默认的 {@code toString()} 会把每个分量原样拼进字符串，包括 {@code apiKey}。
 		 * 带密钥的类型应该默认安全，而不是靠「以后别把它打进日志」来保证——
-		 * 一行 {@code LOG.debug("ai = {}", settings)} 就足以泄露。</p>
+		 * 一行 {@code LOG.debug(TurboLog.TAG + "ai = {}", settings)} 就足以泄露。</p>
 		 */
 		@Override
 		public String toString() {
@@ -241,7 +242,7 @@ public final class AiService {
 	 */
 	public String ask(String sessionKey, String text) {
 		if (Thread.currentThread() != ownerThread && warnedOffThread.compareAndSet(false, true)) {
-			LOG.warn("[ai] ask() 被非主线程调用（{}）：并发上限的「检查 + 占位」不是原子操作，"
+			LOG.warn(TurboLog.TAG + "[ai] ask() 被非主线程调用（{}）：并发上限的「检查 + 占位」不是原子操作，"
 					+ "多线程调用会超发，请改回主线程（本警告只出现一次）",
 					Thread.currentThread().getName());
 		}
@@ -251,7 +252,7 @@ public final class AiService {
 		if (settings == null || !settings.configured()) {
 			invalidate(key);
 			recordError(key, "未配置：请填写接口地址与模型名");
-			LOG.warn("[ai] 未配置：请在 config/turbomc.json 里填写 ai.baseUrl 与 ai.model");
+			LOG.warn(TurboLog.TAG + "[ai] 未配置：请在 config/turbomc.json 里填写 ai.baseUrl 与 ai.model");
 			return null;
 		}
 		String prompt = capPrompt(text == null ? "" : text.trim());
@@ -271,13 +272,13 @@ public final class AiService {
 				// 排队会让历史顺序与服务端实际处理顺序错开，这里选择直接失败
 				session.lastError = "上一轮还没结束";
 				session.lastAt = System.currentTimeMillis();
-				LOG.warn("[ai] 会话「{}」已有在途请求，本次忽略", key);
+				LOG.warn(TurboLog.TAG + "[ai] 会话「{}」已有在途请求，本次忽略", key);
 				return null;
 			}
 			if (inFlight.size() >= Math.max(1, settings.maxConcurrent())) {
 				session.lastError = "并发已满（上限 " + settings.maxConcurrent() + "）";
 				session.lastAt = System.currentTimeMillis();
-				LOG.warn("[ai] 并发已达上限 {}，本次忽略", settings.maxConcurrent());
+				LOG.warn(TurboLog.TAG + "[ai] 并发已达上限 {}，本次忽略", settings.maxConcurrent());
 				return null;
 			}
 			String id;
@@ -299,14 +300,14 @@ public final class AiService {
 				String reason = e.getMessage();
 				session.lastError = reason == null || reason.isBlank() ? "请求构造失败" : reason;
 				session.lastAt = System.currentTimeMillis();
-				LOG.warn("[ai] 配置错误：{}", e.toString());
+				LOG.warn(TurboLog.TAG + "[ai] 配置错误：{}", e.toString());
 				return null;
 			} catch (RuntimeException e) {
 				session.pending = null;
 				session.pendingSince = 0;
 				session.lastError = "请求构造失败";
 				session.lastAt = System.currentTimeMillis();
-				LOG.warn("[ai] 请求构造失败：{}", e.toString());
+				LOG.warn(TurboLog.TAG + "[ai] 请求构造失败：{}", e.toString());
 				return null;
 			}
 			CompletableFuture<HttpResponse<InputStream>> future;
@@ -317,7 +318,7 @@ public final class AiService {
 				session.pendingSince = 0;
 				session.lastError = "请求提交失败";
 				session.lastAt = System.currentTimeMillis();
-				LOG.warn("[ai] 请求提交失败：{}", e.toString());
+				LOG.warn(TurboLog.TAG + "[ai] 请求提交失败：{}", e.toString());
 				return null;
 			}
 			inFlight.put(id, future);
@@ -573,7 +574,7 @@ public final class AiService {
 					session.lastError = reason == null || reason.isBlank() ? "未知失败" : reason;
 					// 取消是切包/停引擎的预期行为，不是故障——照着打 warn 会把真错误淹掉
 					if (!isCancellation(error)) {
-						LOG.warn("[ai] 会话「{}」请求失败：{}", key, failure);
+						LOG.warn(TurboLog.TAG + "[ai] 会话「{}」请求失败：{}", key, failure);
 					}
 				}
 			}
@@ -834,7 +835,7 @@ public final class AiService {
 		if (Character.isHighSurrogate(prompt.charAt(end - 1))) {
 			end--;
 		}
-		LOG.warn("[ai] 输入过长（{} 字），已截断到 {} 字", prompt.length(), end);
+		LOG.warn(TurboLog.TAG + "[ai] 输入过长（{} 字），已截断到 {} 字", prompt.length(), end);
 		return prompt.substring(0, end);
 	}
 

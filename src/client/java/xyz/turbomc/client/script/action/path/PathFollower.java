@@ -12,9 +12,11 @@ import xyz.turbomc.client.config.TurboMCConfig;
 import xyz.turbomc.client.script.action.ScriptKeys;
 import xyz.turbomc.client.script.action.motion.TurnMath;
 import xyz.turbomc.client.script.action.motion.TurnSession;
+import xyz.turbomc.client.script.runtime.FoldedLog;
 import xyz.turbomc.client.script.view.ViewSmoother;
 
 import java.util.List;
+import xyz.turbomc.TurboLog;
 
 /**
  * 一次「走向」的移动会话：每 tick 把路径节点翻译成「朝向 + 前进键 + 跳跃键」。
@@ -79,7 +81,8 @@ public final class PathFollower {
 	 * @param partialReplans 半截路的分段次数（够不到目标、分段靠近的那种）
 	 */
 	public record Status(String phase, BlockPos target, double distance,
-			int nodeIndex, int nodeCount, int replans, int partialReplans, long planMs, int ticks) {
+			int nodeIndex, int nodeCount, int replans, int partialReplans, long planMs, int ticks,
+			FailReason fail) {
 	}
 
 	private static Session session;
@@ -114,7 +117,9 @@ public final class PathFollower {
 			return false;
 		}
 		if (!client.world.isChunkLoaded(target.pos())) {
-			LOG.warn("[path] 目标区块未加载 ({}, {}, {})",
+			// 与 PathPlanner 共用「区块级」折叠键：同一块没加载的区域，两处只出一条
+			FoldedLog.warn(LOG, "path.noload:" + PathPlanner.chunkKey(target.pos()), 5_000L,
+					TurboLog.TAG + "[path] 目标区块未加载 ({}, {}, {})",
 					target.pos().getX(), target.pos().getY(), target.pos().getZ());
 			return false;
 		}
@@ -209,20 +214,37 @@ public final class PathFollower {
 			return;
 		}
 		if (current.state == State.FOLLOWING) {
-			finish(current, State.CANCELLED, MinecraftClient.getInstance(), reason);
+			finish(current, State.CANCELLED, MinecraftClient.getInstance(), FailReason.CANCELLED, reason);
 		}
 		view = null;
 		viewIndex = 0;
 		session = null;
 	}
 
+	/**
+	 * 状态快照缓存：HUD 每帧（60 Hz）读一次，而状态只在 tick（20 Hz）里变。
+	 *
+	 * <p>用「会话 + 会话内 tick 计数」判断是否过期：同一 tick 内的多次读取直接复用，
+	 * 不必为内容完全没变的三帧各造一个 {@link Status}。终态（fade）期间 tick 不推进，
+	 * 缓存随之保持——那正是「画面停在最后状态」的期望行为。</p>
+	 */
+	private static volatile Status cachedStatus;
+	private static Session cachedStatusFor;
+	private static int cachedStatusTicks = -1;
+
 	/** 当前会话的可显示状态；没有会话时返回 {@code null}（HUD 据此不画）。 */
 	public static Status status() {
 		Session s = session;
 		if (s == null) {
+			cachedStatus = null;
+			cachedStatusFor = null;
 			return null;
 		}
-		return new Status(
+		Status cached = cachedStatus;
+		if (cached != null && cachedStatusFor == s && cachedStatusTicks == s.ticks) {
+			return cached;
+		}
+		Status built = new Status(
 				phase(s),
 				s.target.pos(),
 				s.distance,
@@ -231,7 +253,13 @@ public final class PathFollower {
 				s.replans,
 				s.partialReplans,
 				s.planMs,
-				s.ticks);
+				s.ticks,
+				s.failReason);
+		// 派生字段先写、volatile 句柄最后写：读端看到新句柄时，其余字段已经可见
+		cachedStatusFor = s;
+		cachedStatusTicks = s.ticks;
+		cachedStatus = built;
+		return built;
 	}
 
 	/** 阶段标识：给 HUD 拼翻译键用，不在这里写人类可读文本。 */
@@ -283,18 +311,18 @@ public final class PathFollower {
 		}
 		ClientPlayerEntity player = client.player;
 		if (player == null || client.world == null || client.world != s.world) {
-			finish(s, State.CANCELLED, client, "离开世界");
+			finish(s, State.CANCELLED, client, FailReason.LEFT_WORLD);
 			return;
 		}
 
 		s.ticks++;
 		if (s.ticks > s.maxTicks) {
-			finish(s, State.TIMEOUT, client, null);
+			finish(s, State.TIMEOUT, client, FailReason.TIMEOUT);
 			return;
 		}
 		// 传送 / 服务端回拉：路径前提已经不成立
 		if (posOf(player).squaredDistanceTo(s.lastPos) > TELEPORT_SQUARED) {
-			finish(s, State.CANCELLED, client, "位置突变");
+			finish(s, State.CANCELLED, client, FailReason.TELEPORT);
 			return;
 		}
 
@@ -302,8 +330,8 @@ public final class PathFollower {
 		int reserve = airReserve(s, player);
 		if (reserve > 0 && player.getAir() < reserve) {
 			int depth = Math.max(1, s.waterSurfaceY - player.getBlockY());
-			finish(s, State.GAVE_UP, client,
-					"氧气不足（水下 " + depth + " 格，余 " + player.getAir() + " tick）");
+			finish(s, State.GAVE_UP, client, FailReason.OXYGEN,
+					"水下 " + depth + " 格，余 " + player.getAir() + " tick");
 			requestSurface();
 			return;
 		}
@@ -319,7 +347,7 @@ public final class PathFollower {
 		BlockPos end = s.nodes.get(lastIndex);
 		if (s.index >= lastIndex && isArrived(player, end)) {
 			if (s.pathReached) {
-				finish(s, State.ARRIVED, client, null);
+				finish(s, State.ARRIVED, client, FailReason.ARRIVED);
 			} else {
 				// 这一段走完了，目标还没到：留下重算标记，下一 tick 以当前位置为起点算下一段。
 				// 不在这一 tick 直接算——重算要几毫秒，统一放在 tick 开头的 replan 分支里，
@@ -388,20 +416,23 @@ public final class PathFollower {
 	 * 取得本次移动的节点序列。返回 {@code null} 表示这一段完全走不了。
 	 * 半截路也会返回，由 {@link #replan} 记下来：走到头要再算下一段，不能当成到达。
 	 */
-	private static PathPlanner.Plan computePlan(MinecraftClient client, ClientPlayerEntity player, MoveTarget target) {
-		return PathPlanner.plan(client.world, player, target.pos());
+	private static PathPlanner.Attempt computePlan(MinecraftClient client, ClientPlayerEntity player, MoveTarget target) {
+		return PathPlanner.planOrReason(client.world, player, target.pos());
 	}
 
 	private static boolean replan(MinecraftClient client, Session s, ClientPlayerEntity player) {
 		long started = System.nanoTime();
-		PathPlanner.Plan plan = computePlan(client, player, s.target);
+		PathPlanner.Attempt attempt = computePlan(client, player, s.target);
 		s.planMs = (System.nanoTime() - started) / 1_000_000L;
+		PathPlanner.Plan plan = attempt.plan();
 		if (plan == null || plan.nodes().isEmpty()) {
-			finish(s, State.GAVE_UP, client, "无解");
+			// 失败原因来自规划层：区块未加载 / 超距 / 无解 / 没迈出一步，HUD 与日志都用它
+			finish(s, State.GAVE_UP, client,
+					attempt.reason() == null ? FailReason.NO_PATH : attempt.reason());
 			return false;
 		}
 		if (!plan.reached() && !acceptPartial(s, plan.nodes())) {
-			finish(s, State.GAVE_UP, client, "半截路不再前进");
+			finish(s, State.GAVE_UP, client, FailReason.PARTIAL_STUCK);
 			return false;
 		}
 		s.pathReached = plan.reached();
@@ -556,7 +587,8 @@ public final class PathFollower {
 		s.anchor = now;
 		s.stuckTicks = 0;
 		switch (PathMath.replanStep(s.replans, s.ticks - s.lastReplan)) {
-			case GIVE_UP -> finish(s, State.GAVE_UP, client, "卡住，重算 " + s.replans + " 次");
+			case GIVE_UP -> finish(s, State.GAVE_UP, client, FailReason.STUCK,
+					"重算 " + s.replans + " 次");
 			// 节流：这一轮先不重算，下个窗口再试
 			case WAIT -> {
 			}
@@ -595,28 +627,38 @@ public final class PathFollower {
 
 	// ---- 会话生命周期 ----
 
-	private static void finish(Session s, State state, MinecraftClient client, String reason) {
+	/**
+	 * 会话终止。
+	 *
+	 * <p>级别分工是本次调整的核心：{@code 到达}/{@code 中止} 属于脚本的正常控制流
+	 * （HUD 本来就在显示，玩家肉眼也看得见），降到 {@code debug}；{@code 超时}/{@code 放弃}
+	 * 是真异常，升到 {@code warn}——降级之后默认日志里剩下的就是「该看的东西」。</p>
+	 */
+	private static void finish(Session s, State state, MinecraftClient client, FailReason reason) {
+		finish(s, state, client, reason, null);
+	}
+
+	private static void finish(Session s, State state, MinecraftClient client, FailReason reason, String detail) {
 		if (s.state != State.FOLLOWING) {
 			return;
 		}
 		s.state = state;
+		s.failReason = reason;
 		s.fadeTicks = state == State.CANCELLED ? 0 : FADE_TICKS;
 		if (client != null) {
 			setForward(client, s, false);
 			setJump(client, s, false);
 		}
 		lastState = state;
-		if (state == State.ARRIVED) {
-			LOG.info("[path] 到达：{} tick，节点 {}，重算 {} 次，分段 {} 段",
+		String tail = detail == null ? "" : "，" + detail;
+		switch (state) {
+			case ARRIVED -> LOG.debug(TurboLog.TAG + "[path] 到达：{} tick，节点 {}，重算 {} 次，分段 {} 段",
 					s.ticks, s.nodes == null ? 0 : s.nodes.size(), s.replans, s.partialReplans);
-		} else if (state == State.TIMEOUT) {
-			LOG.info("[path] 超时：{} tick，节点 {}，重算 {} 次，分段 {} 段",
-					s.ticks, s.nodes == null ? 0 : s.nodes.size(), s.replans, s.partialReplans);
-		} else if (state == State.GAVE_UP) {
-			LOG.info("[path] 放弃：重算 {} 次，分段 {} 段{}",
-					s.replans, s.partialReplans, reason == null ? "" : "，原因：" + reason);
-		} else {
-			LOG.info("[path] 中止：{}", reason == null ? "未知" : reason);
+			case TIMEOUT -> LOG.warn(TurboLog.TAG + "[path] 超时：{} tick，节点 {}，重算 {} 次，分段 {} 段{}",
+					s.ticks, s.nodes == null ? 0 : s.nodes.size(), s.replans, s.partialReplans, tail);
+			case GAVE_UP -> LOG.warn(TurboLog.TAG + "[path] 放弃：{}，重算 {} 次，分段 {} 段{}",
+					reason.text(), s.replans, s.partialReplans, tail);
+			default -> LOG.debug(TurboLog.TAG + "[path] 中止：{}", detail == null ? "未知" : detail);
 		}
 		// 会话结束就不再接管视角；旧目标留在那里会让镜头继续转
 		ViewSmoother.clear("走向结束");
@@ -697,6 +739,8 @@ public final class PathFollower {
 		int sameEndCount;
 		int waterSurfaceY;
 		int surfaceSampleTick = -100;
+		/** 本次会话的终止原因，供 HUD 与远程快照显示；进行中保持 ARRIVED 占位。 */
+		FailReason failReason = FailReason.ARRIVED;
 		State state = State.FOLLOWING;
 
 		Session(MoveTarget target, World world, Vec3d startPos) {

@@ -9,6 +9,7 @@ import xyz.turbomc.client.script.action.GameActions;
 import xyz.turbomc.client.script.action.NativeRegistry;
 import xyz.turbomc.client.script.runtime.ScriptContext;
 import xyz.turbomc.client.script.runtime.ScratchCast;
+import xyz.turbomc.TurboLog;
 
 /**
  * 「走向 x y z」的入口：解析三个参数，然后交给 {@link PathFollower} 挂起执行。
@@ -91,7 +92,7 @@ public final class PathActions {
 			return;
 		}
 		warnedMalformed = true;
-		LOG.warn("[path] 「走向」的参数缺失或为空（x/y/z），本次已忽略；"
+		LOG.warn(TurboLog.TAG + "[path] 「走向」的参数缺失或为空（x/y/z），本次已忽略；"
 				+ "请用当前版本的扩展重新导出工程");
 	}
 }

@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
+import xyz.turbomc.TurboLog;
 
 /**
  * 把打包进 jar 的 TurboWarp 扩展释放到 {@code config/turbomc/}。
@@ -52,13 +53,13 @@ public final class ExtensionExporter {
 		Path target = dir.resolve(FILE_NAME);
 		try {
 			switch (exportTo(dir)) {
-				case CREATED -> LOG.info("[ext] 已释放 TurboWarp 扩展：{}", target);
-				case UPDATED -> LOG.info("[ext] TurboWarp 扩展已随模组更新：{}", target);
-				case UNCHANGED -> LOG.debug("[ext] TurboWarp 扩展无变化：{}", target);
-				case MISSING -> LOG.warn("[ext] jar 内缺少 {}，本次未释放扩展", RESOURCE);
+				case CREATED -> LOG.info(TurboLog.TAG + "[ext] 已释放 TurboWarp 扩展：{}", target);
+				case UPDATED -> LOG.info(TurboLog.TAG + "[ext] TurboWarp 扩展已随模组更新：{}", target);
+				case UNCHANGED -> LOG.debug(TurboLog.TAG + "[ext] TurboWarp 扩展无变化：{}", target);
+				case MISSING -> LOG.warn(TurboLog.TAG + "[ext] jar 内缺少 {}，本次未释放扩展", RESOURCE);
 			}
 		} catch (IOException e) {
-			LOG.warn("[ext] 释放 TurboWarp 扩展失败：{}", e.toString());
+			LOG.warn(TurboLog.TAG + "[ext] 释放 TurboWarp 扩展失败：{}", e.toString());
 		}
 	}
 

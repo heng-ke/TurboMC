@@ -111,7 +111,7 @@ TurboWarp 是本项目**唯一**的脚本编辑方式。游戏内只负责加载
 | [背包/当前界面] 中名为 [名称] 的数量 | 与上一块同一套判据；同名多叠按格累加，找不到返回 0 |
 | 点击槽位 [i] 用 [左/右] | 拿起或放下；需要界面已经打开 |
 | 快速移动槽位 [i] | 相当于 Shift+点击，容器与背包之间自动转移 |
-| 界面快照 | 当前打开界面的全部槽位（JSON）：`type`（界面类型）、`slots`（槽位总数）、`items`（非空格，含 `slot`/`id`/`count`/`damage`/`max_damage`/`custom_name`/`enchantments`/`player_slot`）。没开界面时返回 `{}` |
+| 界面快照 | 当前打开界面的全部槽位（JSON）：`type`（界面类型）、`slots`（槽位总数）、`items`（非空格，含 `slot`/`id`/`count`/`damage`/`max_damage`/`custom_name`/`enchantments`/`lore`/`custom_data`/`player_slot`）。没开界面时返回 `{}` |
 | 关闭界面 | 恢复移动与操作 |
 
 > 容器的槽位编号是固定的。以熔炉为例：`0` 输入、`1` 燃料、`2` 输出，
@@ -189,7 +189,10 @@ TurboWarp 是本项目**唯一**的脚本编辑方式。游戏内只负责加载
 
 > **背包快照**返回**裸数组**，只列非空槽位：槽位号 0–35 主背包、36–39 盔甲、40 副手，
 > 与游戏内 inventory 索引一致（**不要**用界面里的编号，那个会随打开的容器整体后移）。
-> 每项含 `slot`/`id`/`count`/`damage`/`max_damage`/`custom_name`/`enchantments`。
+> 每项含 `slot`/`id`/`count`/`damage`/`max_damage`/`custom_name`/`enchantments`/`lore`/`custom_data`。
+> `lore` 是字符串数组（描述行，去样式码，最多 16 行、每行 256 字符）；
+> `custom_data` 是对象（物品 NBT 的标量字段，数字保持数字，最多 32 键、字符串 256 字符），
+> 服务器自定义物品的同 id 多实例靠这两项区分。嵌套与列表不导出。
 >
 > **玩家快照**返回一段 JSON 文本（血量、护甲、氧气、饱食度、饱和度、经验、坐标、上一 tick 位移、
 > 朝向、游戏模式、维度、状态效果列表……），键名扁平，直接接 JSON 那批积木的
@@ -544,7 +547,7 @@ TurboWarp 是本项目**唯一**的脚本编辑方式。游戏内只负责加载
 - `entity` —— 实体列表里的每一项
   键：type, name, custom_name, uuid, distance, x, y, z, motion_x, motion_y, motion_z, health, max_health, is_baby, on_ground
 - `item` —— 背包里的物品条目（裸数组，只列非空格）
-  键：slot, id, count, damage, max_damage, custom_name, enchantments
+  键：slot, id, count, damage, max_damage, custom_name, enchantments, lore, custom_data
 - `screen` —— 当前打开的界面
   键：type, slots, items；其中 `items` 的每一项比背包条目多一个 `player_slot`
 - `gui` —— 界面控件树（打开任意界面时的按钮/输入框/滑块）

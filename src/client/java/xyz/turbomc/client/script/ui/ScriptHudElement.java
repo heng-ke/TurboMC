@@ -50,10 +50,20 @@ public final class ScriptHudElement implements HudElement {
 	/** 气泡簿记：到期删除并记住 usageId，避免「删掉即复活」（DEF-06）。 */
 	private final SpeechBubbleBook bubbles = new SpeechBubbleBook(HOLD_MS);
 
-	/** 寻路两行的缓存：内容没变就不重建 Text，避免每帧几十个临时对象。 */
+	/**
+	 * 气泡轮询间隔。
+	 *
+	 * <p>VM 侧 `__tmcSpeech` 每次调用都要遍历全部 target、构建对象数组并 {@code JSON.stringify}，
+	 * 即使没有人说话也要跑一遍。气泡停留 5 秒，66 ms（15 Hz）的抽样延迟不可感知，
+	 * 但把这份固定开销降到原来的四分之一。过期判定仍每帧跑，依赖 {@code now} 推进。</p>
+	 */
+	private static final long SPEECH_POLL_INTERVAL_MS = 66L;
+	private long lastSpeechPollAtMs;
+
+	/** 寻路两行的缓存：内容没变就不重建 Row（含宽度），避免每帧重测。 */
 	private String pathCacheKey;
-	private Text pathLine1;
-	private Text pathLine2;
+	private Row pathRow1;
+	private Row pathRow2;
 
 	/** 气泡 JSON 的解析缓存：字符串没变就不重复解析（每帧都要取一次）。 */
 	private String cachedSpeechJson;
@@ -70,6 +80,22 @@ public final class ScriptHudElement implements HudElement {
 
 	/** 列表监视器的解析缓存：名字 → 上一次的原始 JSON 与解析结果。 */
 	private final Map<String, ListCache> listCache = new java.util.HashMap<>();
+
+	/**
+	 * 行缓存：内容 key → 已经裁剪好、量好宽度的 {@link Row}。
+	 *
+	 * <p><b>只覆盖两类</b>：监视器行（变量/列表）与气泡行。它们的文本来自 VM（纯字面量），
+	 * 不经 {@code Text.translatable}，所以**不存在语言切换后缓存不更新**的问题；
+	 * 状态行/寻路行已有各自的 key 缓存，AI 行的秒数每 100 ms 变、命中率低且涉及翻译，暂不纳入。</p>
+	 *
+	 * <p><b>为什么值得</b>：这些行每帧都要「拼字符串 → {@code trimToWidth} → {@code Text.literal}
+	 * → 量宽度」，而值 100 ms 才变一次（气泡 5 秒）。缓存命中时整条 Row 直接复用。</p>
+	 *
+	 * <p>{@code accessOrder=true} + 手动逐出：命中会刷新顺序，逐出的是最久未访问的那条。
+	 * 容量按「20 个监视器 + 20 个列表 + 6 个气泡 + 值变化的残留」留了余量。</p>
+	 */
+	private static final int ROW_CACHE_MAX = 128;
+	private final Map<String, Row> rowCache = new java.util.LinkedHashMap<>(64, 0.75f, true);
 
 	/** 列表缓存项；{@code limit} 也纳入比较，因为 HUD 的显示条数可热改。 */
 	private record ListCache(String json, int limit, ListSnapshot snapshot) {
@@ -114,7 +140,12 @@ public final class ScriptHudElement implements HudElement {
 		long now = System.currentTimeMillis();
 		// 这一段每帧都进 Rhino 读气泡与监视器，是 HUD 侧唯一的可变开销；绘制本身不算在内
 		long perf = PerfProbe.begin();
-		pollSpeech(now);
+		// 轮询按 15 Hz 抽样：VM 侧每次都要遍历全部 target + JSON.stringify，
+		// 而气泡停留 5 秒，66 ms 的延迟看不出来。过期判定仍每帧跑。
+		if (now - lastSpeechPollAtMs >= SPEECH_POLL_INTERVAL_MS) {
+			lastSpeechPollAtMs = now;
+			pollSpeech(now);
+		}
 		expire(now);
 
 		TextRenderer textRenderer = client.textRenderer;
@@ -126,8 +157,29 @@ public final class ScriptHudElement implements HudElement {
 		draw(context, textRenderer, config, rows);
 	}
 
-	/** 渲染单位：一行文字 + 颜色，背景按最宽的一行铺。 */
-	private record Row(Text text, int color) {
+	/**
+	 * 渲染单位：一行文字 + 颜色 + 预先量好的宽度。
+	 *
+	 * <p>宽度在构造时算一次：{@link TextRenderer#getWidth(Text)} 要逐字符查字形宽度，而
+	 * {@link #draw} 每帧都要求「最宽的一行」。缓存行（状态行、寻路行）因此可以跨帧复用宽度，
+	 * 不再每帧重测。字体单位宽度不受 GUI 缩放影响，缓存是安全的。</p>
+	 */
+	private record Row(Text text, int color, int width) {
+	}
+
+	/** 构造带宽度的一行；所有 Row 都走这里，避免 draw 里再逐行测量。 */
+	private static Row row(TextRenderer textRenderer, Text text, int color) {
+		return new Row(text, color, textRenderer.getWidth(text));
+	}
+
+	/** 记住一条已渲染的行，超出容量时逐出最久未访问的一条。 */
+	private void rememberRow(String key, Row row) {
+		rowCache.put(key, row);
+		while (rowCache.size() > ROW_CACHE_MAX) {
+			java.util.Iterator<String> eldest = rowCache.keySet().iterator();
+			eldest.next();
+			eldest.remove();
+		}
 	}
 
 	/**
@@ -145,7 +197,8 @@ public final class ScriptHudElement implements HudElement {
 				+ (ActionStats.peakSource() == ActionStats.Source.REMOTE ? "remote" : "local")).getString();
 		Text line = Text.translatable("hud.turbomc.action_stats",
 				ActionStats.settledTotal(), ActionStats.peakTotal(), source);
-		rows.add(new Row(Text.literal(textRenderer.trimToWidth(line.getString(), MAX_WIDTH)), 0xFF8FD3FF));
+		rows.add(row(textRenderer,
+				Text.literal(textRenderer.trimToWidth(line.getString(), MAX_WIDTH)), 0xFF8FD3FF));
 	}
 
 	private List<Row> buildRows(TextRenderer textRenderer) {
@@ -168,11 +221,11 @@ public final class ScriptHudElement implements HudElement {
 		String headerKey = engine.status() + "\u0000" + engine.hudLine() + "\u0000" + detail;
 		if (!headerKey.equals(cachedHeaderKey)) {
 			List<Row> header = new ArrayList<>(2);
-			header.add(new Row(
+			header.add(row(textRenderer,
 					Text.literal(textRenderer.trimToWidth(prefix + engine.hudLine(), MAX_WIDTH)),
 					engine.statusColor()));
 			if (!detail.isEmpty() && engine.status() != ScriptEngine.Status.REMOTE) {
-				header.add(new Row(
+				header.add(row(textRenderer,
 						Text.literal(textRenderer.trimToWidth(detail, MAX_WIDTH)),
 						engine.statusColor()));
 			}
@@ -191,7 +244,7 @@ public final class ScriptHudElement implements HudElement {
 			Text line = Text.translatable(
 					connected ? "hud.turbomc.remote_connected" : "hud.turbomc.remote_listening",
 					bridge.endpoint());
-			rows.add(new Row(
+			rows.add(row(textRenderer,
 					Text.literal(textRenderer.trimToWidth(
 							(connected ? "\u25CF " : "\u25CB ") + line.getString(), MAX_WIDTH)),
 					connected ? 0xFF55DDFF : 0xFF9A9A9A));
@@ -201,7 +254,8 @@ public final class ScriptHudElement implements HudElement {
 			String why = bridge.lastError();
 			Text line = Text.translatable("hud.turbomc.remote_failed");
 			String text = why.isEmpty() ? line.getString() : line.getString() + "：" + why;
-			rows.add(new Row(Text.literal(textRenderer.trimToWidth("\u2715 " + text, MAX_WIDTH)),
+			rows.add(row(textRenderer,
+					Text.literal(textRenderer.trimToWidth("\u2715 " + text, MAX_WIDTH)),
 					0xFFFF6B6B));
 		}
 
@@ -209,7 +263,7 @@ public final class ScriptHudElement implements HudElement {
 		// 常驻一行，玩家才知道该重载扩展还是换 jar（明细在日志里）
 		String extensionWarning = ExtensionHealth.warning();
 		if (!extensionWarning.isEmpty()) {
-			rows.add(new Row(Text.literal(textRenderer.trimToWidth(
+			rows.add(row(textRenderer, Text.literal(textRenderer.trimToWidth(
 					"\u26A0 " + extensionWarning, MAX_WIDTH)), 0xFFFF6B6B));
 		}
 
@@ -217,7 +271,7 @@ public final class ScriptHudElement implements HudElement {
 		// 停留时长可热改：每次渲染同步一次，设置界面改完不必重启
 		bubbles.setHoldMs(config.hudBubbleHoldMsValue());
 		if (config.showPathHud) {
-			addPathRows(rows);
+			addPathRows(rows, textRenderer);
 		}
 		addMonitorRows(rows, textRenderer);
 		addAiRows(rows, textRenderer);
@@ -227,12 +281,20 @@ public final class ScriptHudElement implements HudElement {
 		// 被挤掉的不静默丢弃，补一行「…还有 N 条」，否则会以为某个角色没说话。
 		SpeechBubbleBook.View bubbleView = bubbles.view(config.hudBubbleLimit());
 		for (SpeechBubbleBook.Bubble bubble : bubbleView.shown()) {
-			String line = bubble.name() + "：" + bubble.text();
-			String clipped = textRenderer.trimToWidth(line, MAX_WIDTH);
-			rows.add(new Row(Text.literal(clipped), bubble.think() ? 0xFFB0B0B0 : 0xFFFFFFFF));
+			// 气泡文本 5 秒内不变，按「名字 + 文本 + 是否思考」缓存整行
+			String key = "b\u0000" + bubble.name() + '\u0000' + bubble.text() + '\u0000' + bubble.think();
+			Row cached = rowCache.get(key);
+			if (cached == null) {
+				String line = bubble.name() + "：" + bubble.text();
+				cached = row(textRenderer, Text.literal(textRenderer.trimToWidth(line, MAX_WIDTH)),
+						bubble.think() ? 0xFFB0B0B0 : 0xFFFFFFFF);
+				rememberRow(key, cached);
+			}
+			rows.add(cached);
 		}
 		if (bubbleView.hidden() > 0) {
-			rows.add(new Row(Text.translatable("hud.turbomc.bubbles_more", bubbleView.hidden()), 0xFF9E9E9E));
+			rows.add(row(textRenderer,
+					Text.translatable("hud.turbomc.bubbles_more", bubbleView.hidden()), 0xFF9E9E9E));
 		}
 		return rows;
 	}
@@ -273,12 +335,29 @@ public final class ScriptHudElement implements HudElement {
 			if (entry.kind() == MonitorStore.Kind.LIST) {
 				ListSnapshot snapshot = cachedMonitorLists.get(name);
 				if (snapshot != null) {
-					rows.add(new Row(listRow(textRenderer, name, snapshot), 0xFFFFD54F));
+					// 列表行要拼头/尾/项目三段并两次量宽，按快照内容缓存最划算
+					String key = "l\u0000" + name + '\u0000' + snapshot.items() + '\u0000'
+							+ snapshot.total() + '\u0000' + snapshot.truncated();
+					Row cached = rowCache.get(key);
+					if (cached == null) {
+						cached = row(textRenderer, listRow(textRenderer, name, snapshot), 0xFFFFD54F);
+						rememberRow(key, cached);
+					}
+					rows.add(cached);
 				}
 				continue;
 			}
-			String text = name + " = " + cachedMonitorVars.getOrDefault(name, "");
-			rows.add(new Row(Text.literal(textRenderer.trimToWidth(text, MAX_WIDTH)), 0xFFFFD54F));
+			// 变量值 100 ms 才刷一次，同一值的多帧直接复用整行
+			String value = cachedMonitorVars.getOrDefault(name, "");
+			String key = "v\u0000" + name + '\u0000' + value;
+			Row cached = rowCache.get(key);
+			if (cached == null) {
+				String text = name + " = " + value;
+				cached = row(textRenderer,
+						Text.literal(textRenderer.trimToWidth(text, MAX_WIDTH)), 0xFFFFD54F);
+				rememberRow(key, cached);
+			}
+			rows.add(cached);
 		}
 	}
 
@@ -365,7 +444,8 @@ public final class ScriptHudElement implements HudElement {
 
 	/** 统一按 {@link #MAX_WIDTH} 裁剪：行太宽会把整个 HUD 底板撑出屏幕。 */
 	private void addAiRow(List<Row> rows, TextRenderer textRenderer, Text text, int color) {
-		rows.add(new Row(Text.literal(textRenderer.trimToWidth(text.getString(), MAX_WIDTH)), color));
+		rows.add(row(textRenderer,
+				Text.literal(textRenderer.trimToWidth(text.getString(), MAX_WIDTH)), color));
 	}
 
 	/** 按码点截断，避免把 emoji 的代理对切成半个。 */
@@ -454,46 +534,55 @@ public final class ScriptHudElement implements HudElement {
 	 * <p>内容变化才重建 {@link Text}：距离每 tick 都在变，但取到 0.1 格后大约每 5 tick 才变一次，
 	 * 中间这些帧直接复用同一对对象。</p>
 	 */
-	private void addPathRows(List<Row> rows) {
+	private void addPathRows(List<Row> rows, TextRenderer textRenderer) {
 		PathFollower.Status status = PathFollower.status();
 		if (status == null) {
 			pathCacheKey = null;
 			return;
 		}
-		String key = status.phase() + '|' + status.target() + '|'
+		// key 里用 asLong 而不是目标坐标的 toString：每帧都在拼这个 key，
+		// toString 会新建一个 "(x, y, z)" 字符串，纯属白白分配
+		String key = status.phase() + '|' + status.fail().id() + '|' + status.target().asLong() + '|'
 				+ status.nodeIndex() + '/' + status.nodeCount() + '|'
 				+ status.replans() + '|' + status.partialReplans() + '|' + status.planMs() + '|'
 				+ Math.round(status.distance() * 10.0);
 		if (!key.equals(pathCacheKey)) {
 			pathCacheKey = key;
-			pathLine1 = Text.translatable("hud.turbomc.path.distance",
+			int color = switch (status.phase()) {
+				case "follow", "turning", "planning" -> 0xFF55FFFF;
+				case "arrived" -> 0xFF55FF55;
+				default -> 0xFFFFAA55;
+			};
+			Text line1 = Text.translatable("hud.turbomc.path.distance",
 					String.format("%.1f", status.distance()),
 					status.target().getX(), status.target().getY(), status.target().getZ());
 			Text phase = Text.translatable("hud.turbomc.path.phase." + status.phase());
-			pathLine2 = status.nodeCount() == 0
-					? Text.translatable("hud.turbomc.path.planning")
-					: status.partialReplans() > 0
-							// 分段过：多显示「分段 N」，否则看不出「重算 0」其实已经走了好几段
-							? Text.translatable("hud.turbomc.path.progress.partial",
-									status.nodeIndex(), status.nodeCount(), status.replans(),
-									status.partialReplans(), status.planMs(), phase)
-							: Text.translatable("hud.turbomc.path.progress",
-									status.nodeIndex(), status.nodeCount(), status.replans(),
-									status.planMs(), phase);
+			// 失败态第二行换成原因：日志已降为 debug，「为什么没走成」只能靠这里交代
+			boolean failed = "gave_up".equals(status.phase()) || "timeout".equals(status.phase());
+			Text line2 = failed
+					? Text.translatable("hud.turbomc.path.fail",
+							Text.translatable("hud.turbomc.path.fail." + status.fail().id()), phase)
+					: status.nodeCount() == 0
+							? Text.translatable("hud.turbomc.path.planning")
+							: status.partialReplans() > 0
+									// 分段过：多显示「分段 N」，否则看不出「重算 0」其实已经走了好几段
+									? Text.translatable("hud.turbomc.path.progress.partial",
+											status.nodeIndex(), status.nodeCount(), status.replans(),
+											status.partialReplans(), status.planMs(), phase)
+									: Text.translatable("hud.turbomc.path.progress",
+											status.nodeIndex(), status.nodeCount(), status.replans(),
+											status.planMs(), phase);
+			pathRow1 = row(textRenderer, line1, color);
+			pathRow2 = row(textRenderer, line2, color);
 		}
-		int color = switch (status.phase()) {
-			case "follow", "turning", "planning" -> 0xFF55FFFF;
-			case "arrived" -> 0xFF55FF55;
-			default -> 0xFFFFAA55;
-		};
-		rows.add(new Row(pathLine1, color));
-		rows.add(new Row(pathLine2, color));
+		rows.add(pathRow1);
+		rows.add(pathRow2);
 	}
 
 	private void draw(DrawContext context, TextRenderer textRenderer, TurboMCConfig config, List<Row> rows) {
 		int widest = 0;
 		for (Row row : rows) {
-			widest = Math.max(widest, textRenderer.getWidth(row.text()));
+			widest = Math.max(widest, row.width());
 		}
 		int boxWidth = widest + PADDING * 2;
 		int boxHeight = rows.size() * LINE_HEIGHT + PADDING * 2;

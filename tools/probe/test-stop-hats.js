@@ -202,16 +202,16 @@ setTimeout(() => {
 		below: 'minecraft:dirt', mining: {active: true, progress: 33},
 		mouse: {left: true, right: false, middle: false}, ping: 42,
 		inv: [
-			{slot: 0, id: 'minecraft:stone', count: 64, damage: 0, max_damage: 0, custom_name: '', enchantments: {}},
-			{slot: 1, id: 'minecraft:diamond_pickaxe', count: 1, damage: 10, max_damage: 1561, custom_name: '', enchantments: {}},
+			{slot: 0, id: 'minecraft:stone', count: 64, damage: 0, max_damage: 0, custom_name: '', enchantments: {}, lore: [], custom_data: {}},
+			{slot: 1, id: 'minecraft:diamond_pickaxe', count: 1, damage: 10, max_damage: 1561, custom_name: '', enchantments: {}, lore: [], custom_data: {}},
 			// 同 id 但命名不同：按 id 查只能拿到 slot 1 那把，按名字才分得出「备用镐」
-			{slot: 5, id: 'minecraft:diamond_pickaxe', count: 2, damage: 0, max_damage: 1561, custom_name: '备用镐', enchantments: {}}
+			{slot: 5, id: 'minecraft:diamond_pickaxe', count: 2, damage: 0, max_damage: 1561, custom_name: '备用镐', enchantments: {}, lore: [], custom_data: {}}
 		],
 		ui: {
 			type: 'minecraft:chest', slots: 63, items: [
-				{slot: 0, id: 'minecraft:stone', count: 32, damage: 0, max_damage: 0, custom_name: '', enchantments: {}, player_slot: false},
-				{slot: 3, id: 'minecraft:coal', count: 16, damage: 0, max_damage: 0, custom_name: '燃料', enchantments: {}, player_slot: false},
-				{slot: 27, id: 'minecraft:apple', count: 3, damage: 0, max_damage: 0, custom_name: '', enchantments: {}, player_slot: true}
+				{slot: 0, id: 'minecraft:stone', count: 32, damage: 0, max_damage: 0, custom_name: '', enchantments: {}, lore: [], custom_data: {}, player_slot: false},
+				{slot: 3, id: 'minecraft:coal', count: 16, damage: 0, max_damage: 0, custom_name: '燃料', enchantments: {}, lore: [], custom_data: {}, player_slot: false},
+				{slot: 27, id: 'minecraft:apple', count: 3, damage: 0, max_damage: 0, custom_name: '', enchantments: {}, lore: [], custom_data: {}, player_slot: true}
 			]
 		},
 		me: {name: 'Steve', uuid: 'u-1', health: 20, max_health: 20},

@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import xyz.turbomc.client.config.TurboMCConfig;
 
 import static xyz.turbomc.client.script.render.LineBox.edge;
+import xyz.turbomc.TurboLog;
 
 /**
  * 「画框」积木的显示层：保存最近若干次调用的范围，并在每帧把它们画成线框。
@@ -107,7 +108,7 @@ public final class FrameOverlay {
 			consecutiveFailures++;
 			retryAfterNanos = now + RETRY_COOLDOWN_NANOS;
 			if (consecutiveFailures <= MAX_LOGGED_FAILURES) {
-				LOG.error("[frame] 画框渲染失败（连续第 {} 次），{} 秒后重试: {}",
+				LOG.error(TurboLog.TAG + "[frame] 画框渲染失败（连续第 {} 次），{} 秒后重试: {}",
 						consecutiveFailures, RETRY_COOLDOWN_NANOS / 1_000_000_000L, e.toString());
 			}
 		}

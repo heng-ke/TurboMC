@@ -148,6 +148,34 @@ class SnapshotJsonTest {
 	}
 
 	@Test
+	@DisplayName("物品条目：lore 为字符串数组、custom_data 标量保类型；旧构造点键仍在且为空")
+	void itemLoreAndCustomData() {
+		JsonObject item = JsonParser.parseString(JsonText.stringify(Snapshots.inventoryArray(List.of(
+				new Snapshots.Item(0, "minecraft:diamond_sword", 1, 0, 1561, "神剑",
+						Map.of("minecraft:sharpness", 5),
+						List.of("等级 10", "伤害 +7", "他说\"你好\"\n第二行"),
+						Map.of("id", "LEGENDARY", "level", 12.0))))))
+				.getAsJsonArray().get(0).getAsJsonObject();
+
+		JsonArray lore = item.getAsJsonArray("lore");
+		assertEquals(3, lore.size(), "裸数组才能直接喂 json.length / array_map_field");
+		assertEquals("等级 10", lore.get(0).getAsString());
+		assertEquals("他说\"你好\"\n第二行", lore.get(2).getAsString(), "引号与换行必须转义后还原");
+
+		JsonObject data = item.getAsJsonObject("custom_data");
+		assertEquals("LEGENDARY", data.get("id").getAsString());
+		assertTrue(data.get("level").isJsonPrimitive());
+		assertEquals(12, data.get("level").getAsInt(), "数字保持数字，脚本才能直接比较大小");
+
+		// 旧构造点：没有新数据时键仍然存在，值为空数组/空对象，脚本不必先判断
+		JsonObject plain = JsonParser.parseString(JsonText.stringify(Snapshots.inventoryArray(List.of(
+				new Snapshots.Item(1, "minecraft:stone", 1, 0, 0, "", Map.of())))))
+				.getAsJsonArray().get(0).getAsJsonObject();
+		assertTrue(plain.getAsJsonArray("lore").isEmpty());
+		assertTrue(plain.getAsJsonObject("custom_data").isEmpty());
+	}
+
+	@Test
 	@DisplayName("界面快照：带 type/slots，玩家格有 player_slot 标记")
 	void screenShape() {
 		JsonObject json = parseObject(JsonText.stringify(Snapshots.screenObject("minecraft:generic_9x3", 63, List.of(

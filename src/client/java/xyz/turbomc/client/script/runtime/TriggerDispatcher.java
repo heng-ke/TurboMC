@@ -5,6 +5,7 @@ import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.CreativeInventoryScreen;
 import net.minecraft.client.gui.screen.ingame.InventoryScreen;
 import net.minecraft.client.gui.screen.ingame.ScreenHandlerProvider;
+import net.minecraft.client.util.InputUtil;
 import xyz.turbomc.client.config.TurboMCConfig;
 import xyz.turbomc.client.script.ScriptEngine;
 import xyz.turbomc.client.script.action.GameActions;
@@ -66,10 +67,18 @@ public final class TriggerDispatcher {
 	}
 
 	private void dispatchKeys(MinecraftClient client, boolean allowFire) {
-		for (String key : ScriptEngine.get().triggerKeys()) {
-			boolean down = "any".equalsIgnoreCase(key)
-					? InputKeys.anyDown(client)
-					: InputKeys.isDown(client, key);
+		for (ScriptEngine.TriggerKey trigger : ScriptEngine.get().resolvedTriggerKeys()) {
+			String key = trigger.name();
+			boolean down;
+			if (trigger.code() == ScriptEngine.ANY_KEY_CODE) {
+				down = InputKeys.anyDown(client);
+			} else if (trigger.code() == ScriptEngine.UNKNOWN_KEY_CODE) {
+				// 仍然走完整解析：只为让它触发一次「无法识别的键名」警告
+				down = InputKeys.isDown(client, key);
+			} else {
+				// 键码在启动时已解析好，这里只做一次 GLFW 查询
+				down = InputUtil.isKeyPressed(client.getWindow(), trigger.code());
+			}
 			boolean wasDown = keyStates.getOrDefault(key, false);
 			if (allowFire && down && !wasDown) {
 				// 按键过滤交给 VM：startHats 按 KEY_OPTION 字段精确匹配，

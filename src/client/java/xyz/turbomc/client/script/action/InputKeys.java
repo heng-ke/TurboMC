@@ -5,10 +5,10 @@ import net.minecraft.client.util.InputUtil;
 import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import xyz.turbomc.client.script.runtime.FoldedLog;
 
-import java.util.HashSet;
 import java.util.Locale;
-import java.util.Set;
+import xyz.turbomc.TurboLog;
 
 /**
  * Scratch 按键名 ↔ Minecraft 按键的翻译与按下检测。
@@ -19,12 +19,24 @@ import java.util.Set;
  */
 public final class InputKeys {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
-	/** 已警告过的键名，避免每 tick 刷屏。 */
-	private static final Set<String> WARNED = new HashSet<>();
 	/** 「任意键」的短时缓存：同一次 tick 内的多次查询不必重复扫 300 多个键。 */
 	private static final long ANY_CACHE_NANOS = 8_000_000L;
 	private static long anyCachedAt;
 	private static boolean anyCached;
+
+	/**
+	 * 键名 → 按键的解析缓存。
+	 *
+	 * <p><b>为什么要缓存</b>：触发键表来自工程、运行期不变，而边沿检测每 tick 都会对
+	 * 每个键调一次 {@link #resolve()}。缓存前，每个键每 tick 都要 {@code trim + toLowerCase}
+	 * 并走一次 {@code InputUtil.fromTranslationKey}；一个绑了 10 个键的工程就是每秒 600 次
+	 * 完全相同的解析。</p>
+	 *
+	 * <p>键名空间由工程决定（十几到几十个），上限只为挡住「脚本传入任意字符串」把表撑大。
+	 * 只在主线程访问（tick 与动作执行都在主线程），不需要并发容器。</p>
+	 */
+	private static final java.util.Map<String, InputUtil.Key> RESOLVED = new java.util.HashMap<>();
+	private static final int RESOLVE_CACHE_MAX = 256;
 
 	private InputKeys() {
 	}
@@ -40,6 +52,19 @@ public final class InputKeys {
 		if (key.isEmpty() || "any".equals(key)) {
 			return InputUtil.UNKNOWN_KEY;
 		}
+		InputUtil.Key cached = RESOLVED.get(key);
+		if (cached != null) {
+			return cached;
+		}
+		InputUtil.Key resolved = resolveUncached(key);
+		if (RESOLVED.size() < RESOLVE_CACHE_MAX) {
+			RESOLVED.put(key, resolved);
+		}
+		return resolved;
+	}
+
+	/** 真正做映射的部分；入参已规范化。 */
+	private static InputUtil.Key resolveUncached(String key) {
 		String translationKey = switch (key) {
 			case "space" -> "key.keyboard.space";
 			case "enter", "return" -> "key.keyboard.enter";
@@ -56,9 +81,10 @@ public final class InputKeys {
 	public static boolean isDown(MinecraftClient client, String scratchName) {
 		InputUtil.Key key = resolve(scratchName);
 		if (key == InputUtil.UNKNOWN_KEY) {
-			if (scratchName != null && !"any".equalsIgnoreCase(scratchName.trim())
-					&& WARNED.add(scratchName)) {
-				LOG.warn("[script] 无法识别的按键名 \"{}\"，「按下 [键]?」将恒为假", scratchName);
+			if (scratchName != null && !"any".equalsIgnoreCase(scratchName.trim())) {
+				// 「按下 [键]?」每 tick 求值：键名写错就会每 tick 一条，必须按名字只提示一次
+				FoldedLog.once(LOG, "input.key:" + scratchName,
+						TurboLog.TAG + "[script] 无法识别的按键名 \"{}\"，「按下 [键]?」将恒为假", scratchName);
 			}
 			return false;
 		}
@@ -154,17 +180,15 @@ public final class InputKeys {
 			return anyMouseDown(client);
 		}
 		if (scratchName == null || scratchName.isBlank()) {
-			if (WARNED.add("mouse:<empty>")) {
-				LOG.warn("[script] 鼠标积木没拿到按钮名（参数为空），判断恒为假；"
-						+ "若本意是「任意键」请显式选 any");
-			}
+			FoldedLog.once(LOG, "input.mouse:<empty>",
+					TurboLog.TAG + "[script] 鼠标积木没拿到按钮名（参数为空），判断恒为假；"
+							+ "若本意是「任意键」请显式选 any");
 			return false;
 		}
 		int button = mouseButton(scratchName);
 		if (button < 0) {
-			if (WARNED.add("mouse:" + scratchName)) {
-				LOG.warn("[script] 无法识别的鼠标键名 \"{}\"，鼠标判断将恒为假", scratchName);
-			}
+			FoldedLog.once(LOG, "input.mouse:" + scratchName,
+					TurboLog.TAG + "[script] 无法识别的鼠标键名 \"{}\"，鼠标判断将恒为假", scratchName);
 			return false;
 		}
 		return isMouseDown(client, button);
