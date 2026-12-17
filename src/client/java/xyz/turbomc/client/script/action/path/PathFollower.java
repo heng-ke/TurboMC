@@ -140,7 +140,7 @@ public final class PathFollower {
 		return lastState != State.IDLE && lastState != State.FOLLOWING;
 	}
 
-	/** 最近一次走向状态（running/arrived/gave_up/timeout/cancelled，IDLE 为空串），全局最后状态而非按线程归属（见 BACKLOG X-46）。 */
+	/** 最近一次走向状态（running/arrived/gave_up/timeout/cancelled，IDLE 为空串），全局最后状态而非按线程归属。 */
 	public static String lastResult() {
 		return resultOf(lastState);
 	}

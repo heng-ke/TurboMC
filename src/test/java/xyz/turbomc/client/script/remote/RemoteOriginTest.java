@@ -9,7 +9,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** RemoteProtocol.originAllowed 单测：精确/端口通配两种规则及边界逐条钉住；不引用 TurboMCConfig（静态初始化需 FabricLoader，见 BACKLOG X-38）。 */
+/** RemoteProtocol.originAllowed 单测：精确/端口通配两种规则及边界逐条钉住；不引用 TurboMCConfig（静态初始化需 FabricLoader）。 */
 class RemoteOriginTest {
 
 	@Test

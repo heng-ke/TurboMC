@@ -9,9 +9,7 @@ Fabric 1.21.11 客户端模组：用 Scratch 积木描述自动化行为，在 M
 
 **核心设计决策**：脚本的编写与修改完全交给 TurboWarp，游戏内只负责「加载 sb3 并运行」。
 
-这条决策决定了后面所有结构。早期版本曾在游戏内实现过一套可写编辑器（积木树、参数控件、
-自定义积木管理，约 6000 行），后来整体移除——TurboWarp 的编辑体验远强于自建，而维护
-两套积木定义（扩展一份、界面一份）的成本是持续的。
+游戏内不提供积木编辑，避免维护两套积木定义（扩展一份、界面一份）的持续成本。
 
 ## 二、数据流
 
@@ -43,8 +41,7 @@ TurboWarp  ──导出──▶  .sb3  ──投放──▶  config/turbomc/im
 ```
 
 **运行路径没有任何序列化。** 启用的包就是 sb3 里那份 project.json，直接
-`loadProject`。这样「看到什么」和「跑什么」永远一致——早期版本用中间格式往返，
-曾出现 `wait 20` 被当成 20 秒、`chat` 的消息被静默清空这类只有真机才暴露的问题。
+`loadProject`，保证「看到什么」和「跑什么」一致，也避免中间格式往返带来的语义偏差。
 
 **两个目录的分工（不要合并）**：`imports/` 是用户写入区，`packages/` 是运行副本区。
 编辑时保存的目标文件不是瞬间写完的；若让它直接写 `packages/`，游戏恰在此刻
@@ -63,7 +60,7 @@ TurboWarp  ──导出──▶  .sb3  ──投放──▶  config/turbomc/im
 已复制而 `added==0`、跳过重扫，同时把这次变化永久消费掉，表现为「一个客户端有、另一个
 没有」。`index.json` 用「临时文件 + `ATOMIC_MOVE`」写入，避免并发写出现半截 JSON，
 进而触发「解析失败 → 无启用 → 自动接管第一个包」的状态漂移；这只防「写坏」，不防两端
-以过期内存状态互相覆盖 `active`（该残余已决定不修，见 `BACKLOG.md` X-49）。
+以过期内存状态互相覆盖 `active`（已知限制，不处理）。
 
 ## 三、包级开关是互斥的
 
@@ -167,7 +164,7 @@ src/client/java/xyz/turbomc/client/
 
 ```
 turbowarp/src/
-├── blocks.data.js             93 块积木、26 个菜单、15 个分组标题、每块的占位方法体
+├── blocks.data.js             118 块积木、32 个菜单、17 个分组标题、每块的占位方法体
 ├── items.data.js              1505 条物品（注册名|中文名|英文名）
 ├── blockids.data.js           1168 条方块（同格式；方块表 ≠ 物品表，见 §26）
 ├── remote-client.js           远程桥客户端：连接面板、__tmc、快照缓存、帽子匹配（见 §7.7）
@@ -248,9 +245,9 @@ VM 不报错，只是无限执行同一批积木，堆涨到数 GB（实测 7.9 
 
 ### 6. opcode 映射必须一对一
 
-`Sb3Mapping.TYPES` 里一个内部类型只能对应一个 opcode。曾经把
-`data_changevariableby` 和 `data_setvariableto` 都映射到 `data.set`，结果
-「将 i 增加 1」在查看器里显示成「将 i 设为 1」。这类错误不报错，只是语义悄悄偏移。
+`Sb3Mapping.TYPES` 里一个内部类型只能对应一个 opcode。若把 `data_changevariableby` 和
+`data_setvariableto` 都映射到 `data.set`，「将 i 增加 1」会在查看器里显示成「将 i 设为 1」，
+这类错误不报错，只是语义悄悄偏移。
 
 ### 6.1 扩展积木的参数顺序由 `argOrder` 固定，不跟界面语言走
 
@@ -272,11 +269,6 @@ VM 不报错，只是无限执行同一批积木，堆涨到数 GB（实测 7.9 
   名字与顺序由 `tools/build-mapping-report.js` 在构建期比对：中文文案 ↔ `arguments` ↔
   `Blocks.java` 的模板占位符与 `BlockParam` 名，四项必须逐字一致。
 
-> 它已经抓到过一次真实漂移：查看器给 `action.break_wait` 登记了 `TICKS` 参数，
-> 而扩展里的 `breakWait` 早已无参数（上限由宿主侧固定）。运行路径一直是对的，
-> 错的是查看器多显示了一个不存在的参数。
->
-> 加校验时又抓出一次：16 块 JSON 积木中英占位符顺序不同，英文环境下参数全错位。
 
 #### 6.1.1 菜单参数在 sb3 里是「输入 + 影子菜单块」，不是字段
 
@@ -299,29 +291,23 @@ JS 侧必须返回**数组**而不是计数，否则永远显示 0。
 
 ### 6.2 合并积木：旧 opcode 已删除，旧工程不再兼容
 
-把「同一对象的多个字段」合成一块下拉（坐标三轴、最近实体的距离/坐标/名称），
-面板从 101 块降到 86 块。**这是有代价的**：sb3 里存的是 opcode，删掉旧 opcode
-就等于删掉旧工程里那块积木。
+把「同一对象的多个字段」合成一块下拉（坐标三轴、最近实体的距离/坐标/名称、玩家读数等）。
+**这是有代价的**：sb3 里存的是 opcode，删掉旧 opcode 就等于删掉旧工程里那块积木。
+已硬删的旧 opcode 包括坐标/准星/最近实体/手持物品/槽位字段、`health` / `food` / `xpLevel` /
+`selectedSlot` / `dimension` / `ping` / `pos`，以及 `look` / `lookSmooth` / `lastChat` /
+`triggerChat` / `itemCount` / `firstSlotOf` 等合并前身；它们分别并入 `pos` / `aimPos` /
+`nearestEntityField` / `heldItemField` / `slotField` / `playerField` / `turnView` /
+`chatSource` / `inventoryQuery`。
 
-2026-11-19 的决定是硬删 15 块：`posX/posY/posZ`、`aimX/aimY/aimZ`、
-`nearestEntity` 与它的 `X/Y/Z/name`、`heldItem/heldDurability`、`slotItem/slotAmount`。
+**布尔类没有并入 `playerField`**：`onGround` / `inWater` / `inLava` / `inventoryFull` 是六边形，
+合并成 reporter 就再也放不进条件槽，这是语法层约束，不是取舍。字段的 `value` 用**长名**（与
+玩家 JSON 快照的键一致），远程快照那套短名（`hp` / `dim` / `slot` / `xpLevel`）在积木的
+`read` 里换算。
 
-2026-11-27 又硬删 7 块：`health` / `food` / `xpLevel` / `selectedSlot` / `dimension` /
-`ping` / `pos`，全部并入 `playerField`（「玩家的 [字段]」，14 项下拉）。判断依据与上一次
-相同——都是「同一对象、读一次状态」的字段。**布尔类没有并入**：`onGround` / `inWater` /
-`inLava` / `inventoryFull` 是六边形，合并成 reporter 就再也放不进条件槽，这是语法层约束，
-不是取舍。字段的 `value` 用**长名**（与玩家 JSON 快照的键一致），远程快照那套短名
-（`hp` / `dim` / `slot` / `xpLevel`）在积木的 `read` 里换算。
-
-同日第二批（4 合 2、2 合 1）：`look`/`lookSmooth` → `turnView`/`turnViewSmooth`（带
-「绝对 / 增量」模式，增量即用户要的「转动视角 Δ」）；`lastChat`/`triggerChat` →
-`chatSource`；`itemCount`/`firstSlotOf` → `inventoryQuery`。
-
-最后一项**不是简单的字段合并**：`firstSlotOf` 查的是当前打开的界面（`ScreenHandler`），
-`itemCount` 查的是玩家背包（`PlayerInventory`）——两者是两套槽位，直接合并会产出
-「背包中 [物品] 的首个槽位」这种错误语义。因此 `inventoryQuery` 多了 `RANGE`
-（背包 / 当前界面）参数，四种组合都成立。这类「看似同族、实则不同对象」的合并值得
-在动手前先读实现，而不是只看积木文案。
+`inventoryQuery` 不是简单的字段合并：`firstSlotOf` 查的是当前打开的界面（`ScreenHandler`），
+`itemCount` 查的是玩家背包（`PlayerInventory`）——两者是两套槽位，直接合并会产出错误语义。
+因此它多了 `RANGE`（背包 / 当前界面）参数，四种组合都成立。这类「看似同族、实则不同对象」
+的合并要在动手前先读实现，而不是只看积木文案。
 
 **失效形态比报错更隐蔽**——实测（`vmSmoke -PvmProject=<旧工程的 project.json>`）：
 未知 opcode 被静默跳过，工程照常载入、脚本照常往下跑、`未映射` 计数仍为 0，
@@ -399,19 +385,17 @@ scratch-vm 的 `installTargets` **不读**工程里的 `extensions` 数组，它
 同一帧读到的仍是旧值。脚本里每次点击后要等一 tick 再读状态。
 槽位编号与其余时序细节见 [CONTAINER.md](CONTAINER.md)。
 
-### 9. 按键没有脚本归属，`hold` 改为幂等
+### 9. 按键没有脚本归属，`hold` 是幂等的
 
 `ScriptContext.currentInstance()` 目前恒返回 `null`——scratch-vm 里没有稳定的脚本句柄
 可以传出来（线程 id 会复用）。因此按键表不记「谁按的」，只记「这个键要按住多久」。
 
-早期实现用引用计数（每次按下 `+1`、每次松开 `-1`），但归属不明时根本无法保证
-「N 次按下配 N 次松开」：`重复执行 { 按下 W }` 会在一秒内累积二十次引用，
-而「松开 W」只抵消一次，键就再也抬不起来。现在 `ScriptKeys.hold` 是**幂等**的：
-重复按下只延长到期时间，一次松开即抬起；「一直按住」不会被后续点按降级成限时。
+归属不明时引用计数无法保证「N 次按下配 N 次松开」（`重复执行 { 按下 W }` 会持续累积引用，
+而「松开 W」只抵消一次）。因此 `ScriptKeys.hold` 是**幂等**的：重复按下只延长到期时间，
+一次松开即抬起；「一直按住」不会被后续点按降级成限时。
 
-代价与取舍：两个脚本同时按同一个键只算一次，其中一个松开仍会抬键。这是可接受的——
-旧实现同样分不清归属，却多了一个会无限增长的计数器。真正兜底的是引擎停止/切换工程时的
-`releaseEveryKey()`。要做按脚本精确回收，得先让 JS 侧把线程标识带进桥。
+代价与取舍：两个脚本同时按同一个键只算一次，其中一个松开仍会抬键。真正兜底的是引擎
+停止/切换工程时的 `releaseEveryKey()`。要做按脚本精确回收，得先让 JS 侧把线程标识带进桥。
 
 ### 9.1 后台挖矿：原版路径无解，由 `HeldAttackDriver` 接管
 
@@ -491,7 +475,7 @@ TurboWarp 扩展的 opcode 由「扩展 id + 下划线 + 积木名」组成，�
 形态，而 `stripSender` 只认 `<名字> `，所以短消息在该通道不再被判为回声。触发条件需
 三者同时成立——开了 `chatFromServerMessages`、代理服消息带名字前缀、脚本发的是短句；
 默认配置下这个通道是关的。修法（词边界匹配）要额外处理 CJK 边界（汉字也是字母，
-`你好` 在 `你好啊` 中不构成边界），收益低于风险，决定保持现状，见 BACKLOG X-51。
+`你好` 在 `你好啊` 中不构成边界），这是有意的取舍。
 
 **发送者门**：`CHAT` 通道只在 `sender == null || isSelf(sender)` 时才做回声判定——
 别人的消息哪怕包含脚本刚发的内容也不该被吞。`sender` 为空的通道（代理转发、无档案）
@@ -528,7 +512,7 @@ TurboWarp 扩展的 opcode 由「扩展 id + 下划线 + 积木名」组成，�
 寻路本身复用原版僵尸的 A\*，但**只复用"找路"**：`MoveControl` 是给 `MobEntity` 直接写移动向量的，
 玩家没有，位移只能靠按键。细节与选型见 [PATHFINDING.md](PATHFINDING.md)。
 
-**「上次走向 [结果]？」是判断型积木**（2026-11-29）：`world.last_move_result` 把下拉值与该次走向的
+**「上次走向 [结果]？」是判断型积木**：`world.last_move_result` 把下拉值与该次走向的
 状态比对，返回布尔。做成判断而不是返回状态字符串，是为了让作者直接放进「如果」，不必记
 `arrived` / `gave_up` 这类拼写，拼错也不会静默为假（菜单只能选不能打）。
 
@@ -539,12 +523,12 @@ TurboWarp 扩展的 opcode 由「扩展 id + 下划线 + 积木名」组成，�
   锁住「Java 返回值 ↔ `blocks.data.js` 的 `moveResult` 菜单 value」逐字一致——两边改名不同步
   会让积木静默恒假。
 - **语义边界**：读的是全局 `lastState`，不是「我这条线程」的结果。A 被 B 抢占、B 到达后，
-  A 读到的也是 `arrived`。这与「走向」的无条件抢占语义一致（X-44）；要精确归属需会话表
-  （X-46 已否决）。快照里同时带 `path.target`，多线程下作者可自行核对目标。
+  A 读到的也是 `arrived`。这与「走向」的无条件抢占语义一致；要精确归属需要会话表。
+  快照里同时带 `path.target`，多线程下作者可自行核对目标。
 - **远程模式必须与游戏内一致**：`SnapshotPublisher` 输出 `path: {result, target}`，
   `read` 从快照取值；返回空串会让调试环境出现只在调试时有的假缺陷。
 
-**走向之间是「无条件抢占」，这是设计而非缺陷**（2026-11-29 定性，D1）。必须知道的四个事实：
+**走向之间是「无条件抢占」，这是设计而非缺陷**。必须知道的四个事实：
 
 1. **`session` / `lastState` 是静态单例**（`PathFollower.java`）。B 起走向会把 A 的会话置成
    `CANCELLED` 并立刻接管；A 看不到那次 CANCELLED——`closeSession` 写入与 `start` 覆盖之间
@@ -559,10 +543,10 @@ TurboWarp 扩展的 opcode 由「扩展 id + 下划线 + 积木名」组成，�
 4. **失败放行有三种，且都是静默的**：抢占者的终态之后、引擎中止（离世界/停全部/切包/断线）
    之后、或 A 自己的等待上限到期（约 62 秒）。第三条即使没有任何抢占也存在。
 
-配套决策（2026-11-29，均不实施）：**D2** 失败后维持「继续执行」——技术上无法区分主循环与
-临时线程，`stopThisScript()` 若误伤绿旗主循环会让整个项目停住；重试会活锁、停住等于脚本失踪。
-**D3** 不加失败上报：HUD 已完整显示到达/放弃/超时/中止且终态常驻。**D4** 不加「停止走向」：
-无条件抢占下它等价于「停止当前」。作者侧的正确用法是「走向后用「上次走向 [结果]？」自行判断」。
+**失败后维持「继续执行」**：技术上无法区分主循环与临时线程，`stopThisScript()` 若误伤绿旗
+主循环会让整个项目停住；重试会活锁、停住等于脚本失踪。**不加失败上报**：HUD 已完整显示
+到达/放弃/超时/中止且终态常驻。**不加「停止走向」**：无条件抢占下它等价于「停止当前」。
+作者侧的正确用法是「走向后用「上次走向 [结果]？」自行判断」。
 
 `TurnSession` 与 `PathFollower` **同构**（`session` / `lastState` 同为静态、`finished()` 同样折叠），
 改一处时必须评估另一处。
@@ -642,14 +626,13 @@ scratch-vm 的 `runtime.stopAll()` 只清线程并发一个事件，宿主不订
 两者都在主线程。放标题界面用空工程走一遍，进世界只剩几十毫秒（实测 331 ms → 37 ms）。
 预热失败不拖累客户端：`start()` 会再试一次，异常只让脚本暂时不可用。
 
-**预热只看总开关，不看引擎开关**（1.4.1 引入回归、本次修正）。`disableEngineOnExit` 默认开，退出世界会把
+**预热只看总开关，不看引擎开关**。`disableEngineOnExit` 默认开，退出世界会把
 `scriptEngineEnabled` 复位成 false 并写盘；预热若跟着这个开关走，下次启动在标题界面就不预热，
 玩家进世界后按 F6 才现付 `vm.init`(0.7 s) + 工程冷载(0.4 s)，全部落在渲染线程上——
 现象是「进游戏后第一次开脚本卡死约 1 秒」。
 
 判据在日志里很直接：有 `[script] VM 预热完成` 说明预热跑过；没有它而 F6 时出现
-`[perf] vm.init 单次 700 ms`，就是冷启动落在了游戏内。1.4.1–1.4.5 的日志都是后者，
-1.4.0 及更早每天首次启动都有前者。
+`[perf] vm.init 单次 700 ms`，就是冷启动落在了游戏内。
 
 代价转移到启动阶段（游戏本来在加载资源，几乎无感）；这是刻意的交换，别为了省 0.6 秒改回去。
 
@@ -750,8 +733,7 @@ if (pushed && needle !== null) { pushed.tmcChat = needle; }
 
 两个聊天监听器入口各留了一次 `isOnThread()` 断言：将来上游改了这条路径、或别的模组手工
 重放事件，日志会先露头，而不是变成「帽子偶尔丢一次」这种查不出来的现象。
-曾经有一份审计把聊天回调判成网络线程，进而建议改成「入队 + 主线程派发」——那会白白延后
-一个 tick 并引入丢消息，不要照着做。
+不要改成「入队 + 主线程派发」——那会白白延后一个 tick 并引入丢消息。
 
 ### 20. AI 请求靠 poll 挂起，而 `poll` 的默认返回值是「已完成」
 
@@ -810,16 +792,15 @@ Promise 让线程进入 `PROMISE_WAIT`，每帧 `__tmcPumpPromises` 回调 `Scri
 - `HttpClient` 的线程池大小与连接超时在 build 时固化，改配置后**下一次请求**才按新值重建
   （旧池走 `shutdown()`，在途请求照常完成）；两者都变了才重建，不会每次请求都换 client
 
-> 这两项曾经是「配置骗人」：池写死 2 线程，`maxConcurrent` 配到 8 实际仍只跑 2；
-> 连接超时只在首建时读一次，改了要重启客户端。现在都按配置重建，
+> 并发上限与连接超时必须按配置重建，否则会出现「配了 8、实际还是 2」这类配置骗人。
 > `vmAi` 有一条「四个请求真并行」的断言守住它——判据是**桩侧同时处理过 4 个请求**，
 > 不是总耗时：耗时在高负载机器上会飘，同时处理数只由线程池大小决定。
 
-**已决（2026-11-29，三项全部关闭）**：
+**范围与限制**：
 
-- 额外请求头与非 OpenAI 格式暂不支持 Anthropic（X-30）。
-- 会话名不加上限、保持现状（X-31）。
-- 代理环境变量不修（X-32）：默认代理选择器认 JVM 系统属性与桌面设置，不认 shell 的
+- 不支持额外请求头与非 OpenAI 格式（Anthropic 需同时加请求头配置与响应适配）。
+- 会话名不设上限。
+- 不支持代理环境变量：默认代理选择器认 JVM 系统属性与桌面设置，不认 shell 的
   `http_proxy` / `HTTPS_PROXY`；但推荐端点都是国内可直连或本机地址，代理用不上。
   注意不能靠 `.proxy(ProxySelector.getDefault())` 修——那本来就是默认。
   需要代理时由用户在启动器加 `-Dhttps.proxyHost=...` 等 JVM 参数。
@@ -900,7 +881,7 @@ Rhino 没有 Worker，Promise 被拒，整个 `loadProject` 失败。玩家看�
 
 ### 23. JSON 积木是「文本进、文本出」，不引入对象句柄
 
-29 块 JSON 积木（对齐 TurboWarp 扩展 `skyhigh173JSON`，MIT；原 32 块按下列规则合并）的输入输出全是标量，
+29 块 JSON 积木（对齐 TurboWarp 扩展 `skyhigh173JSON`，MIT）的输入输出全是标量，
 所以完全落在桥的「标量单值」约定内，没有第二套值模型：
 
 - 解析与序列化在 **JS 侧**（`turbowarp/src/json-lite.js`），与快照用的 `JsonText` 无关。
@@ -919,13 +900,13 @@ Rhino 没有 Worker，Promise 被拒，整个 `loadProject` 失败。玩家看�
 - 列表互通的两块（`jsonVmGetList` / `jsonVmSetList`）读的是宿主 VM 的列表容器：
   浏览器侧在 `remote-client.js`，游戏内侧在 `vm-bootstrap.js`；两边都只做
   「列表项 → JSON 文本」的标量化转换，不承载积木语义。
-- **面板瘦身**（原 32 块 → 29 块）：「键数量」与「数组长度」合成一块「长度」（本就是同一实现）；
-  「是合法 JSON 吗」与「是 [对象/数组] 吗」合成三选一菜单；数组下标统一为 1 基后，
-  「数组第 n 项」与「按键取值」不再需要两块——**下标基准不一致比少一块积木危险得多**。
+- **面板合并与下标约定**：「键数量」与「数组长度」合成一块「长度」；
+  「是合法 JSON 吗」与「是 [对象/数组] 吗」合成三选一菜单；数组下标统一为 1 基，
+  「数组第 n 项」与「按键取值」共用一块——**下标基准不一致比少一块积木危险得多**。
 - 与原文的偏差只有三处：解析错误返回中文说明带位置、「长度」解析失败返回空串
   （原文是一个空格，明显笔误）、嵌套深度上限 256（防御递归栈）。
-- **行为回归靠 golden**：`tools/json-parity-cases.json` 的 134 条用例，基线是迁移前
-  由 Java 实现产出的 `tools/json-parity-golden.json`。`JsonCoreParityTest` 在内嵌
+- **行为回归靠 golden**：`tools/json-parity-cases.json` 的 134 条用例，
+  基线 `tools/json-parity-golden.json` 是行为回归的唯一权威。`JsonCoreParityTest` 在内嵌
   Rhino 1.7.15 里跑**运行时产物本身**并与基线逐字比对，`tools/check-json-parity.js`
   在 V8 里跑同一份源码做同样的比对；两条链路都必须绿。只有明确要改语义时才用
   `node tools/check-json-parity.js --write` 重生成基线——那是一次有意识的决定，
@@ -933,8 +914,8 @@ Rhino 没有 Worker，Promise 被拒，整个 `loadProject` 失败。玩家看�
 - **覆盖口径**：29 块里 27 块有直接用例（`jsonVmGetList` / `jsonVmSetList` 读写 VM 自己的列表，
   走 `vmSmoke -PvmMode=json` 端到端，不进 cases）。每块至少一组正向 + 一组非法输入；
   「非法」统一指容器参数不是合法 JSON、或类型不是数组/对象，期望值为空串。
-  两个例外：「分析」(`jsonArrayAnalysis`) 对非数组输入返回 `0`（2026-11-29 老大决定不改语义，
-  已写入 `turbowarp/README.md` 的使用说明，BACKLOG 已关行为 X-24）；
+  两个例外：「分析」(`jsonArrayAnalysis`) 对非数组输入返回 `0`（语义已写入 `turbowarp/README.md`
+  的使用说明，使用前先用合法性积木判断）；
   「按分隔符拆」(`jsonArrayCreate`) 入参只有分隔符与任意文本，没有非法分支，所以不设反例。
 
 ### 24. 扩展的两份产物是生成物，唯一源在 `turbowarp/src`
@@ -943,7 +924,7 @@ Rhino 没有 Worker，Promise 被拒，整个 `loadProject` 失败。玩家看�
 `assets/turbomc/vm/turbomc-extension.es5.js`（运行时副本）都由
 `node tools/build-extension.js` 渲染，数据源是：
 
-- `turbowarp/src/blocks.data.js` —— 93 块积木、26 个菜单、15 个分组标题、每块的占位方法体；
+- `turbowarp/src/blocks.data.js` —— 118 块积木、32 个菜单、17 个分组标题、每块的占位方法体；
 - `turbowarp/src/items.data.js` —— 1505 条物品（`注册名|中文名|英文名`）；
 - `turbowarp/src/blockids.data.js` —— 1168 条方块（同格式，两张表不可互相代替，见 §26）。
 
@@ -951,14 +932,11 @@ Rhino 没有 Worker，Promise 被拒，整个 `loadProject` 失败。玩家看�
 `assets/turbomc/vm/json-core.es5.js`（独立文件、先于 `vm-bootstrap.js` 加载）。
 `--check` 同时校验这份副本与源码逐字一致。
 
-**构建期不再校验积木宽度**（2026-12-04 移除）。原先 `assertBlockWidth` 会按 12px 字号估算中英文宽度、
-超过 420px 直接失败；但「最近方块」「区域扫描」这类积木参数个数本身就压不下去（6 个数字槽 +
-两个菜单 + 变量槽），豁免名单只能越开越长，索性取消强制。代价要记住：Scratch 按文本动态算宽度，
-积木太长**不会报任何错**，只会横向撑出工作区，在 1366×768 一类窗口里拖都拖不动——加积木时仍需自律，
-写长了就删冗余措辞或缩短被引用的菜单项（菜单会撑宽所有引用它的积木）。
+**构建期不校验积木宽度**：Scratch 按文本动态算宽度，积木太长**不会报任何错**，只会横向撑出
+工作区，在 1366×768 一类窗口里拖都拖不动——加积木时仍需自律，写长了就删冗余措辞或缩短
+被引用的菜单项（菜单会撑宽所有引用它的积木）。
 
-**直接改产物会在下次生成时被覆盖**，CI 用 `--check` 拦「产物过期」，`verify-extension.js` 继续守
-编辑器契约。两份产物只有四处差异，其余逐字一致：
+**直接改产物会在下次生成时被覆盖**，CI 用 `--check` 拦「产物过期」。两份产物只有四处差异，其余逐字一致：
 
 | 差异 | 编辑器副本 | 运行时副本 |
 |---|---|---|
@@ -970,7 +948,7 @@ Rhino 没有 Worker，Promise 被拒，整个 `loadProject` 失败。玩家看�
 **`turbowarp/mapping-report.md`** 由 `node tools/build-mapping-report.js` 从
 `Sb3Mapping.java` 与 `blocks.data.js` 生成，不手工维护。生成时还会核对两边的 opcode 集合
 ——「数据源有、映射表缺」或反之都会直接报错，因为那正是「面板里有积木、游戏里没反应」的成因。
-手工维护会漂移（JSON 组内顺序、`sensing` 组顺序都曾与面板/源码不符），生成后自动一致。
+由脚本生成以保证与数据源和映射表一致。
 
 ### 25. 配置只在加载后补齐缺失段，不做逐字段迁移
 
@@ -1008,11 +986,11 @@ AI 对话 / 开发者 / 按键权限，共八页。同一主题的项必须在�
 
 十一块快照：玩家 / 附近实体列表 / 方块 / 背包 / 界面 / 世界 / 在线玩家 / 区域扫描 / 侧边记分板 /
 屏幕 HUD / 聊天历史，另有「当打开 [界面]」帽子。开发时注意 **1.21.11 的 NBT 键名是 snake_case**。
-另外三个事件类帽子（当实体进入范围 / 当血量低于 X / 当准星方块变化）不做（X-25），
+另外三个事件类帽子（当实体进入范围 / 当血量低于 X / 当准星方块变化）不做，
 需要时用「重复执行 + 条件判断」轮询。
 
 「快照」指把游戏状态读成 JSON 文本的一组积木（玩家 / 附近实体列表 / 方块 / 背包 / 界面 / 世界），
-用来补上 29 块 JSON 积木缺的输入源——那批积木是纯计算，游戏数据此前只能一块一个标量地搬。
+用来补上 29 块 JSON 积木缺的输入源（那批积木是纯计算，没有世界数据输入）。
 
 **方向固定为只读，五条约束：**
 
@@ -1135,11 +1113,9 @@ accessor 走编译期解析，字段改名会在构建或启动阶段被 `defaul
 数量是件数累加、首个槽位是第一个非空槽，量纲与选具体对象时一致。**空串一律不等于任意**：
 留空一直是「查不到」，若让它也变成任意，老工程里参数为空的块会从 0 变成总数。
 
-**扫描循环零分配**（2026-11-29 PERF-01）：`BlockPos` 用一个 `BlockPos.Mutable` 在循环内
-复用，方块 id 字符串按 `Block` 实例缓存（`BLOCK_ID_CACHE`）。原先每格 `new BlockPos` +
-`Registries.BLOCK.getId().toString()` 在满格扫描时分配约 53 MB；改后归零，微基准耗时降约 95%。
-`BlockEntry` 存的是 int 原语与字符串，不持有 pos 引用，复用是安全的。见
-`.workbuddy/memory/PERF三项性能对比报告-20261129.md`。
+**扫描循环零分配**：`BlockPos` 用一个 `BlockPos.Mutable` 在循环内复用，方块 id 字符串按
+`Block` 实例缓存（`BLOCK_ID_CACHE`），满格扫描不产生每格分配。`BlockEntry` 存的是 int 原语
+与字符串，不持有 pos 引用，复用是安全的。
 
 **在线玩家快照只有四项**：`uuid` / `name` / `latency` / `gamemode`。其他玩家的坐标、血量、
 背包由服务端下发，客户端拿不到——要判断「附近有谁」，用实体列表（`TYPE = 玩家`），
@@ -1152,7 +1128,7 @@ accessor 走编译期解析，字段改名会在构建或启动阶段被 `defaul
 `items_total` 给出真实槽位数），告示牌走 `text_front` / `text_back`，
 其余标量 NBT 放 `nbt`（上限 32 键，剔除与顶层重复的 `x`/`y`/`z`/`id`）。
 
-**物品快照带出 `lore` 与 `custom_data`**（2026-12-16）：同 id 的服务器自定义物品靠
+**物品快照带出 `lore` 与 `custom_data`**：同 id 的服务器自定义物品靠
 `minecraft:lore`（描述行，`Text.getString()` 去样式码）与 `minecraft:custom_data`
 （NBT 标量）区分，两者都是 ItemStack 组件，客户端可读，本地快照与远程桥共用
 `WorldQueries.itemOf()` 这一处读取。`lore` 是裸字符串数组，`custom_data` 是对象，
@@ -1161,7 +1137,7 @@ accessor 走编译期解析，字段改名会在构建或启动阶段被 `defaul
 单值 256 字符（`Snapshots.LORE_LIMIT` / `NBT_LIMIT` / `ITEM_TEXT_LIMIT`）。
 `item` 与 `screen.items` 都带这两个键，`screen` 仍多一个 `player_slot`。
 
-**熔炉进度拿不到**（实机验证，2026-11-19）：1.21.11 的 NBT 键名已改为 snake_case
+**熔炉进度拿不到**：1.21.11 的 NBT 键名已改为 snake_case
 （`cooking_time_spent` / `cooking_total_time` / `lit_time_remaining` / `lit_total_time`），
 但客户端方块实体的这四个值**恒为 0**，即使 `state.lit = true`——方块实体更新不会同步进度。
 要精确进度只能读打开界面后的 `ScreenHandler` 属性，本版未提供，因此不要在脚本里做
@@ -1239,14 +1215,14 @@ API 层拿不到。
 统一任意一边都有迁移代价：把槽位侧改成「不过滤」会让老工程突然返回全部槽位，
 脚本可能把自己的背包搬空（最危险）；把实体侧改成「查不到」会让老工程的通配写法静默失效。
 
-2026-12-05 决定**保持现状**（BACKLOG BLK-02 结案为方案 C），由本节承担「说清」的责任。
+两边语义相反是有意保留的约定，由本节承担「说清」的责任。
 新增按名字查询的积木时先归类：**定位**（空名无意义 → 查不到）还是**过滤**（空名 = 不限）。
 
 ### 30. 结果恒定的派生数据必须缓存，且必须写清失效条件
 
 每动作 / 每帧重新计算「输入没变、结果当然没变」的东西，是分配与 CPU 的双重浪费，
-而且**不会报错**——只能靠 JFR 或帧间对比发现。2026-12-13 的内存审计把这类点集中收口，
-现状如下（新增同类优化请先对表，避免重复叠缓存）：
+而且**不会报错**——只能靠 JFR 或帧间对比发现。这类点集中收口如下（新增同类优化请先对表，
+避免重复叠缓存）：
 
 | 位置 | 缓存 | 失效条件 |
 |---|---|---|
@@ -1283,7 +1259,7 @@ HUD 的第一行是引擎状态，由 `ScriptEngine.Status` 单一来源决定�
 
 状态之后跟具体原因（异常摘要，截断 60 字），故障时单独占一行：挤在状态行里会被宽度
 裁掉，等于没显示。这是「为什么脚本不动」在游戏内唯一的自查出口。运行面板另给完整堆栈：
-`statusDetailFull()` 保存异常原文，面板按 72 码点折行后随列表滚动展示（2026-11-29）。
+`statusDetailFull()` 保存异常原文，面板按 72 码点折行后随列表滚动展示。
 唯一例外是 `REMOTE`：它的 detail 只有「实例 · 端口」，`hudLine()` 已拼进状态行，
 不再单列——否则同一句话会打两遍。
 
@@ -1326,17 +1302,15 @@ HUD 的第一行是引擎状态，由 `ScriptEngine.Status` 单一来源决定�
 
 **HUD 在渲染帧上跑，只缓存「不变的东西」**：气泡 JSON 与列表解析结果按原始字符串比较后
 缓存，AI 快照 250 ms 采一次，寻路两行按内容变化才重建 `Row`。
-**监视器读数（变量 + 列表）100 ms 采一次**（2026-11-29 PERF-03）：`vm.getVariable` /
+**监视器读数（变量 + 列表）100 ms 采一次**：`vm.getVariable` /
 `vm.getList` 是这条路径上的 Rhino 往返，每帧读 5 个变量在 60 fps 下就是每秒 300 次；
 改为定时采样、渲染帧仍逐帧从缓存取文本。代价是数字最多滞后 100 ms——监视器是「看趋势」
 而非逐帧同步，调脚本时 6 帧内的滞后可接受。
-**气泡轮询 15 Hz（1.7.6）**：`__tmcSpeech` 每次调用都要遍历全部 target、构建对象数组并
+**气泡轮询 15 Hz**：`__tmcSpeech` 每次调用都要遍历全部 target、构建对象数组并
 `JSON.stringify`，60 Hz 下即使没人说话也要跑一遍。改为 66 ms 抽样后，气泡仍是「说话即出现」
 的观感（停留 5 秒），代价是 ≤66 ms 的延迟；`usageId` 去重与过期判定不变，过期仍每帧跑。
-这片缓存是原先「每帧读 VM、宁可留着」决议的修订，微基准见
-`.workbuddy/memory/PERF三项性能对比报告-20261129.md`。
 
-**渲染行缓存与宽度预量（1.7.6）**：`Row` 携带构造时量好的宽度，`draw` 不再逐行 `getWidth`。
+**渲染行缓存与宽度预量**：`Row` 携带构造时量好的宽度，`draw` 不再逐行 `getWidth`。
 监视器变量/列表行与气泡行按「类型 + 内容」进 LRU（128 条），命中时跳过字符串拼接、
 `trimToWidth`、`Text.literal` 与测宽四步；状态行/寻路行保留各自的 key 缓存。
 **刻意不缓存 `Text.translatable` 行**（「…还有 N 条」、AI 行、统计行）：翻译结果随语言变化，
@@ -1422,7 +1396,7 @@ RemoteBridge.tick      → 先执行队列，再采集快照
 
 ```
 C→S {"t":"hello","v":2,"client":"turbowarp","key":"A7K2-9XMD-3QRF"}
-S→C {"t":"welcome","v":2,"build":"1.7.0","instance":"run","world":"...","port":35671,
+S→C {"t":"welcome","v":2,"build":"<version>","instance":"run","world":"...","port":35671,
      "auth":true,"pid":1234,"tickRate":20,"snapshotHz":20,"maxPerTick":64,"queue":1024,
      "opcodes":[...],"hats":[...],"snapshotKeys":{...}}
 S→C {"t":"denied","code":"auth"}      → 随后 close(1008)；code 另有 "version"
@@ -1463,7 +1437,7 @@ S→C {"t":"stopped"} | {"t":"pong"} | {"t":"evicted"} | {"t":"snap",...} | {"t"
 | 项 | 取值 | 理由 |
 |---|---|---|
 | 队列 | FIFO，容量 1024，满了丢**最旧** | 旧的通常是断线前堆积的过期动作 |
-| 会话收尾 | `stop()` / `endSession()` / `T_STOP` / **`onClose()`** 四条路径都 `executor.clear()`（2026-11-29 补上最后一条） | 断线前积压的请求不带到新会话；`onClose` 只在 `controller == conn` 时清，避免旧连接误清新会话的队列 |
+| 会话收尾 | `stop()` / `endSession()` / `T_STOP` / **`onClose()`** 四条路径都 `executor.clear()` | 断线前积压的请求不带到新会话；`onClose` 只在 `controller == conn` 时清，避免旧连接误清新会话的队列 |
 | `call` 与 `poll` | **共用一条队列** | 浏览器先发调用、拿到 `check` 再轮询，两条消息的先后有意义 |
 | 每 tick 预算 | 8ms + 64 条，超出回 `rate` | 防脚本死循环刷动作卡帧；不静默丢弃 |
 | 异常隔离 | 单条失败回 `internal`，同批其他照跑 | 与 `ScriptBridge.call` 既有口径一致 |
@@ -1504,7 +1478,7 @@ S→C {"t":"stopped"} | {"t":"pong"} | {"t":"evicted"} | {"t":"snap",...} | {"t"
 本身是 HashMap 顺序、且原版只画 15 行，少任何一步「第 N 行」都会与屏幕错位。
 行文本用 `Team.decorateName` 拼队伍前后缀并剥掉 `§` 码（负空格等字体偏移字符保留），
 **队伍必须用 `getScoreHolderTeam(owner)` 查**（按成员名），不能用 `getTeam(owner)`（按队伍名）——
-后者恒返回 null，Paper 系插件「把行文本放在 team prefix」时整表会读成空串（2026-12 实测）。
+后者恒返回 null，Paper 系插件「把行文本放在 team prefix」时整表会读成空串。
 `lines` 与 `scores` 按行对齐；`visible` 取 `!hudHidden`，让可见性语义与 `hud` 一族对齐；
 图形化面板（地图画、隐形实体）读不到，这是覆盖边界。
 objective 的选取也照原版：先看玩家队伍颜色映射的 `TEAM_*` 槽，取不到才回退 `SIDEBAR`，
@@ -1527,13 +1501,12 @@ objective 的选取也照原版：先看玩家队伍颜色映射的 `TEAM_*` 槽
 `MAX_PENDING_SNAPSHOTS`（64 帧 ≈ 3 秒）就跳过这一帧——连采集都省。快照是全量的，
 丢一帧不丢状态；这里不是增量协议。
 
-**实体列表用 Top-K，不做全量排序（1.7.6）**：`ents` 只输出最近 64 条，先前却先把方盒内
-每个实体都构建成完整条目（类型 id、名字、UUID 字符串、坐标、速度、血量）再全量排序。
-现在先用「平方距离 + 实体 id」做比较器，在容量 64 的堆里保留最近的一批，**再只为这 64 条
-构建条目**；比较用平方距离，只在最后的 64 条上开方。同距离按 id 升序，浏览器侧列表不会抖动。
-选择逻辑抽成 `SnapshotPublisher.topK`，由 `SnapshotTopKTest` 钉住「别把堆方向弄反」。
+**实体列表用 Top-K，不做全量排序**：`ents` 只输出最近 64 条，用「平方距离 + 实体 id」做比较器，
+在容量 64 的堆里保留最近的一批，**再只为这 64 条构建条目**；比较用平方距离，只在最后的 64 条上
+开方。同距离按 id 升序，浏览器侧列表不会抖动。选择逻辑抽成 `SnapshotPublisher.topK`，
+由 `SnapshotTopKTest` 钉住「别把堆方向弄反」。
 
-**快照序列化复用缓冲（1.7.6）**：`GSON.toJson(Object)` 内部先建 `StringWriter` 再取
+**快照序列化复用缓冲**：`GSON.toJson(Object)` 内部先建 `StringWriter` 再取
 `toString()`，一份快照要复制两次。改为 `GSON.toJson(element, snapshotBuffer)` + `toString()`，
 去掉中间 writer 与一次整串复制。缓冲只在渲染线程的 tick 里使用，**不可挪到会并发发送的路径**。
 
@@ -1584,14 +1557,13 @@ VM 变量**——变量在浏览器/VM 的 `target.variables` 里，宿主根本
 
 ### 7.6 读数覆盖
 
-69 个 reporter/boolean 中 **66 个可用**：
+79 个 reporter/boolean 中 **75 个可用**：
 
 | 类 | 数量 | 做法 |
 |---|---|---|
-| 快照类 | 约 36 | 直接读缓存，同步返回 |
-| JSON 一族 | 27 | **同一份 ES5 实现**（`json-lite.js`），浏览器与游戏内共用；浏览器侧构建期直调，**未连接也算真实结果** |
-| 聊天/AI/实体 | 其余 | 快照里的 `chat` / `ai` / `ents` 子对象 |
-| `blockAt` / `blockJson` / `scanJson` / `nearestBlockField` | 4 | **不支持**：任意坐标查询无法预取，reporter 等不了 RPC |
+| 有 `read` 的读数类 | 47 | 直接读快照缓存或本地桥，同步返回 |
+| JSON 一族与 VM 列表读数 | 28 | **同一份 ES5 实现**（`json-lite.js`），浏览器与游戏内共用；浏览器侧构建期直调，**未连接也算真实结果** |
+| `blockAt` / `blockJson` / `scanJson` / `nearestBlockField` | 4 | **不支持**：任意坐标查询无法预取，reporter 等不了 RPC；远程改用「查询 → 变量」积木（§7.4.1） |
 
 JSON 一族是纯计算，浏览器与游戏内跑的是同一份源码；浏览器侧在 `build-extension.js` 里
 被生成为直调（不经 `__tmc`），所以**是否连接游戏不影响结果**。语义靠**golden 回归**守，不靠自觉：
@@ -1599,16 +1571,14 @@ JSON 一族是纯计算，浏览器与游戏内跑的是同一份源码；浏览
 ```bash
 ./gradlew test --tests "*JsonCoreParityTest*"  # Rhino 1.7.15 跑运行时产物，与 golden 逐字比对
 node tools/check-json-parity.js                # V8 跑同一份源码，与 golden 逐字比对
-node turbowarp/verify-extension.js             # 额外守一条：未连接时 JSON 必须算对
 ```
 
 比对的是「积木最终显示出来的字符串」，所以 `1.0` vs `1` 这类数值格式差异也会被抓到。
 当前 134 条用例与基线一致。
 
 **读数的浏览器侧投影也只有一处**：写在 `blocks.data.js` 的 `read` 字段里，构建期生成
-`remote-client.js` 的 `READERS` 表（注入点 `/* @tmc-readers */`）。这份表以前是手写的
-39 条 / 153 行，且没有任何校验——漏一条的表现是「浏览器里恒返回空值」，而构建和 CI 全绿。
-现在两道断言把这个缺口封死：
+`remote-client.js` 的 `READERS` 表（注入点 `/* @tmc-readers */`）。手写第二份容易漏条
+（漏一条的表现是「浏览器里恒返回空值」），因此由构建期生成并用两道断言封死：
 
 - **覆盖**：每个 reporter / boolean 必须有 `read`，或标 `unsupported`，或由本地实现兜底
   （JSON 纯计算、读写 VM 列表）。缺一个直接构建失败并点名是哪块。
@@ -1660,7 +1630,7 @@ opcode(args, util) { return this.__tmc('turbomc_x', [args.A, args.B], 'command',
 **JSON 一族是唯一例外**：`build-extension.js` 构建期执行 `json-lite.js` 取得 27 个键，
 这些积木直接生成为 `__tmcJson('jsonGet', [args.json, args.item], false)`，运行期**不经过 `__tmc`**。
 理由是它们不读写游戏状态：放进 `__tmc` 就会被「未连接 → fallback」短路成假值，
-表现为「导入扩展后、连接游戏前 JSON 全返回空/0」——这条曾经真实发生过。
+表现为「导入扩展后、连接游戏前 JSON 全返回空/0」。
 读写 VM 列表的两块（`jsonVmGetList` / `jsonVmSetList`）不在此列：它们需要 runtime 对象，
 仍走 `__tmc` 的本地分支，但该分支已排在连接判断**之前**。
 
@@ -1780,12 +1750,15 @@ LNA 在网络栈按地址空间判定，权限查询读的是另一套视图。�
 `ScriptEngine.setEnabledFromHost()`，F6 落到 `toggleFromHost()`，两者共享同一段逻辑：
 REMOTE 拒绝 → `halted` 走 `resumeFromHalt()` → 否则翻转并 `restart()`。自己写
 「改配置 + 保存」会漏掉 `restart()`，两个闩锁（`healthy=false` / `halted=true`）清不掉，
-表现就是「面板点了开始，脚本一动不动」（与 DEF-02 同源）。
+表现就是「面板点了开始，脚本一动不动」。
 
 **消息独立于 `T_STOP`**。现有 `stop` 的语义是「停止全部」：清远程线程、收按住的键与寻路、
 回 `stopped`。引擎停启另开 `{"t":"engine","op":"start|stop|reload|status"}`，回
 `engine_state`；配置读写走 `{"t":"config","op":"get|set"}`，回 `config_state`。
 混用一个类型时，前端分不清「脚本停了」和「引擎关了」。
+
+`engine.*` 只在 `control` 模式受理，`drive` 下回 `code:"mode"`。引擎状态回推复用 `T_EVENT`
+通道（`status` / `activeName` / `scriptCount` / `detail`），面板不轮询、不另写一套文案。
 
 **配置写入的三条约束**：白名单是手写 switch（不用反射，避免把 `ai.apiKey` 一起暴露），
 当前覆盖 54 个可写字段；字段分级为 `live` / `engine`（`process` 暂无字段，保留给真正需要
@@ -1798,21 +1771,20 @@ REMOTE 拒绝 → `halted` 走 `resumeFromHalt()` → 否则翻转并 `restart()
 无条件 `restart()` 会闪一帧「载入中」，更糟的是把脚本自己「停止全部」的闩锁静默解除。
 不在跑就只落盘，下次启动生效。
 
-**包选择只有一个判据（1.7.6 起）**：`ScriptEngine.pickPack()` 只在 `unattended.enabled=true`
+**包选择只有一个判据**：`ScriptEngine.pickPack()` 只在 `unattended.enabled=true`
 时认 `unattended.pack`，否则一律以 `packages/index.json` 的 `active` 为准——那是 F7 界面与控制
 面板共同写入的唯一真相。任一处切包都同时写这两处（`switchPack` / 面板 `unattendedPack`），
-面板回显取「实际生效的包」而非配置字面值。此前只判「字段非空」，导致面板选过一次包后
-界面切换永久失效，且两端显示互相矛盾。
+面板回显取「实际生效的包」而非配置字面值。
 
-**远程让位期间不重启内 VM（1.7.6 起）**：`restart()` 在 `REMOTE` 状态下只重算远程上下文
+**远程让位期间不重启内 VM**：`restart()` 在 `REMOTE` 状态下只重算远程上下文
 （包名与触发键），不 `teardown` 后直接重启——否则状态被写成 `NO_WORLD`，下一 tick 的
 `if (!running) start()` 就会拉起内 VM，与浏览器侧同时驱动同一实体（按键、寻路、聊天、
 画框全部双份）。F7 的切包 / 改名 / 删除与运行面板的「重新载入」在该状态下置灰，
 `switchPack()` 亦直接返回 `false` 兜底；无人值守热重载命中时只记日志，等会话结束后生效。
 
-**控制会话照常执行动作与取帧**：`control` 只跳过「不需要」的快照频率，不是跳过整条管线。
-早期实现把 `executor.tick` / `StreamPublisher.tick` 一起 return，结果浏览器侧所有 reporter
-恒返回空、命令积木 60 s 超时、`framePending` 永久锁死——「不停 VM」不等于「不能读、不能动」。
+**控制会话照常执行动作与取帧**：`control` 只跳过「不需要」的快照频率，不跳过整条管线——
+`executor.tick` 与 `StreamPublisher.tick` 必须照常执行，否则浏览器侧所有 reporter 恒返回空、
+命令积木 60 s 超时、`framePending` 永久锁死（「不停 VM」不等于「不能读、不能动」）。
 
 **无人值守（`unattended` 段）不负责启动**。「进世界自动跑」由
 `scriptEngineEnabled=true` + `disableEngineOnExit=false` 完成，本段只管没人按 F6 时的三件事：
@@ -1885,9 +1857,9 @@ Central 排在作者仓库前面时，一拿到 429 就直接失败，走不到�
 放在 `run/` 下会因被 gitignore 而在 CI 上消失。
 
 **CI 闸门**：上表除 `vmPreload`（测量型，不该当闸门）外全部由 `.github/workflows/build.yml`
-逐步执行，失败即红。曾经漏过的是 `vmKeyHat` / `vmScreenHat` / `vmList` / `vmDepth`
-和 `vmSmoke -PvmMode=json`——它们注册在 gradle 里却没人调用，等于写了没跑；
-新增冒烟任务时**必须同时把它加进 workflow**，否则只算本地脚本。
+逐步执行，失败即红；`vmKeyHat` / `vmScreenHat` / `vmList` / `vmDepth` 与
+`vmSmoke -PvmMode=json` 也必须在 workflow 中。新增冒烟任务时**必须同时把它加进 workflow**，
+否则只算本地脚本。
 
 读取顺序：`-P` 参数指定的路径 → classpath 里的同名夹具。常用夹具：
 `project.json`（顺序执行）、`hat-project.json`（聊天帽子）、`keyhat-project.json`（按键帽子）、
@@ -1900,21 +1872,20 @@ Central 排在作者仓库前面时，一拿到 429 就直接失败，走不到�
 ### 覆盖断言（`vmSmoke` 内置，六种模式都跑）
 
 `vmSmoke` 在进入模式分支之前，顺着 `Sb3Mapping.extensionOpcodes()` 把扩展的每个 opcode
-往实现层查一遍，三类分开判（数字为 2026-12-02 实测）：
+往实现层查一遍，三类分开判：
 
 | 类别 | 数量 | 断言 |
 |---|---|---|
 | JSON | 29 | **不许**有原生实现——有就说明双实现回来了（§23 单一实现契约） |
 | 帽子 | 4 | 由宿主事件派发，不走 `NativeRegistry` |
-| 其余 | 60 | 必须有 `Action` 或 `Function` |
+| 其余 | 85 | 必须有 `Action` 或 `Function` |
 
-合计 93 块扩展积木（`turbomc_` 映射口径，与 `blocks.data.js` 全量一致），
-帽子之外 89 块。缺哪个就逐个打印 `名字（动作层未实现 类型）` 并以非零退出。
-这条守的是「面板上有、拖得出来、点下去没反应」那类静默失效：夹具里只写了 4 个动作，
-其余 56 块要么读世界状态（纯 JVM 必 NPE）、要么没有夹具，端到端跑不出来。
+合计 118 块扩展积木（`turbomc_` 映射口径，与 `blocks.data.js` 全量一致），
+帽子之外 114 块。缺哪个就逐个打印 `名字（动作层未实现 类型）` 并以非零退出。
+这条守的是「面板上有、拖得出来、点下去没反应」那类静默失效：夹具只覆盖少数动作，
+其余积木要么读世界状态（纯 JVM 必 NPE）、要么没有夹具，端到端跑不出来。
 
-它替代了原先只硬编码 15 个 id 的抽查。**新增积木时不必再往名单里补一行**——
-只要 `Sb3Mapping` 与 `NativeRegistry` 对得上就自动通过。
+**新增积木时不必再往名单里补一行**——只要 `Sb3Mapping` 与 `NativeRegistry` 对得上就自动通过。
 
 ### 单元测试
 
@@ -1941,15 +1912,14 @@ Central 排在作者仓库前面时，一拿到 429 就直接失败，走不到�
 | `EntityFilterTest` | 实体类型参数解析（`any` / `hostile` / `player` / 具体 id） |
 | `ItemIdsTest` | 物品 id 规范化（`iron_ore`、`IRON_ORE`、带空格 → `minecraft:iron_ore`） |
 | `JsonTextTest` | 快照仍在用的 JSON 解析 / 序列化（积木语义归 `json-lite.js`，见 `JsonCoreParityTest`） |
-| `JsonCoreParityTest` | JSON 唯一实现的回归：运行时副本与源码逐字一致；在 Rhino 1.7.15 里跑 134 条用例并与迁移基线比对（见 §7.6） |
+| `JsonCoreParityTest` | JSON 唯一实现的回归：运行时副本与源码逐字一致；在 Rhino 1.7.15 里跑 134 条用例并与 golden 基线比对（见 §7.6） |
 | `SnapshotJsonTest` | 快照 JSON 形状：键集合与 `*_KEYS` 逐项相等、键顺序、扁平结构、数值格式、转义、空数据给 `{}` / `[]` |
 | `SnapshotKeysDocTest` | 键名三处一致：`Snapshots` 清单 ↔ `turbowarp/README.md` 键行 ↔ 编辑器 stub |
 | `RemoteOriginTest` | Origin 白名单的两种规则形态：精确 / 端口通配、大小写口径一致、`null` 只匹配字面量、空白名单拒绝 |
 | `AiEndpointTest` | AI 端点拼接：尾斜杠、已含 `/chat/completions`、scheme 仅 http/https、缺协议头 / 主机名一律拒绝 |
 | `AiSettingsTest` | `Settings.toString()` 不泄露 `apiKey`，其余分量仍可读 |
 
-> 这张表要跟着测试类一起改：**列漏了就等于「没有」，下一轮盘点会照着它误判缺口**
-> （2026-11-22 的 CI 缺口核查里，三项「无自动化」的误判就是只有 10 个类上榜导致的）。
+> 这张表要跟着测试类一起改：**列漏了就等于「没有」，盘点会照着它误判缺口**。
 
 
 涉及客户端的验证一律走冒烟任务——纯 JVM 里没有客户端，动作会抛 NPE 被桥吞成

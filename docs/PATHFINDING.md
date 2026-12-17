@@ -1,7 +1,6 @@
-# 「走向」积木接入寻路（定稿 v4 · 已实现）
+# 「走向」积木接入寻路
 
-> 状态：**已实现**，随模组发布。本文只记「为什么这样选、改的时候会踩什么」，实施批次与
-> 人工验收清单已随开发完成归档（需要回溯时看 `git log`）。
+> 本文只记「为什么这样选、改的时候会踩什么」。
 > 适用：Minecraft 1.21.11 + Fabric Loader，yarn `1.21.11+build.6`，仅客户端。
 > 正文所有「原版行为」均以本地 jar 字节码反查为准（`javap -c`），出处见 §3.1。
 
@@ -13,19 +12,18 @@
 
 | 决策 | 采用 |
 |---|---|
-| 找路 | **手写 `LandPathNodeMaker` + `PathNodeNavigator` + `ChunkCache`**（路线 B），不用 `MobNavigation` |
+| 找路 | **手写 `LandPathNodeMaker` + `PathNodeNavigator` + `ChunkCache`**，不用 `MobNavigation` |
 | 走路 | 自写跟随器：原地转向 → 前进键 → 按住跳跃；玩家没有 `MoveControl`，这段躲不掉 |
 | 到达 | 路径走完 + 水平 0.6 + 垂直 0.6（以路径终点为准，见 §5） |
 | 失败 | 60 秒超时 / 卡住重算 3 次 / 半截路连续 3 次不前进 / 区块未加载 / 氧气不足 → 返回并松键 |
 | 路线显示 | 沿路径画折线（已走金黄 / 未走青色）+ 当前节点框 + 终点框；会话中实时显示，结束后保留 3 秒（§6.5） |
 | 够不到 | 半截路照走，走完以当前位置为新起点再算下一段；连续 3 次停在同一格才放弃（§6.3.1） |
-| 积木 | `走向 x:[X] y:[Y] z:[Z]`，`opcode` 仍是 `turbomc_moveToward`（批 0 已完成） |
+| 积木 | `走向 x:[X] y:[Y] z:[Z]`，`opcode` 仍是 `turbomc_moveToward` |
 
-三条选型依据（详细对比见附录 A）：
+选型依据：
 
-1. 参考项目 areaautominer 的注释写明「**回退自 navigation.findPathTo 方案**」——路线 A 被实际踩塌过。
-2. 路线 A 要打三个补丁（`setOnGround` / `nav.stop` / `setMaxFollowRange`），每个漏掉都是**静默**返回 null 或旧路径。
-3. 路线 B 的唯一代价是多依赖两个内部类，换来"参数直给、无隐式前置条件"。
+1. `MobNavigation.findPathTo` 有三道隐式门槛（`isAtValidPosition` / 区块加载 / 搜索盒半径）和一个旧路径复用逻辑，任一漏补都是**静默**返回 null 或旧路径（见 §3.1）。
+2. 直接调用 `PathNodeNavigator` 参数直给、无隐式前置条件，代价是多依赖两个内部类。
 
 ---
 
@@ -72,12 +70,12 @@
 | A\* 访问节点上限 = `(int)(navigator.range × multiplier)`，触顶即 `break` | 字节码：`getfield range; i2f; fload5; fmul; f2i` → 循环里 `if (++visited >= max) break` | 预算必须**按距离给**，给成"距离本身"会在 30 格绕行时撞顶 |
 | `findPathToAny` 的第 4 个 float 参数是**"节点离起点的最大距离"**，不是路径长度上限 | 字节码：`node.getDistance(start)` 与该参数比较，超出就不再展开这个节点（`iflt` 跳去展开，否则回到循环头） | 传直线距离会把绕墙路径剪断——绕行必然比直线远。必须传缓存半径 |
 | 触顶返回的是**部分路径**，不是 null | 同上：`break` 后照样组装 `Path` | 必须检查 `reachesTarget()`，否则"走半截 → 重算"死循环 |
-| `MobNavigation.findPathTo` 路径上有三道隐式门槛 | `isAtValidPosition()` 假则 null；`getWorldChunk(cx,cz)` 为 null 则 null；搜索盒半径 = `(int)(max(FOLLOW_RANGE, maxFollowRange) + 8)` | 这是放弃路线 A 的直接原因（见附录 A） |
-| 相同目标会复用 `currentPath` | `currentPath != null && !isFinished() && targets.contains(currentTarget)` → 返回旧 Path | 路线 A 必须每次 `nav.stop()`；路线 B 无此问题 |
+| `MobNavigation.findPathTo` 路径上有三道隐式门槛 | `isAtValidPosition()` 假则 null；`getWorldChunk(cx,cz)` 为 null 则 null；搜索盒半径 = `(int)(max(FOLLOW_RANGE, maxFollowRange) + 8)` | 因此不使用 `MobNavigation`，直接调用 `PathNodeNavigator` |
+| 相同目标会复用 `currentPath` | `currentPath != null && !isFinished() && targets.contains(currentTarget)` → 返回旧 Path | 每次规划新建 `Path`，不复用旧路径 |
 | 节点足迹 = `floor(width+1) × floor(height+1)` | `PathNodeMaker.init` | 僵尸 `1×2`、玩家 `1×2` → **可行走判定完全相同** |
 | `getSafeFallDistance()` 是常量 3 | `Entity.getSafeFallDistance`: `iconst_3; ireturn` | 玩家与僵尸一致；> 3 格落差无解，要改得 mixin |
 | `Path.getNodePosition(entity,i)`：xz 格中心，y 就是节点 y | 字节码：`x + (int)(width+1)*0.5`，y 取 `node.y` | 瞄准点 = 脚部高度 |
-| `Path.next()` / `isFinished()` / `getCurrentNodePos()` 是原版的游标 | `Path` 公开方法 | 路线 B 下每次规划都是新 `Path`，可放心用 `next()` |
+| `Path.next()` / `isFinished()` / `getCurrentNodePos()` 是原版的游标 | `Path` 公开方法 | 每次规划都是新 `Path`，可放心用 `next()` |
 
 ### 3.2 外部依赖（升级时逐条复核）
 
@@ -119,7 +117,7 @@ IDLE ──start()──▶ FOLLOWING ──┬─到达───▶ ARRIVED
 
 > `CANCELLED` 不只来自离世界/位置突变，**另一个脚本起「走向」也会走这条**
 > （`session` 是静态单例，后来者直接接管）。因此单玩家也可能有两条走向同时存在。
-> 会话之间是无条件抢占、失败对脚本不区分原因——这是设计（D1–D4 于 2026-11-29 全部拍板关闭），
+> 会话之间是无条件抢占、失败对脚本不区分原因——这是设计，
 > 完整事实见 `ARCHITECTURE.md` §13「走向之间是无条件抢占」段。
 > 需要区分的脚本用「上次走向 [结果]？」（`running` / `arrived` / `gave_up` / `timeout` / `cancelled`）。
 
@@ -128,7 +126,7 @@ IDLE ──start()──▶ FOLLOWING ──┬─到达───▶ ARRIVED
 | 字段 | 含义 |
 |---|---|
 | `target` | `BlockPos`（x/y/z 全来自积木） |
-| `path` / `nodeIndex` | 当前路径与游标（**路线 B 用 `path.next()`，不另存游标**） |
+| `path` / `nodeIndex` | 当前路径与游标（**用 `path.next()`，不另存游标**） |
 | `ticks` | 存活 tick 数 |
 | `anchor` | 卡住检测锚点（窗口式，见 §5.6） |
 | `stuckTicks` / `replans` / `lastReplan` | 卡住与重算计数 |
@@ -209,7 +207,7 @@ boolean arrived(ClientPlayerEntity p) {
 
 以 `path.getEnd()` 而非用户给的 `target`：A\* 会把终点落在它认为可站的那一格，可能与用户给的坐标差一格；拿 `target` 硬比会「永远差一点」，一路重算到超时。
 
-注意路线 B **没有** `MobNavigation.retargetToSolidBlock`（那是 `MobNavigation` 特有的向下吸附）。但到达判定用的是曼哈顿距离（`accuracy`），所以 y 偏 1 格时相邻格仍算命中，偏 2 格以上才真的够不着——§6.2 末尾的诊断日志是为后者准备的。
+注意本实现**没有** `MobNavigation.retargetToSolidBlock`（那是 `MobNavigation` 特有的向下吸附）。但到达判定用的是曼哈顿距离（`accuracy`），所以 y 偏 1 格时相邻格仍算命中，偏 2 格以上才真的够不着——§6.2 末尾的诊断日志是为后者准备的。
 
 `start()` 另有幂等快判（0 tick 返回）：`isArrived(player, target)` 为真，即水平 0.6 且垂直 0.6 内。
 
@@ -275,7 +273,7 @@ boolean shouldJump(ClientPlayerEntity p, BlockPos node) {
 }
 ```
 
-与 v2 的 `hold(jump, 2)` + 冷却相比，**持续按住**更贴合原版"按住空格自动连跳"，上连续台阶不会一顿一顿。
+**持续按住**比点按加冷却更贴合原版「按住空格自动连跳」，上连续台阶不会一顿一顿。
 
 水下的三档判断（详见 §5.7）：节点更高 → 上浮；同高 → 按住抵消下沉；低 0.2 以上 → 松手沉下去。
 
@@ -336,7 +334,7 @@ if (player.getAir() < 余量) → 中止并上浮
 > **到达水下目标后不会自动上浮**。目标就是水下，浮起来等于没到；后续要不要换气由脚本自己决定。
 > 注意玩家停在水中会持续耗氧，脚本若在水下作业需自行控制节奏。
 
-## 六、规划器（路线 B）
+## 六、规划器
 
 ### 6.0 参数与坐标
 
@@ -357,7 +355,7 @@ if (player.getAir() < 余量) → 中止并上浮
 | 缺参数 | 参数个数由积木签名固定为 3，长度检查几乎不触发；真正要防的是 **input 存在但为空**——桥给空串、`toNumber("")` 是 0，会让角色朝 y=0 走。三个值任一为空就忽略并警告一次，不猜高度 |
 | 范围钳制 | x/z 钳到世界边界，y 钳到 ±1024，避免 `1e20` 造出荒谬的 `BlockPos` |
 
-> 路线 B 的隐性代价：没有 `MobNavigation.retargetToSolidBlock`（目标在空气中时向下吸附）。
+> 本实现的隐性代价：没有 `MobNavigation.retargetToSolidBlock`（目标在空气中时向下吸附）。
 > 但到达判定只看曼哈顿距离，y 偏 1 格时相邻格仍算命中，偏 2 格以上才够不着。这里**不改目标**（y 由脚本作者给定，静默改掉更难查），
 > 只在日志里点明"目标格不是可站立位置（本格空/上方空/脚下实心）"。
 
@@ -380,7 +378,7 @@ static ZombieEntity phantom(ClientWorld world, ClientPlayerEntity p) {
 ```
 
 - 不进世界、不 tick、不参与碰撞、不发包，只被 `PathNodeMaker` 读尺寸与位置。
-- **不需要 `setOnGround(true)`**：那是 `EntityNavigation.isAtValidPosition()` 的要求，路线 B 不经过它。
+- **不需要 `setOnGround(true)`**：那是 `EntityNavigation.isAtValidPosition()` 的要求，本实现不经过它。
 - 只造一次：构造会跑 `initGoals`。
 - 尺寸差不用补偿：节点足迹 `1×2` 与玩家完全相同（§3.1）。
 - 换世界（进下界/回主世界）时 `discard()` 旧的再重建。
@@ -437,7 +435,7 @@ static Path plan(ClientWorld world, ClientPlayerEntity p, BlockPos target) {
 | `SLOW_PLAN_MS` | 15 | 单次规划超过它就打 warn，这是唯一会掉帧的地方 |
 | `setRange` 复用 navigator | — | 避免每次规划都 new，构造没有别的状态 |
 
-> 路线 B 的隐性代价：没有了 `MobNavigation.retargetToSolidBlock`（"目标在空气中时向下吸附"）。
+> 本实现的隐性代价：没有了 `MobNavigation.retargetToSolidBlock`（"目标在空气中时向下吸附"）。
 > 但到达判定只看曼哈顿距离，y 偏 1 格仍可能命中，偏 2 格以上才够不着。实现里**不改目标**（y 由脚本作者给定，
 > 静默改掉更难查），只在日志里点明"目标格不是可站立位置（本格空/上方空/脚下实心）"。
 
@@ -703,52 +701,11 @@ PathFollower.tick(client);   // 本 tick 新启动的会话立刻走第一步
 3. **JS 等待上限必须大于 Java 超时。** 否则 JS 先放行，脚本往下跑而角色还在走。
 4. **`halted` 分支要 abort。** 该分支直接 return，跟随器不再被驱动。
 5. **转向期间要豁免卡住检测。** 否则"站定转身"被算成"没在走"，10 tick 后误判卡住。
-6. **不要用 `Path.setCurrentNodeIndex` 与自己的游标并行。** 路线 B 只用 `path.next()`，两套索引会打架。
+6. **不要用 `Path.setCurrentNodeIndex` 与自己的游标并行。** 本实现只用 `path.next()`，两套索引会打架。
 
 ---
 
-## 附录 A：与参考实现（areaautominer-1.21.11）的对比
-
-参考代码只有两处：`helper/PathfindingHelper.java`（94 行，找路）、`helper/MovementHelper.java`（199 行，走路）。其类注释原文：**「该实现为回归验证过的可用基线（回退自 navigation.findPathTo 方案）」**。
-
-### A.1 寻路入口
-
-| 维度 | 参考 | 旧版 v2（路线 A，已否决） | 结论 |
-|---|---|---|---|
-| 入口 | 手写 `LandPathNodeMaker`+`PathNodeNavigator`+`ChunkCache` | `MobNavigation.findPathTo` | 参考结构性绕开 3 个隐式条件 |
-| 要绕的坑 | 无 | `setOnGround` / `nav.stop` / `setMaxFollowRange` | 路线 A 的补丁漏一个就静默失败 |
-| 搜索半径 | `max(32, 距离+2)` clamp `[16,64]` | 固定 40，搜索盒由原版算 48 | 参考可到 64 |
-| A\* 节点预算 | **等于距离（16~64）** | 原版 `followRange×16 ≈ 640` | 参考只有原版 1/10，30 格绕行必撞顶 |
-| 精度 | 1 | 1 | 一致 |
-
-### A.2 执行与判定
-
-| 维度 | 参考 | v2 | 结论 |
-|---|---|---|---|
-| 驱动 | 非阻塞，每 tick 取 `WalkResult` | 阻塞，Promise + `poll` | 场景不同 |
-| 游标 | `path.next()` | 自维护 `nodeIndex` | 路线 B 下 `next()` 更省事 |
-| 节点阈值 | 1.0 | 0.35 | 取中间 0.5 |
-| 转向 | 先站定转身 + `turningInPlace` 豁免 | 边走边转 | **参考更好，已采纳** |
-| 跳跃 | 按住 | 点按 + 冷却 | **参考更顺，已采纳** |
-| 到达 | 纯水平 < 1.2 | 路径终点 + 三维 | 参考会误判楼层 |
-| 卡住 | 窗口式（锚点 + 0.5 格） | 单 tick 位移 | **参考更抗蠕动，已采纳** |
-| 超时 | `maxWalkTicks=200` **未被使用** | 400 tick | 参考实际只靠卡住退出 |
-
-### A.3 可靠性
-
-| 维度 | 参考 | v2 | 结论 |
-|---|---|---|---|
-| 未加载区块 | 无守卫 | 三层 | **本方案** |
-| 半截路径 | 不查 `reachesTarget` | 查 | **本方案** |
-| 输入层 | `setPressed(bool)` 幂等 | 幂等（原为引用计数） | 它独占输入才能直接写 |
-| 代码量 | 293 行 | ≈480 行 | 参考紧凑，因不做守卫 |
-| 可调试性 | `getDebugPathNodes()` + `showPath` | 只有日志 | **参考**，本方案补节点打印 |
-
-**融合结果**：路线 B 的入口 + 本方案的守卫/超时/三维到达 + 参考的转向/跳跃/卡住窗口 + 按距离给节点预算。
-
----
-
-## 附录 B：日志关键字
+## 附录：日志关键字
 
 | 日志 | 含义 |
 |---|---|
