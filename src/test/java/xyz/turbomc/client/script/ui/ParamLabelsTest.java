@@ -16,17 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-/**
- * 参数值本地化的两段式校验：<b>拼出的语言键对不对</b>、<b>语言文件里有没有这个键</b>。
- *
- * <p>这两段必须分别断言。真实事故：「按下 [上箭头]?」在界面上显示英文 {@code up arrow}——
- * 键名归一化只对 {@code OP} 做了空格换下划线，{@code KEY} 没做，于是拼出
- * {@code value.turbomc.key.up arrow}（带空格），查不到就回落成原始值。单字值 {@code space}
- * 恰好不需要归一化，所以只看「空格」是发现不了这个 bug 的。</p>
- *
- * <p>这里不碰 {@code I18n}（纯 JVM 起不来），只校验键名与语言资源本身：
- * 两者都对，运行时 {@code I18n.translate} 就一定能命中。</p>
- */
+/** 参数值本地化两段式校验：拼出的语言键（需小写+下划线归一化，如 up_arrow）与语言文件是否存在，分别断言。 */
 class ParamLabelsTest {
 
 	@ParameterizedTest(name = "{0} = {1} → {2}")

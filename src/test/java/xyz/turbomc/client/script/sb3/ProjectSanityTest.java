@@ -7,16 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-/**
- * {@link ProjectSanity} 的单元测试。
- *
- * <p>钉的是 DEF-03：造型为空的工程交给 VM，会抛 {@code Non-ascii character in
- * FixedAsciiString}，玩家看到的原因与真实缺陷毫无关系。这里保证载入前就能给出
- * 「哪个角色没有造型」或「project.json 哪里不对」。</p>
- *
- * <p>反向也要钉：正常工程必须放行——校验误伤就是「好好的工程突然载不进来」，
- * 比原来的报错更糟。</p>
- */
+/** ProjectSanity 单测：造型为空/JSON 缺陷在载入前给出可读原因；正常工程必须放行，避免误伤。 */
 class ProjectSanityTest {
 
 	@Test

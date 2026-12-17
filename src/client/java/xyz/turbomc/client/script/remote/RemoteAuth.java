@@ -6,20 +6,7 @@ import java.security.SecureRandom;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * 远程桥的令牌算法与绑定地址校验。
- *
- * <p>职责边界：只放纯函数与随机源，不读配置、不碰网络、不持有状态——所以它能在纯 JVM
- * 里单测，而这正是本项目唯一真正的准入边界，必须能被单独钉住。</p>
- *
- * <p><b>为什么 Origin 不够</b>：Origin 是浏览器自愿发送的握手头，非浏览器客户端可以任意
- * 伪造或干脆不带。绑定地址一旦不是回环，Origin 就从「安全边界」降级为「减少误连」，
- * 真正的准入只能靠这里的令牌。</p>
- *
- * <p><b>为什么是 Crockford Base32</b>：令牌要在 F7 面板上<b>手抄</b>（游戏内文本无法复制），
- * 因此字母表必须去掉 {@code I} / {@code L} / {@code O} / {@code U}——前三个与 {@code 1} / {@code 0}
- * 在等宽字体下难以区分，{@code U} 则避免拼出脏词。32 个符号正好 5 bit/字符。</p>
- */
+/** 令牌算法与绑定地址校验（纯函数/无状态，可在纯 JVM 单测）；Origin 可伪造，非回环绑定时令牌是唯一准入控制；令牌用 Crockford Base32 便于 F7 手抄。 */
 public final class RemoteAuth {
 	/**
 	 * 令牌字符表（Crockford Base32，去 I/L/O/U）。
@@ -81,16 +68,7 @@ public final class RemoteAuth {
 		return out.toString();
 	}
 
-	/**
-	 * 比较输入令牌是否与期望值一致。
-	 *
-	 * <p>用 {@link MessageDigest#isEqual} 做常量时间比较：逐字符 {@code equals} 会在
-	 * 第一个不同字符处提前返回，理论上可被计时侧信道逐位爆破。60 bit 空间下这种攻击
-	 * 不现实，但成本只有一行。</p>
-	 *
-	 * <p><b>期望值为空一律拒绝</b>——这是「只要连接就必须带令牌」的落点。若这里对空值
-	 * 放行，任何一次配置写入失败都会静默变成无认证。</p>
-	 */
+	/** 常量时间比较令牌；期望值为空一律拒绝，避免配置写入失败时静默变成无认证。 */
 	public static boolean matches(String input, String expected) {
 		String want = normalize(expected);
 		if (want.isEmpty()) {

@@ -8,23 +8,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import xyz.turbomc.TurboLog;
 
-/**
- * 折叠聚合日志：同一个 key 在窗口内只出首条，其余计数，窗口到期补一条带计数的摘要。
- *
- * <p><b>为什么不能只做「每 N 秒一条」</b>：那样读者只知道「发生过一次」，无法区分
- * 「偶发 1 次」与「持续 480 次」，也无法知道最后一次发生在什么状态。这里在桶里同时保留
- * 首样本与末样本，摘要里把次数和最后一条一起给出——信息被压缩，但没有被丢弃。</p>
- *
- * <p><b>为什么不丢全量</b>：每次调用无论是否被折叠，都会先落一条 {@code debug}。默认级别下
- * 玩家看不到重复行，排查时把对应 logger 调到 debug 就能拿到逐条明细。</p>
- *
- * <p><b>key 的设计规则</b>：{@code 子系统.事件:有限维度指纹}。维度必须是有限枚举
- * （opcode、包名、按键名）或可量化值（坐标量化到区块），否则 key 空间会无限增长。
- * 只用「日志模板」当 key 是错的——不同参数的同类错误会被压成一条。</p>
- *
- * <p><b>线程</b>：{@code [remote]} 的日志来自 WebSocket 连接线程，{@code [vm]}/{@code [path]}
- * 来自主线程，因此用 {@link ConcurrentHashMap}，桶内用桶级锁而不是全局锁。</p>
- */
+/** 折叠聚合日志：同一 key 窗口内只出首条并计数，到期补摘要（含首/末样本）；每次调用仍落 debug 明细；key 需有限维度，桶用 ConcurrentHashMap + 桶级锁。 */
 public final class FoldedLog {
 	/** 桶表硬上限：超出后不再新建桶，统一计入溢出计数。 */
 	private static final int MAX_KEYS = 512;
@@ -56,14 +40,7 @@ public final class FoldedLog {
 		}
 	}
 
-	/**
-	 * 窗口节流：窗口内首条立即输出，其余只计数；窗口到期后先补摘要再开新窗口。
-	 *
-	 * @param log      调用方的 logger，保证摘要与明细落在同一条通道上
-	 * @param key      折叠键，见类注释的 key 规则
-	 * @param windowMs 窗口长度（毫秒）
-	 * @param fmt      SLF4J 风格的 {@code {}} 占位模板
-	 */
+	/** 窗口节流：窗口内首条立即输出、其余计数，到期先补摘要再开新窗；key 规则见类注释。 */
 	public static void warn(Logger log, String key, long windowMs, String fmt, Object... args) {
 		String detail = sanitize(format(fmt, args));
 		log.debug("{}（折叠键 {}）", detail, key);

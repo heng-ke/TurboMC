@@ -8,16 +8,7 @@ import org.slf4j.LoggerFactory;
 import xyz.turbomc.client.script.view.ViewSmoother;
 import xyz.turbomc.TurboLog;
 
-/**
- * 一次「平滑转向」的会话：每 tick 把 yaw / pitch 朝目标收敛一段。
- *
- * <p>为什么必须跨 tick：{@code setYaw} 是瞬时写值，一次写到目标就是「瞬移转头」。
- * 脚本语义上这类积木要阻塞到「转到位」，所以和「走向」一样用
- * {@code requestWaitUntil} + {@code poll} 挂起线程。</p>
- *
- * <p>与寻路的关系：{@link xyz.turbomc.client.script.action.path.PathFollower} 每 tick 也会写 yaw。
- * 转向会话在跑时寻路会主动让出 yaw（否则两边互相抵消）。</p>
- */
+/** 「平滑转向」会话：跨 tick 收敛 yaw/pitch 并用 requestWaitUntil+poll 挂起线程；转向期间寻路会让出 yaw。 */
 public final class TurnSession {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
 

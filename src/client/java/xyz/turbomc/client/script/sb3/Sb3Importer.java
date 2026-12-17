@@ -23,15 +23,7 @@ import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-/**
- * sb3 → 可浏览的积木树。
- *
- * <p>导入后每个顶层积木链变成一份 {@link ScriptDefinition}，供列表展开与只读查看。
- * 脚本的编写与修改由 TurboWarp 负责，这里只做「看得见」。</p>
- *
- * <p>只还原「积木」这一层：造型、声音、角色属性不进入查看器（查看器也不维护它们），
- * 它们只影响 TurboWarp 里的编辑体验，对执行没有作用。</p>
- */
+/** sb3 → 可浏览积木树：顶层链转 ScriptDefinition，只还原积木层（造型/声音/角色属性不进查看器）。 */
 public final class Sb3Importer {
 	/** 导入结果。{@code error} 为 {@code null} 表示成功。 */
 	public record Result(List<ScriptDefinition> scripts, List<String> unsupported, String error) {
@@ -43,26 +35,10 @@ public final class Sb3Importer {
 	private Sb3Importer() {
 	}
 
-	/**
-	 * 积木树的递归深度上限。
-	 *
-	 * <p>sb3 的 {@code next} 链长度没有任何限制，几千个积木串成一条就是几千层递归；
-	 * 每层还压着 {@code JsonObject}、{@code BlockNode}、{@code Slot}，Java 默认线程栈
-	 * （512 KB–1 MB）几千层就会 {@code StackOverflowError}。512 层对正常工程绰绰有余，
-	 * 真有超长链也只是截断并在「不支持的积木」里记一条，不会把游戏打崩。</p>
-	 */
+	/** 积木树递归深度上限 512：next 链过长会耗尽线程栈，超出截断并记入「不支持的积木」。 */
 	private static final int MAX_CONVERT_DEPTH = 512;
 
-	/**
-	 * project.json 解压后的读取上限。
-	 *
-	 * <p>sb3 是用户从外部拖进来的文件，属于不完全可信输入：一个精心构造的 zip 可以把
-	 * {@code project.json} 声明成解压后几个 GB（压缩炸弹）。{@code ZipEntry.getSize()}
-	 * 来自 zip 头、可被伪造，所以只能靠「限读」而不是「先看声明大小」。</p>
-	 *
-	 * <p>32 MB 是余量很大的上限——正常工程（含大量角色与积木）通常在几 MB 量级；
-	 * 真正的超大工程会先被这条挡下并给出可读提示，而不是让堆慢慢涨到 OOM。</p>
-	 */
+	/** project.json 读取上限 32 MB：sb3 为不可信外部文件，防解压炸弹（zip 头声明大小可伪造，只靠限读）。 */
 	public static final int MAX_PROJECT_JSON_BYTES = 32 << 20;
 
 	/** 读取 sb3 压缩包并解析其中的 project.json。 */
@@ -490,16 +466,7 @@ public final class Sb3Importer {
 		return "";
 	}
 
-	/**
-	 * 下拉菜单的影子积木（{@code sensing_keyoptions}、{@code turbomc_menu_mouseButton} 等）
-	 * 只承载一个字段，那个值就是该参数位上要显示的文字。
-	 *
-	 * <p>不展开它，查看器会把整块菜单当成「嵌套积木」来渲染，屏幕上出现的是原始 opcode
-	 * （形如 {@code block.turbomc.turbomc_menu_mouseButton mouseButton=middle}）。
-	 * 判定条件刻意收紧到「影子 + 无输入 + 恰好一个字段」，避免误伤真正的表达式积木。</p>
-	 *
-	 * @return 菜单值；不是菜单积木时返回 {@code null}
-	 */
+	/** 展开下拉菜单影子积木（影子+无输入+恰好一个字段），取其唯一字段作为显示文字，避免显示原始 opcode。 */
 	private static Slot menuLiteral(JsonObject blocks, String id) {
 		JsonElement element = blocks.get(id);
 		if (element == null || !element.isJsonObject()) {

@@ -6,16 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import xyz.turbomc.client.script.runtime.ScratchCast;
 
-/**
- * 快照 JSON 的序列化（等价 {@code JSON.stringify}，不缩进）。
- *
- * <p>JSON 积木本身已迁到 JS（{@code turbowarp/src/json-lite.js}，浏览器与游戏内共用
- * 同一份实现），Java 侧只保留快照拼装需要的序列化。</p>
- *
- * <p><b>数值必须按 ECMAScript 规则输出</b>：{@code 1.0} 要写成 {@code 1}，
- * 否则回写的 JSON 与浏览器里存的不是同一串，字符串比较类脚本会莫名其妙不成立。
- * 复用 {@link ScratchCast#numberToString(double)}，与 ARCHITECTURE §3.1 同一套规则。</p>
- */
+/** 快照 JSON 序列化（等价 JSON.stringify，不缩进），数值按 ECMAScript 规则输出以与浏览器端一致。 */
 public final class JsonText {
 	private JsonText() {
 	}

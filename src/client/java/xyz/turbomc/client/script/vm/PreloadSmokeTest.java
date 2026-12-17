@@ -10,15 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.zip.ZipInputStream;
 
-/**
- * 预热效果测量：{@code vm.init()} 之后「首次 loadProject」要花多久，预热之后又花多久。
- *
- * <p><b>要回答的问题</b>：真机日志里首次 {@code loadProject} 是 307 ms，第二次只有 8–10 ms。
- * 如果先用一个空工程走一遍能把这 307 ms 吃掉，那么「在标题界面预热」就值得做；
- * 如果吃不掉（耗时其实跟着工程规模走），那就白付一次启动时间。</p>
- *
- * <p>用法：{@code -Pmode=cold} 只测冷启动，{@code -Pmode=preload} 先预热再测同一个工程。</p>
- */
+/** 预热效果测量：对比冷启动与先预热空工程后的首次 loadProject 耗时（Pmode=cold/preload）。 */
 public final class PreloadSmokeTest {
 	private static final String FIXTURE = "fixture.sb3";
 

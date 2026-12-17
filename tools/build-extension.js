@@ -1,32 +1,6 @@
 #!/usr/bin/env node
-/*
- * 从单一数据源渲染 TurboMC 扩展的产物：
- *
- *   turbowarp/src/blocks.data.js  +  turbowarp/src/items.data.js
- *            │
- *            ├─▶ turbowarp/turbomc-extension.js                    （编辑器副本，ES6，带占位方法与分组标题）
- *            └─▶ src/client/resources/assets/turbomc/vm/turbomc-extension.es5.js （运行时副本，ES5，无占位方法与标题）
- *
- *   turbowarp/src/json-lite.js
- *            ├─▶ 内联进编辑器副本（JSON 积木在浏览器本地求值）
- *            └─▶ 原样复制为 src/client/resources/assets/turbomc/vm/json-core.es5.js（游戏内同一份实现）
- *
- *   编辑器副本的读数表（READERS）同样从这里生成：blocks.data.js 每个 reporter/boolean 的
- *   `read` 字段序列化进 remote-client.js 的 `/* @tmc-readers *\/` 注入点。
- *   投影逻辑只允许写一处：手写第二份时漏一条不会报错，只会在浏览器里恒返回空值。
- *
- * 两份扩展产物的差异只有四处，其它内容必须逐字一致：
- *   1. 语法：编辑器是 class，运行时是普通对象（Rhino 里不需要 class，也就省掉 Babel 中间层）；
- *   2. 分组标题：只有编辑器渲染（内嵌 vm.es5.js 不支持 label）；
- *   3. 菜单 items：编辑器内联数组（Worker 要结构化克隆），运行时用函数引用（省 1.6 秒初始化）；
- *   4. 占位方法：只有编辑器生成（游戏内由 vm-bootstrap 注入真实调用）。
- *      例外：JSON 一族是纯计算，编辑器也不生成 __tmc 占位，直接调本地实现——
- *      否则「未连接 → fallback」会把它们短路成假值。
- *
- * 用法：
- *   node tools/build-extension.js           写入产物
- *   node tools/build-extension.js --check   只校验产物是否过期（CI 用，过期退出非零）
- */
+/* 从 blocks.data.js/items.data.js/json-lite.js 渲染扩展产物（编辑器 ES6 + 运行时 ES5 + json-core.es5.js）与 remote-client 读数表；
+ * 两份产物仅语法/分组标题/菜单 items/占位方法不同。用法：node tools/build-extension.js [--check]。 */
 
 const fs = require('fs');
 const path = require('path');
@@ -146,18 +120,7 @@ function withReaders(source) {
 	return source.replace(marker, emitReaders());
 }
 
-/**
- * 读数声明的双向校验。
- *
- * <p>三条规则：</p>
- * <ol>
- *   <li>每个 reporter / boolean 必须能回答——有 {@code read}、标了 {@code unsupported}，
- *       或者由本地实现兜底（JSON 纯计算与读写 VM 列表）。漏了直接失败；</li>
- *   <li>{@code read} 里引用的 {@code s.<字段>} 必须真实存在于快照；</li>
- *   <li>{@code unsupported} 不能同时带 {@code read}——那种自相矛盾会让构建期跳过、
- *       运行期又有实现，两个信号互相掩盖。</li>
- * </ol>
- */
+/** 读数声明双向校验：每个 reporter/boolean 需有 read、unsupported 或本地兜底；read 里的 s.<字段> 必须存在于快照；unsupported 不能同时带 read。 */
 function assertReads() {
 	const keys = snapshotTopLevelKeys();
 	const missing = [];
@@ -247,14 +210,7 @@ const literal = (value) => {
 
 const oneLine = (text) => String(text).replace(/\s*\n\s*/g, ' ');
 
-/**
- * 参数顺序以**中文文案**为准，写进产物的 {@code argOrder}。
- *
- * <p>为什么不能直接让 vm-bootstrap 从 text 里提：运行时 text 是 {@code T(en, zh)}，
- * 喊什么语言就按什么语言的占位符顺序传参。JSON 那批积木的中英文顺序本来就不一致
- * （如 {@code set [item] in [json]} 对 {@code 把 [json] 中 [item] 设为}），
- * 英文环境下实参会整体错位，而 Java 侧是按中文顺序读的。</p>
- */
+/** 参数顺序以中文文案为准写入 argOrder（运行时 text 随语言变，中英文占位符顺序不一致会让实参错位）。 */
 function argOrder(block) {
 	if (!block.text || !block.text.zh) {
 		return [];
@@ -330,15 +286,7 @@ function emitMenus(target) {
 	return menus.join(',\n');
 }
 
-/**
- * 生成每个积木的方法体：统一转发到 {@code __tmc}。
- *
- * <p>所有积木都走同一个入口，由 {@code remote-client.js} 决定：未连接执行 fallback
- * （即 blocks.data.js 里的 stub），连接后 reporter 读快照缓存、command 走 RPC。</p>
- *
- * <p>参数顺序用 {@link #argOrder}（中文文案的占位符顺序），与远程协议的 {@code argv}
- * 直接对应；hat 积木不生成方法——它们不会被调用，是线程入口。</p>
- */
+/** 生成积木方法体统一转发到 __tmc（未连接执行 stub fallback，连接后走快照/RPC）；参数顺序用 argOrder，hat 积木不生成方法。 */
 function emitStubs() {
 	const stubs = [];
 	for (const block of DATA.blocks) {
@@ -474,7 +422,7 @@ ${emitMenus('editor')}
 			};
 		}
 
-		// ---- 浏览器占位实现：只打印，不做任何事；游戏内会被整体替换 ----
+		// 浏览器占位实现：只打印，不做任何事；游戏内会被整体替换
 ${emitStubs()}
 
 		preview(name) {
@@ -484,16 +432,7 @@ ${emitStubs()}
 
 ${JSON_LITE}
 
-	/*
-	 * 纯计算积木（JSON 一族）的本地入口：构建期为这 27 块生成直调，
-	 * 运行期完全不经过 __tmc，因此与「是否已连接游戏」无关。
-	 *
-	 * <p>这些积木不进 __tmc：__tmc 的第一句就是「未连接 → 返回 fallback」，共用入口会让
-	 * 「导入扩展后、连接游戏前」的 JSON 全部变成占位假值（长度恒 0、取键恒空串、
-	 * 新建数组得到 {}）。因此它们必须在连接判断之外执行。</p>
-	 *
-	 * <p>查表只做一次：createJsonLite() 每次调用都会重建整张积木表，热路径上不能重复付这个代价。</p>
-	 */
+	/* JSON 纯计算积木的本地入口：构建期为 27 块生成直调，不进 __tmc（避免未连接时被短路成占位假值）；查表只做一次。 */
 	let __tmcJsonBlocks = null;
 	function __tmcJson(opcode, argv, isBoolean) {
 		if (!__tmcJsonBlocks) {

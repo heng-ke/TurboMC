@@ -4,17 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import xyz.turbomc.client.script.sb3.Sb3Importer;
 
-/**
- * 深度保护冒烟：一条上万积木的 {@code next} 链必须被截断成可读提示，而不是打穿线程栈。
- *
- * <p><b>为什么值得单独守</b>：{@code Sb3Importer.convert} 沿 {@code next} 链递归，而 Scratch
- * 对链长没有任何限制；{@code StackOverflowError} 又是 {@code Error} 而不是
- * {@code RuntimeException}，早先的兜底拦不住它——它会一路冒到 F7 列表的点击回调里，
- * 表现为「导入一个大工程，客户端直接崩了」，且没有任何提示。</p>
- *
- * <p>本用例直接调 {@link Sb3Importer#parse}（不经过 {@code read}），所以断言的是
- * 「深度限制本身生效」，而不是「最后一道 SOE 兜底生效」。两者互为保险。</p>
- */
+/** 深度保护冒烟：上万积木的 next 链必须被截断为可读提示而非 StackOverflowError；直接调 Sb3Importer.parse 验证深度限制本身。 */
 public final class DepthSmokeTest {
 	/** 远超默认线程栈能承受的递归深度。 */
 	private static final int CHAIN = 20_000;

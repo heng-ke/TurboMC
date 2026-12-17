@@ -120,22 +120,8 @@ public class TurboMCClient implements ClientModInitializer {
 					ScriptEngine.get().fireChat(text);
 				});
 
-		// 「服务端消息」通道。
-		//
-		// 代理服/子服常把玩家聊天包成 system 消息下发（客户端日志表现为
-		// "[System] [CHAT] 名字: 内容"，而真玩家聊天是 "[CHAT] <名字> 内容"），
-		// 聊天栏里看着一模一样，但协议层是不同的包，Fabric 的 CHAT 事件不会触发。
-		// 只订阅 CHAT 的后果是「单人/局域网正常、进服务器后当聊天包含永不触发」。
-		//
-		// 这个通道要额外挡两类东西：动作栏消息（overlay）、插件广告。
-		// 前者靠 overlay 标记，后者靠 ChatServerAnyMatch 默认为 false——只放行
-		// 「关键词可确定且命中」的帽子，空关键词/复合表达式一律不启动。
-		//
-		// 线程：与上面的 CHAT 回调一样在主线程。1.21.11 的 ClientPlayNetworkHandler
-		// 两个入口（onChatMessage / onGameMessage）第一句就是 NetworkThreadUtils.forceMainThread：
-		// 不在客户端线程时把包塞进 PacketApplyBatcher 并抛 OffThreadException，
-		// 随后由 MinecraftClient.tick() 里的 apply() 执行。所以这两个回调与 vm.tick 天然串行，
-		// 不需要「入队 + 主线程派发」。真正在 Netty 上的是 DISCONNECT（见下方注册处，已投递回主线程）。
+		// 「服务端消息」通道：代理服会把玩家聊天包成 system 消息（CHAT 事件不触发）。
+		// 同在主线程（1.21.11 强制主线程）；overlay 动作栏与插件广告另由 overlay 标记与 ChatServerAnyMatch 过滤。
 		ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
 			assertMainThread("GAME");
 			// 动作栏（血量、计时、经验提示）不是聊天，混进来会让帽子疯狂启动
@@ -227,16 +213,7 @@ public class TurboMCClient implements ClientModInitializer {
 		}
 	}
 
-	/**
-	 * 无头环境下替用户把远程桥打开。
-	 *
-	 * <p>无头部署没有 F6、没有 ModMenu，而浏览器面板是唯一能改配置的地方——面板又要求
-	 * {@code dev.enabled} 已开。这是自举的，只能由代码做一次。</p>
-	 *
-	 * <p><b>只影响本进程</b>：不写 {@code dev.enabled}，否则「这次跑在无头下」会变成
-	 * 「以后永远开端口」。绑定地址沿用 {@code dev.bindAddress}（跨机场景正依赖这一点），
-	 * 所以地址填 {@code 0.0.0.0} 时同样会对外监听，令牌仍是唯一准入控制。</p>
-	 */
+	/** 无头环境替用户在本进程内打开远程桥：不写 dev.enabled，避免把一次性状态持久化；绑定地址仍沿用 dev.bindAddress。 */
 	private boolean autoDev() {
 		TurboMCConfig config = TurboMCConfig.get();
 		if (!config.shouldAutoEnableOnHeadless() || HeadlessDetect.autoSuppressed()
@@ -251,23 +228,7 @@ public class TurboMCClient implements ClientModInitializer {
 		return true;
 	}
 
-	/**
-	 * 压住「失焦暂停」。
-	 *
-	 * <p>浏览器或编辑器在前台时游戏窗口必然失去焦点，原版会因此弹出暂停界面、单机世界
-	 * 随之停住：脚本读到的坐标不再变化、按键被 GUI 吞掉、动作积木看着成功但世界不动。
-	 * 这不是脚本的 bug，是「同机多窗口」这种用法的固有冲突。</p>
-	 *
-	 * <p>两种触发条件，任一成立即生效：</p>
-	 * <ul>
-	 *   <li><b>远程会话中</b>——必须生效，否则开发者一操作浏览器脚本就冻住；</li>
-	 *   <li><b>配置项 {@code keepRunningWhenUnfocused}</b>——用户希望平时也不暂停。</li>
-	 * </ul>
-	 *
-	 * <p>两层处理：把 {@code pauseOnLostFocus} 置假；再兜底关掉「因失焦弹出来的暂停界面」。
-	 * 只认 `失焦 + GameMenuScreen` 这一种组合——玩家自己按 ESC 的暂停不动它。
-	 * 两个条件都撤掉时恢复原值，不改用户的持久化设置。</p>
-	 */
+	/** 压住「失焦 + GameMenuScreen」的暂停：远程会话中或配置 keepRunningWhenUnfocused 为真时生效，两个条件都撤销后恢复原值。 */
 	private void guardFocusPause(MinecraftClient client) {
 		boolean remote = ScriptEngine.get().status() == ScriptEngine.Status.REMOTE;
 		boolean wanted = remote || TurboMCConfig.get().shouldKeepRunningWhenUnfocused();
@@ -304,7 +265,7 @@ public class TurboMCClient implements ClientModInitializer {
 
 		while (toggleScriptKey.wasPressed()) {
 			// 语义全部收敛在 toggleFromHost()：远程面板走同一个入口。
-			// 两处各写一遍必然漂移——DEF-02（「停止全部」要按两次 F6）就是漂移的产物。
+			// 两处各写一遍必然漂移（曾出现「停止全部」要按两次 F6 的问题）。
 			ScriptEngine.ToggleResult result = ScriptEngine.get().toggleFromHost();
 			if (client.player == null) {
 				continue;
@@ -333,19 +294,7 @@ public class TurboMCClient implements ClientModInitializer {
 		RemoteBridge.get().tick(client);
 	}
 
-	/**
-	 * 确认聊天回调落在客户端主线程。
-	 *
-	 * <p>1.21.11 的 {@code ClientPlayNetworkHandler.onChatMessage} / {@code onGameMessage}
-	 * 第一句是 {@code NetworkThreadUtils.forceMainThread(packet, this, client.getPacketApplyBatcher())}：
-	 * 不在 batcher 线程时把包塞进队列并抛 {@code OffThreadException}，包随后在
-	 * {@code MinecraftClient.tick()} 的 {@code packetApplyBatcher.apply()} 里执行。
-	 * 而 batcher 是用 {@code MinecraftClient.thread} 构造的，也就是渲染线程——
-	 * 所以这两个事件本来就与 {@code vm.tick} 同线程，不存在与 VM 的并发。</p>
-	 *
-	 * <p>这里只留一道便宜的保险：将来若上游改了这条路径、或别的模组手工重放事件，
-	 * 会先在日志里露头，而不是变成「帽子偶尔丢一次」这种查不出来的现象。</p>
-	 */
+	/** 确认聊天回调落在客户端主线程（1.21.11 的 batcher 以 MinecraftClient.thread 构造，本应与 vm.tick 同线程）；只留一道日志保险，防止上游改动或他模组重放后静默丢帽子。 */
 	private static void assertMainThread(String channel) {
 		MinecraftClient client = MinecraftClient.getInstance();
 		if (client != null && !client.isOnThread()

@@ -13,17 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import xyz.turbomc.TurboLog;
 
-/**
- * Cloth Config 配置界面。
- *
- * <p>仅当 Cloth Config 存在时才会被加载（从 {@link ModMenuIntegration} 间接引用），
- * 因此本类可以自由使用 Cloth Config 的 API。</p>
- *
- * <p><b>分类按「作用主题」划分</b>，不按代码里的配置段划分：同一主题的设置项必须
- * 出现在同一个分类里，否则「寻路开关在这一页、寻路参数在那一页」这类分裂会逼迫
- * 使用者在两页之间来回跳。分类顺序即使用频次：常规 → 脚本引擎 → 显示 → 聊天 →
- * 寻路 → AI 对话 → 开发者 → 按键权限。</p>
- */
+/** Cloth Config 配置界面：仅 Cloth Config 存在时加载；分类按作用主题而非配置段划分。 */
 public final class TurboMCConfigScreen {
 	/**
 	 * 已保存密钥的占位显示。
@@ -48,7 +38,7 @@ public final class TurboMCConfigScreen {
 
 		ConfigEntryBuilder entries = builder.entryBuilder();
 
-		// ---- 常规 ----
+		// 常规
 		ConfigCategory general = builder.getOrCreateCategory(Text.translatable("config.turbomc.category.general"));
 
 		general.addEntry(entries
@@ -58,7 +48,7 @@ public final class TurboMCConfigScreen {
 				.setSaveConsumer(value -> config.masterEnabled = value)
 				.build());
 
-		// ---- 脚本引擎 ----
+		// 脚本引擎
 		// 只放「引擎怎么跑」：启动/停止策略、时间预算、热重载、失焦行为。
 		// 展示相关的项全部在「显示」，聊天相关全部在「聊天」。
 		ConfigCategory script = builder.getOrCreateCategory(Text.translatable("config.turbomc.category.script"));
@@ -131,7 +121,7 @@ public final class TurboMCConfigScreen {
 				.setSaveConsumer(value -> config.waitInSeconds = value)
 				.build());
 
-		// ---- 显示 ----
+		// 显示
 		// 所有「画在屏幕上」的项集中在这里：HUD 位置、气泡、列表监视器、画框、
 		// AI 结论。改外观不必再翻脚本引擎或 AI 分类。
 		ConfigCategory display = builder.getOrCreateCategory(Text.translatable("config.turbomc.category.display"));
@@ -236,7 +226,7 @@ public final class TurboMCConfigScreen {
 				.setSaveConsumer(value -> config.ai.hudReplyChars = value)
 				.build());
 
-		// ---- 聊天 ----
+		// 聊天
 		// 全部是「脚本与聊天栏如何交互」，与引擎启停无关。
 		ConfigCategory chat = builder.getOrCreateCategory(Text.translatable("config.turbomc.category.chat"));
 
@@ -276,7 +266,7 @@ public final class TurboMCConfigScreen {
 				.setSaveConsumer(value -> config.chatServerAnyMatch = value)
 				.build());
 
-		// ---- 寻路 ----
+		// 寻路
 		// 开关和参数在同一页：调「走向」时不需要跨分类找显示开关。
 		ConfigCategory pathing = builder.getOrCreateCategory(Text.translatable("config.turbomc.category.pathing"));
 		TurboMCConfig.Pathing path = config.pathing;
@@ -362,7 +352,7 @@ public final class TurboMCConfigScreen {
 				.setSaveConsumer(value -> path.maxDistance = value)
 				.build());
 
-		// ---- AI 对话 ----
+		// AI 对话
 		// 只留请求参数；HUD 三项已移到「显示」。
 		ConfigCategory ai = builder.getOrCreateCategory(Text.translatable("config.turbomc.category.ai"));
 		TurboMCConfig.Ai section = config.ai;
@@ -436,7 +426,7 @@ public final class TurboMCConfigScreen {
 				.setTooltip(Text.translatable("config.turbomc.ai.max_tokens.tooltip"))
 				.setSaveConsumer(value -> {
 					try {
-						// 保存时就钳到有效范围：否则界面会留住一个运行时永不生效的数字（DEF-05）
+						// 保存时就钳到有效范围：否则界面会留住一个运行时永不生效的数字
 						section.maxTokens = TurboMCConfig.clampMaxTokens(Integer.parseInt(value.trim()));
 					} catch (RuntimeException ignored) {
 						// 同上：非法输入不覆盖
@@ -451,7 +441,7 @@ public final class TurboMCConfigScreen {
 				.setTooltip(Text.translatable("config.turbomc.ai.timeout.tooltip"))
 				.setSaveConsumer(value -> {
 					try {
-						// 保存时就钳到有效范围：否则界面会显示 600 秒，实际生效仍是 300 秒（B9）
+						// 保存时就钳到有效范围：否则界面会显示 600 秒，实际生效仍是 300 秒
 						long ms = (long) Integer.parseInt(value.trim()) * 1000L;
 						section.timeoutMs = TurboMCConfig.clampTimeout(
 								ms > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) ms);
@@ -477,7 +467,7 @@ public final class TurboMCConfigScreen {
 				.setSaveConsumer(value -> section.maxConcurrent = value)
 				.build());
 
-		// ---- 开发者 ----
+		// 开发者
 		// 远程桥单独成页：普通玩家不该在「脚本引擎」列表底部撞见 Origin 白名单，
 		// 也不该因为顺手滑到底就打开一个本机监听端口。
 		ConfigCategory developer =
@@ -587,7 +577,7 @@ public final class TurboMCConfigScreen {
 				})
 				.build());
 
-		// ---- 按键权限 ----
+		// 按键权限
 		ConfigCategory keys = builder.getOrCreateCategory(Text.translatable("config.turbomc.category.keys"));
 
 		keys.addEntry(entries
@@ -664,14 +654,7 @@ public final class TurboMCConfigScreen {
 		}
 	}
 
-	/**
-	 * 端口框显示「生效值」，而不是 json 里的原始值。
-	 *
-	 * <p>手改文件写成 70000 时，实际生效的是 65535；直接回显 70000 等于界面在说谎——
-	 * 用户以为改的是 70000，重启后还是 65535，无从解释。</p>
-	 *
-	 * <p>不能直接夹到 1–65535：{@code 0} 表示「自动分配」，夹成 1 会把语义改掉。</p>
-	 */
+	/** 端口框显示生效值（越界钳到 1–65535），但保留 0 = 自动分配 的语义。 */
 	private static String shownPort(Integer port) {
 		if (port == null || port == 0) {
 			return "0";

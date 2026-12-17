@@ -4,27 +4,7 @@ import xyz.turbomc.client.script.action.NativeRegistry;
 import xyz.turbomc.client.script.runtime.ChatGate;
 import xyz.turbomc.client.script.block.BlockRegistry;
 
-/**
- * 「当聊天包含」的触发次数冒烟。
- *
- * <p>要回答三个问题：一条聊天会不会让同一个帽子跑多次；关键词过滤在
- * <b>玩家聊天通道</b>（{@code allowAnyKeyword = true}）与<b>服务端消息通道</b>
- * （{@code false}）下各自的行为；接在关键词槽里的变量能否被正确求值。</p>
- *
- * <p>scratch-vm 只对 {@code edgeActivated} 的帽子做逐帧检查，而扩展里三个事件帽子都显式声明了
- * {@code isEdgeActivated: false}，理论上只能由宿主的 {@code startHats} 拉起。这个用例用
- * 「计数变量 +1」把「跑了几次」变成可断言的事实。</p>
- *
- * <p>工程里有三顶帽子，各自一个计数器：</p>
- *
- * <ol>
- *   <li>关键词 {@code hello}（字面量）；</li>
- *   <li>关键词为空（任意匹配语义）；</li>
- *   <li>关键词是<b>舞台上的变量</b> {@code kw}，初值 {@code abc}。</li>
- * </ol>
- *
- * <p>仅手动运行：{@code ./gradlew vmChat}。</p>
- */
+/** 「当聊天包含」触发次数冒烟：三顶帽子（字面量 hello / 空关键词 / 舞台变量关键词）验证重复触发、两种通道的关键词过滤与变量求值。仅手动：./gradlew vmChat。 */
 public final class ChatHatTest {
 	private ChatHatTest() {
 	}
@@ -83,7 +63,7 @@ public final class ChatHatTest {
 				+ " 放行模式=起" + anyStart + "→" + blank3
 				+ " 放行仍过滤=起" + anyStart2 + "→" + blank);
 
-		// ---- A：触发消息绑定到线程 ----
+		// A：触发消息绑定到线程
 		// 模拟真实时序：A 到货 → 帽子入队（此刻还没执行）→ 同一 tick 内 B 到货覆盖全局槽
 		// → 线程执行时「最近的聊天」必须仍是 A。
 		xyz.turbomc.client.script.runtime.ChatState.clear();

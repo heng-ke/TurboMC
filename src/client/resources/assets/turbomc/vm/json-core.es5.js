@@ -1,20 +1,4 @@
-/*
- * JSON 积木的唯一实现（浏览器编辑器与游戏内 Rhino 共用同一份源码）。
- *
- * <p><b>为什么是 ES5</b>：这份文件有两个宿主——TurboWarp 浏览器（V8，什么语法都吃）
- * 与内嵌 Rhino 1.7.15（{@code optimizationLevel=-1} 纯解释执行）。Rhino 1.7.15 不支持
- * {@code class}，{@code const} 在同一函数内重复声明还会直接报错，所以这里只写 ES5：
- * 浏览器跑 ES5 没有任何问题，反过来 Rhino 跑 ES6 会直接起不来。</p>
- *
- * <p><b>为什么不再有 Java 副本</b>：reporter 在 Scratch 里是同步求值，浏览器不可能为了一次读数
- * 去等 RPC，所以这批纯计算积木只能在 JS 里实现；两处各写一份就是两份实现、两份维护。
- * 现在只保留这一份：编辑器直接调用，游戏内由 vm-bootstrap 装到扩展对象上。
- * 与 Java 的历史基线仍可用 tools/json-parity-cases.json 逐条核对（{@code build/json-parity-java.json}
- * 是迁移前生成的 golden，用来证明改写没有改变行为）。</p>
- *
- * <p>由 tools/build-extension.js 拼进编辑器产物，并原样复制为运行时副本
- * {@code assets/turbomc/vm/json-core.es5.js}。</p>
- */
+/* JSON 积木唯一实现（浏览器编辑器与游戏内 Rhino 共用）：必须 ES5（Rhino 1.7.15 不支持 class/const 重复声明）；由 build-extension 拼进编辑器产物并复制为 json-core.es5.js。 */
 function createJsonLite() {
 	'use strict';
 
@@ -40,7 +24,7 @@ function createJsonLite() {
 		return value < 0 ? Math.ceil(value) : Math.floor(value);
 	}
 
-	// ---- Scratch 值转换（对齐 ScratchCast） ----
+	// Scratch 值转换（对齐 ScratchCast）
 
 	function toStr(value) {
 		if (value === null || value === undefined) {
@@ -120,7 +104,7 @@ function createJsonLite() {
 		return diff < 0 ? -1 : (diff > 0 ? 1 : 0);
 	}
 
-	// ---- 严格 JSON 解析（逐条对齐原 JsonText.Parser 的行为） ----
+	// 严格 JSON 解析（逐条对齐原 JsonText.Parser 的行为）
 	//
 	// 不用 JSON.parse 的原因只有一个：错误信息要逐字一致。
 	// 「是不是合法 JSON」这块积木的返回值是给人看的，报错文案必须固定。
@@ -528,7 +512,7 @@ function createJsonLite() {
 		return parsed.ok && Array.isArray(parsed.value) ? parsed.value : null;
 	}
 
-	// ---- 积木实现 ----
+	// 积木实现
 
 	var BLOCKS = {};
 

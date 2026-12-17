@@ -3,14 +3,7 @@ package xyz.turbomc.client.script.action.path;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.util.math.BlockPos;
 
-/**
- * 「走向」的目标坐标。
- *
- * <p>三轴全部来自积木参数，宿主不做任何推断——同列可能有地面、地洞、二楼多个可站立面，
- * 猜错了表现为「走向某个坐标却钻进地洞」，比让脚本作者多填一个参数难查得多。</p>
- *
- * @param pos 目标站立格（玩家脚底所在的方块格），不是脚下方块，也不是精确高度
- */
+/** 「走向」目标坐标：三轴全由积木参数给出，宿主不做推断；pos 为目标站立格（脚底所在格）。 */
 public record MoveTarget(BlockPos pos) {
 	// 到达容差见 TurboMCConfig#pathArriveHorizontal() / #pathArriveVertical()（默认 0.3 / 0.6）
 

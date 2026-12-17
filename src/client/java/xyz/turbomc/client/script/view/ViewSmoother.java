@@ -4,31 +4,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.util.math.MathHelper;
 import xyz.turbomc.client.script.action.motion.TurnMath;
 
-/**
- * 视角平滑器：把「目标角度」在<b>渲染帧</b>上逐步兑现，而不是每 tick 写一次。
- *
- * <p><b>为什么必须放在渲染帧</b>：原版第一人称的 {@code ClientPlayerEntity#getYaw(float)}
- * 在非骑乘时直接返回原始 yaw（相机不做 tick 内插值，见 ARCHITECTURE §13），
- * 所以 tick 里每 50 ms 写一次，画面就是每 3 帧（60 fps）跳一格。改成每帧写一次、
- * 步长按帧间隔算，相机每帧都能读到新值，台阶自然消失。整条路径不需要 mixin。</p>
- *
- * <p><b>分工</b>：tick 层只产出目标（{@link #setWalkTarget} / {@link #setTurnTarget}），
- * 本类负责「怎么过去」。目标在两个 tick 之间保持不变，帧层持续收敛，
- * 因此节点切换造成的目标跳变也会被抹平。</p>
- *
- * <p><b>四种归属</b>：</p>
- * <ul>
- *   <li>{@link Mode#WALK}：寻路会话持有，只控 yaw；</li>
- *   <li>{@link Mode#TURN}：平滑转向会话持有，yaw + pitch；</li>
- *   <li>{@link Mode#MANUAL}：「看向 / 看向坐标」积木直接写值后占用，<b>一直保持到下一次
- *       走向或转向开始</b>（对应 Scratch 里 point in direction 的持久语义）；</li>
- *   <li>{@link Mode#NONE}：不控制，视角完全归玩家与原版。</li>
- * </ul>
- *
- * <p><b>玩家接管</b>：每帧比对「上一帧我们写下的 yaw」与「当前 yaw」，不一致就说明
- * 有别人（鼠标、其他模组）改过，本帧让位、下一帧继续。不用 {@code mouse.getX()}：
- * 锁光标（FPS 模式）下光标坐标不一定变化，yaw 的变化才是可靠信号。</p>
- */
+/** 视角平滑器：在渲染帧按 dt 收敛目标角度（避免 tick 频率写 yaw 的台阶感）；归属分 WALK/TURN/MANUAL/NONE，MANUAL 保持到下次走向/转向；每帧比对 yaw 检测玩家接管并让位。 */
 public final class ViewSmoother {
 	public enum Mode {
 		/** 不控制视角。 */
@@ -67,7 +43,7 @@ public final class ViewSmoother {
 	private ViewSmoother() {
 	}
 
-	// ---- 目标登记 ----
+	// 目标登记
 
 	/**
 	 * 登记走路时的目标朝向（只控 yaw）。
@@ -143,7 +119,7 @@ public final class ViewSmoother {
 		lastAppliedYaw = Float.NaN;
 	}
 
-	// ---- 帧回调 ----
+	// 帧回调
 
 	/**
 	 * 每渲染帧调用一次（{@code WorldRenderEvents.START_MAIN}）。
@@ -202,7 +178,7 @@ public final class ViewSmoother {
 		lastAppliedYaw = client.player.getYaw();
 	}
 
-	// ---- 观测（HUD / 冒烟测试）----
+	// 观测（HUD / 冒烟测试）
 
 	public static Mode mode() {
 		return mode;

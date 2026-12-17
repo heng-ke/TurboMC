@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * {@link ChatText} 的单元测试。
  *
- * <p>这个类守的是「不把玩家踢出存档」。真机上验证的代价很高（每次都是断线重连），
+ * <p>这个类守的是「不把玩家踢出存档」。游戏内验证的代价很高（每次都是断线重连），
  * 而失败模式非常明确：服务端 {@code multiplayer.disconnect.illegal_characters}。
  * 所以在这里把每一种会被拒的字符都钉住。</p>
  */
@@ -72,7 +72,7 @@ class ChatTextTest {
 		return total;
 	}
 
-	// ---- 分段 ----
+	// 分段
 
 	@Test
 	@DisplayName("短文本只有一段，内容不变")

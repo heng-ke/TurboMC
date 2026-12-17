@@ -9,20 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * 「说 / 思考」气泡的簿记。
- *
- * <p>气泡状态来自 scratch-vm 的 target：{@code looks_say} 把 {@code (type, text, usageId)}
- * 写在角色身上，下一次说话或「停止全部」才覆盖。这里的问题在于<b>过期</b>——
- * 如果只按「气泡到期就删」实现，删掉之后 VM 仍然在报同一句，下一帧又会被当成新气泡
- * 重新登记，形成「删掉即复活」，气泡就再也不会消失（DEF-06）。</p>
- *
- * <p>因此过期时除了删显示，还要把这个 {@code usageId} 记进 {@link #retired}：
- * VM 每次说话都会换一个 usageId（{@code _updateBubble} 里现生成），所以记住旧 id
- * 不会挡住玩家下一次说话，只会挡住「同一条已播完的消息被重新登记」。</p>
- *
- * <p>本类不依赖任何 Minecraft 类型，纯状态机，可直接单测。</p>
- */
+/** 「说/思考」气泡簿记：到期删除并记录 usageId 到 retired，防止 VM 持续上报同一句导致「删掉即复活」；纯状态机可单测。 */
 final class SpeechBubbleBook {
 	/** 记住多少个已播完的 usageId。VM 只会报当前这一句，留几十个足够，且不会无限涨。 */
 	private static final int MAX_RETIRED = 64;
@@ -113,14 +100,7 @@ final class SpeechBubbleBook {
 	record View(List<Bubble> shown, int hidden) {
 	}
 
-	/**
-	 * 按「新的优先」挑出最多 {@code limit} 条，并报出被挤掉的数量。
-	 *
-	 * <p>时间戳相同的按登记顺序排（稳定排序），所以同一 tick 内说话的多个角色里，
-	 * <b>最早登记的会先被挤掉</b>。这不是缺陷：HUD 是叠在画面上的，条数必须封顶；
-	 * 但挤掉之后要能用 {@code hidden} 告诉玩家「还有人说过话」，
-	 * 否则四个角色同时说话只看到三条，会以为第四个没说话。</p>
-	 */
+	/** 按「新的优先」取最多 limit 条并返回被挤掉数量（稳定排序，同 tick 最早登记先被挤掉）；hidden 让玩家知道还有角色说过话。 */
 	View view(int limit) {
 		int cap = Math.max(1, limit);
 		// 绝大多数帧里内容没变：直接复用上一次结果，避免每帧复制 + 排序 + 再复制

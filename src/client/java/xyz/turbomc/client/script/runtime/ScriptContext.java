@@ -6,15 +6,7 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-/**
- * 脚本可见的宿主环境。
- *
- * <p>刻意用 {@link Object} 持有宿主句柄、不直接引用任何 Minecraft 类型，使动作层
- * 与测试可以在没有客户端实例的情况下加载——冒烟测试正是靠这一点在纯 JVM 里跑通。</p>
- *
- * <p>实例每 tick 重建一次，因此内部的 {@link #cached} 天然是「单 tick 缓存」：
- * 多个查询积木读取同一份世界数据时只遍历一次。</p>
- */
+/** 脚本可见宿主环境：Object 持有句柄以脱离 Minecraft 类型在纯 JVM 测试；每 tick 重建，cached 即单 tick 缓存。 */
 public final class ScriptContext {
 	private final Object handle;
 	private final Map<String, Object> cache = new HashMap<>();
@@ -38,7 +30,7 @@ public final class ScriptContext {
 		return value;
 	}
 
-	// ---- 阻塞动作的等待请求 ----
+	// 阻塞动作的等待请求
 
 	/**
 	 * 动作请求脚本暂停的帧数，供 JS 运行时包装成 Promise。
@@ -88,7 +80,7 @@ public final class ScriptContext {
 		return value;
 	}
 
-	// ---- 挖掘等待 ----
+	// 挖掘等待
 
 	/**
 	 * 一次挖掘判定的结果。

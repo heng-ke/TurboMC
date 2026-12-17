@@ -26,21 +26,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
 
-/**
- * 界面控件树的枚举：把 {@code Screen} 的 {@code children()} 递归摊平成一份节点表。
- *
- * <p><b>为什么能这么做</b>：1.21.11 的 {@code Screen} 实现 {@code ParentElement}，
- * {@code children()} 与几何读取全在 public API 上，不需要 access widener，也不需要反射。
- * {@code EntryListWidget} 也是 {@code ParentElement}，它的行会作为节点出现，
- * 行内按钮则通过 {@code Widget.forEachChild} 汇总成行的名字。</p>
- *
- * <p><b>为什么屏幕自身不算节点</b>：脚本要的是「第 0 个控件」，不是「第 0 个是屏幕本身」。
- * 把 Screen 计入会让所有索引偏移一位，而偏移这种错误在脚本里表现为「点了旁边的按钮」，
- * 极难排查。</p>
- *
- * <p><b>索引不跨帧</b>：见 {@link WidgetInfo} 的说明。这里刻意不做缓存——缓存会让
- * 「明明枚举过却点错」这种症状带上一个隐式状态来源，比不缓存更难查。</p>
- */
+/** 界面控件树枚举：用 Screen/EntryListWidget 的 public ParentElement.children() 递归摊平；屏幕自身不算节点以保证索引从 0 开始，且不跨帧缓存。 */
 public final class ScreenWidgets {
 	/** 单次枚举的节点上限。异常界面（深树、循环 children）不该把这一帧拖死。 */
 	public static final int MAX_WIDGETS = 2048;
@@ -154,16 +140,7 @@ public final class ScreenWidgets {
 		return new int[]{0, 0, 0, 0};
 	}
 
-	/**
-	 * 归一化类型。
-	 *
-	 * <p>判断顺序不能乱：{@code TextFieldWidget}、{@code SliderWidget} 都是
-	 * {@code ClickableWidget} 的子类，先判父类会把它们全归成 other。同理
-	 * {@code EntryListWidget} 要先于 {@code ClickableWidget}，而行要先于列表。</p>
-	 *
-	 * <p>未知类型回退到简单类名小写：它是不稳定 id（生产环境是 intermediary 名），
-	 * 但比一律 other 有用——至少能看出「这里有个我没归类的控件」。空名回退 other。</p>
-	 */
+	/** 归一化控件类型：必须先判子类（TextField/Slider 先于 ClickableWidget，行先于列表），未知类型回退小写类名，空名回退 other。 */
 	public static String typeOf(Element element) {
 		if (element instanceof TextFieldWidget) {
 			return "text_field";
@@ -202,16 +179,7 @@ public final class ScreenWidgets {
 		return "";
 	}
 
-	/**
-	 * 人能读的名字。
-	 *
-	 * <p>三级取值的第一级就在这里：控件取消息文本，文本框取内容（消息通常为空，
-	 * 取内容才让人认得出这是「搜索框」），列表行汇总行内按钮的文本——
-	 * 行对象自己不是 {@code ClickableWidget}，名字只存在于它注册的子控件里。</p>
-	 *
-	 * <p>第二级（反射扫 {@code Text}/{@code String} 字段）留给配置项 {@code guiReflectLabels}，
-	 * 默认关闭：纯自绘行才需要它，而它可能取到无关字段。</p>
-	 */
+	/** 可读名称：控件取消息文本、文本框取内容、列表行汇总子控件文本；反射兜底（guiReflectLabels）默认关闭。 */
 	public static String labelOf(Element element, boolean listRow) {
 		String text = textOf(element);
 		if (!text.isEmpty()) {
@@ -267,17 +235,7 @@ public final class ScreenWidgets {
 	/** 已解析的标签字段缓存：按类缓存，避免每帧重扫字段表。 */
 	private static final Map<Class<?>, Field> LABEL_FIELDS = new WeakHashMap<>();
 
-	/**
-	 * 反射读列表行的文本（配置项 {@code guiReflectLabels}，默认关闭）。
-	 *
-	 * <p><b>按类型扫，不按名字找</b>：Fabric 生产环境只 remap 方法引用、不 remap 字符串，
-	 * 按字段名 {@code getDeclaredField("label")} 在线上必然失败；而
-	 * {@code getDeclaredFields()} 拿到的对象虽然名字是 intermediary，<b>类型引用</b>
-	 * 仍会被正确 remap——这条路径才是可用的。</p>
-	 *
-	 * <p>命中率不保证：行可能把文本拆成多段、或直接在 {@code render} 里拼字符串。
-	 * 取不到就返回空串，「按名字选行」退化成「按序号选行」，不影响其它积木。</p>
-	 */
+	/** 反射读列表行文本（guiReflectLabels，默认关）：按 Text/String 字段类型扫描而非字段名（生产环境字符串不 remap）；取不到返回空串。 */
 	private static String reflectedLabel(Element element) {
 		Field field = LABEL_FIELDS.computeIfAbsent(element.getClass(), ScreenWidgets::findLabelField);
 		if (field == null) {

@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * 画框坐标与颜色的纯逻辑测试。
  *
  * <p>这两件事都不会抛异常：颜色写错只是悄悄回退成默认绿，坐标顺序写反只是框跑到别处。
- * 真机上表现为"框颜色不对/位置不对"，很难判断是脚本算错还是宿主解析错，
+ * 游戏内表现为"框颜色不对/位置不对"，很难判断是脚本算错还是宿主解析错，
  * 所以在纯 JVM 层把契约钉死。</p>
  */
 class FrameBoxTest {

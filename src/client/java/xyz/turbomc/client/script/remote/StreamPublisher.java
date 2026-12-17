@@ -22,21 +22,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import xyz.turbomc.TurboLog;
 
-/**
- * 远程画面的取帧与编码：把当前帧压成 JPEG，交给 {@link RemoteBridge} 发出去。
- *
- * <p>职责边界：只管「取一帧 → 编码 → 交出去」，不碰协议、不管谁在等这张图。
- * 连续推流只是给 {@link #request()} 加一个定时器，取帧与编码这一段不需要改。</p>
- *
- * <p><b>为什么在 tick 里取帧，而不是挂渲染事件</b>：{@code takeScreenshot} 读的是
- * framebuffer，必须等这一帧的绘制命令真正提交。渲染事件（{@code END_MAIN} 等）发生在
- * 绘制过程中，此时主帧的 render pass 归属不确定，拷出来的可能是空内容或半帧。
- * tick 开始时上一帧已经完整提交，读到的是一整幅已完成的画面——代价是延迟一帧（约 50 ms），
- * 对「看一眼现在什么样」没有影响。这条决定了本项目不需要引入任何渲染事件依赖。</p>
- *
- * <p><b>线程</b>：{@link #request()} 在 WebSocket I/O 线程上；{@link #tick} 在主线程；
- * 取帧回调在渲染线程（GPU 完成拷贝后）；编码在独立的单线程池里。</p>
- */
+/** 远程画面取帧与 JPEG 编码：tick 时取上一帧（避免渲染事件中 render pass 归属不定，代价延迟约 50 ms）；request 在 I/O 线程、tick 在主线程、编码在独立单线程池。 */
 public final class StreamPublisher {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/frame");
 	private static final StreamPublisher INSTANCE = new StreamPublisher();
@@ -44,14 +30,7 @@ public final class StreamPublisher {
 	/** JPEG 质量（0–100）。0.6 → 60：文字略糊但仍可辨，单帧约 12–25 KB。 */
 	private static final int JPEG_QUALITY = 60;
 
-	/**
-	 * 输出宽度的可设范围。
-	 *
-	 * <p>上限 1920：1080p 窗口下这就是原尺寸，单帧 150–300 KB，已经是「无损」级别；
-	 * 再往上（4K 原图）单帧过 300 KB，编码也要 20 ms 以上，不值得。</p>
-	 *
-	 * <p>下限 320：再小就分不清方块和界面文字了。</p>
-	 */
+	/** 输出宽度范围 320–1920：再小看不清方块/文字，再大单帧超 300 KB 且编码耗时上升。 */
 	static final int MIN_OUTPUT_WIDTH = 320;
 	static final int MAX_OUTPUT_WIDTH = 1920;
 	/** 允许的最大降采样因子。再大的话 4K 窗口会掉到 480 以下，没有意义。 */
@@ -136,15 +115,7 @@ public final class StreamPublisher {
 		return targetWidth;
 	}
 
-	/**
-	 * 每 tick 调用（**必须在主线程**）：有请求就取一帧。
-	 *
-	 * <p>取帧本身是异步的（{@link ScreenshotRecorder#takeScreenshot} 内部走
-	 * {@code copyTextureToBuffer} + 回调），所以这里只负责发起，结果在回调里处理。</p>
-	 *
-	 * <p>单帧请求与连续推流共用这条路径：请求优先（不受帧率节流），推流按间隔补帧。
-	 * 这样「拍照」在推流中也能立即响应，不需要第二套代码。</p>
-	 */
+	/** 每 tick 在主线程发起取帧（异步回调处理）；单帧请求不受帧率节流，连续推流按间隔补帧。 */
 	public void tick(MinecraftClient client) {
 		boolean requested = pending.compareAndSet(true, false);
 		boolean due = false;
@@ -182,16 +153,7 @@ public final class StreamPublisher {
 		}
 	}
 
-	/**
-	 * 选降采样因子：让输出宽度**不超过**目标值的那个最大档。
-	 *
-	 * <p>降采样只能按整数因子（1/2/4），所以实际输出不会精确等于目标：用户选 960，
-	 * 1080p 窗口正好得到 960；用户选 480 得到 480；选 1920 时 1080p 只能给到 960
-	 * （÷1 是 1920 会超过，但 1920 本身就等于原宽，见下）。</p>
-	 *
-	 * <p>为什么要求「不超过」而不是「最接近」：超过目标意味着单帧体积超出用户在
-	 * 面板上看到的预期，而低于目标只是清晰度略降，后者更容易接受。</p>
-	 */
+	/** 选不超过目标宽度的最大整数降采样因子（1/2/4）：超过目标会让单帧体积超出面板预期。 */
 	static int chooseDownscale(int width, int height, int targetWidth) {
 		int target = Math.max(MIN_OUTPUT_WIDTH, Math.min(MAX_OUTPUT_WIDTH, targetWidth));
 		// 窗口本身不超过目标：不缩，这是最清晰也最省事的情况
@@ -257,15 +219,7 @@ public final class StreamPublisher {
 		}
 	}
 
-	/**
-	 * 编码为 JPEG。
-	 *
-	 * <p>不能用 {@code ImageIO.write(image, "jpg", out)}：那个入口没有质量参数，
-	 * 只会用默认的 0.75，且对不支持的色彩模型**返回 false 而不抛异常**。
-	 * 这里显式取 writer 并设 {@link ImageWriteParam#setCompressionQuality}。</p>
-	 *
-	 * @return JPEG 字节；没有可用编码器时返回 {@code null}
-	 */
+	/** JPEG 编码：显式设置压缩质量（ImageIO.write 无质量参数且对不支持色彩模型返回 false 不抛异常）；无编码器返回 null。 */
 	static byte[] encodeJpeg(BufferedImage image) throws IOException {
 		Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpg");
 		if (!writers.hasNext()) {

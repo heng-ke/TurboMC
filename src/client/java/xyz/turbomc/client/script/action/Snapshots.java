@@ -6,18 +6,7 @@ import com.google.gson.JsonObject;
 import java.util.List;
 import java.util.Map;
 
-/**
- * 快照的 JSON 拼装：**只收原语，不碰任何 Minecraft 类型**。
- *
- * <p>取值在 {@code WorldQueries} 里读 {@code MinecraftClient}，值搬进下面的 record 之后交给这里
- * 拼字符串。这样字段名、顺序、数值格式都能在纯 JVM 里断言（同 {@code EntityFilter} 把解析与
- * 判定拆开的手法），不必开客户端——见 {@code ARCHITECTURE.md} §26 第 4 条。</p>
- *
- * <p><b>键名是契约</b>：脚本会硬编码 {@code health}、{@code x} 这些名字，所以只增不删。
- * 固定字段一律扁平（{@code x} / {@code motion_x}），理由是可组合：{@code json.array_map_field}
- * 只能取顶层键，嵌套的 {@code pos.x} 在数组上没法批量映射。随方块属性、NBT、物品条目变化的
- * 部分只能是子对象，那些键本来就由游戏决定。</p>
- */
+/** 快照 JSON 拼装：只收原语、不碰 Minecraft 类型，可在纯 JVM 断言；键名只增不删，固定字段一律扁平（json.array_map_field 只能取顶层键）。 */
 public final class Snapshots {
 	private Snapshots() {
 	}
@@ -43,30 +32,13 @@ public final class Snapshots {
 						 List<Effect> effects) {
 	}
 
-	/**
-	 * 单个实体的快照原料。
-	 *
-	 * @param type       实体注册名（{@code minecraft:zombie}），用于精确匹配
-	 * @param name       本地化名称（「僵尸」），用于显示
-	 * @param customName 命名牌名称，没有时为空串
-	 * @param distance   与玩家的距离
-	 * @param motion     上一 tick 的位移（格/tick）
-	 */
+	/** 单个实体快照原料：type 为注册名，name 为本地化名，customName 无则空串，distance 为与玩家距离，motion 为上一 tick 位移。 */
 	public record Entity(String type, String name, String customName, String uuid, double distance,
 						 Vec pos, Vec motion, double health, double maxHealth, boolean baby,
 						 boolean onGround) {
 	}
 
-	/**
-	 * 物品条目。
-	 *
-	 * @param slot         槽位号：背包是 0–40 的 inventory 索引，界面是 ScreenHandler 的槽位号
-	 *                     （与「点击槽位」同一套编号，可直接拿去点）
-	 * @param enchantments 附魔：附魔 id → 等级；没有附魔时为空表
-	 * @param lore         描述行（{@code minecraft:lore} 组件），每行去样式码；没有描述时为空表
-	 * @param customData   {@code minecraft:custom_data} 组件的标量字段；嵌套与列表跳过，
-	 *                     策略与 {@link BlockEntity#nbt()} 一致
-	 */
+	/** 物品条目：slot 为背包 0–40 索引或 ScreenHandler 槽位号；enchantments/lore 无则空表；customData 仅保留标量字段，嵌套与列表跳过。 */
 	public record Item(int slot, String id, int count, int damage, int maxDamage, String customName,
 					   Map<String, Integer> enchantments, List<String> lore,
 					   Map<String, Object> customData) {
@@ -104,28 +76,12 @@ public final class Snapshots {
 					   List<BlockEntry> blocks) {
 	}
 
-	/**
-	 * 世界快照的原料。
-	 *
-	 * @param time       当天已过 tick（0–23999），对应 F3 的时间
-	 * @param day        第几天，1 基（与 F3 的 Day 一致）
-	 * @param moonPhase  月相 0–7，0 是满月
-	 * @param light      玩家所在格的光照等级（取方块光与天空光的较大值）
-	 */
+	/** 世界快照原料：time 为当天 tick（0–23999），day 为第几天（1 基），moonPhase 0–7（0 满月），light 为方块光与天空光的较大值。 */
 	public record WorldFacts(double time, int day, int moonPhase, boolean raining, boolean thundering,
 							 String dimension, String biome, int light) {
 	}
 
-	/**
-	 * 方块实体（箱子、告示牌、熔炉…）的内容。
-	 *
-	 * @param type       方块实体类型 id
-	 * @param items      容器槽位内容，最多 {@link #ITEM_LIMIT} 条
-	 * @param itemsTotal 容器的真实槽位数，用于判断是否被截断
-	 * @param nbt        标量 NBT 字段（数字/字符串），嵌套与列表一律跳过；熔炉的 {@code CookTime} 走这里
-	 * @param textFront  告示牌正面文本，行间以 {@code \n} 连接；非告示牌为空串
-	 * @param textBack   告示牌背面文本
-	 */
+	/** 方块实体内容：items 最多 ITEM_LIMIT 条、itemsTotal 为真实槽位数；nbt 仅标量字段；textFront/textBack 为告示牌正反面文本，行间换行连接。 */
 	public record BlockEntity(String type, List<Item> items, int itemsTotal, Map<String, Object> nbt,
 							  String textFront, String textBack) {
 	}
@@ -136,7 +92,7 @@ public final class Snapshots {
 						BlockEntity blockEntity) {
 	}
 
-	// ---- 键清单：唯一事实来源 ----
+	// 键清单：唯一事实来源
 	// 写入顺序与下面这些清单必须一致，由 SnapshotJsonTest 断言；README 的「键：」行也由
 	// SnapshotKeysDocTest 与这里比对。改动键时三处会同时失败——这是刻意的，避免各说各话。
 	// 「快照字段」积木（world.snapshot_keys）直接返回这些清单，用户可以自助查询。
@@ -273,7 +229,7 @@ public final class Snapshots {
 	 */
 	public static final int SCREEN_LIMIT = 128;
 
-	// ---- 玩家 ----
+	// 玩家
 
 	/** 玩家快照对象；远程桥直接挂进快照，游戏内再序列化。 */
 	public static JsonObject playerObject(Player p) {
@@ -318,7 +274,7 @@ public final class Snapshots {
 		return o;
 	}
 
-	// ---- 实体 ----
+	// 实体
 
 	/**
 	 * 实体快照（数组）。
@@ -358,7 +314,7 @@ public final class Snapshots {
 		return o;
 	}
 
-	// ---- 背包与界面 ----
+	// 背包与界面
 
 	/**
 	 * 背包快照：裸数组，只列**非空**槽位，按槽位号升序。
@@ -407,7 +363,7 @@ public final class Snapshots {
 		return o;
 	}
 
-	// ---- 世界 ----
+	// 世界
 
 	/** 世界快照对象；{@code null} 表示没有世界，返回空对象。 */
 	public static JsonObject worldObject(WorldFacts facts) {
@@ -463,7 +419,7 @@ public final class Snapshots {
 		return i;
 	}
 
-	// ---- 在线玩家 / 聊天 ----
+	// 在线玩家 / 聊天
 
 	/** 在线玩家快照的数组形态；远程桥直接挂进快照。 */
 	public static JsonArray playersArray(List<PlayerEntry> list) {
@@ -492,7 +448,7 @@ public final class Snapshots {
 		return JsonText.stringify(array);
 	}
 
-	// ---- 区域扫描 ----
+	// 区域扫描
 
 	/** 区域扫描结果：范围 + 截断标记 + 非空气方块列表。 */
 	public static String scan(Scan scan) {
@@ -519,7 +475,7 @@ public final class Snapshots {
 		return JsonText.stringify(o);
 	}
 
-	// ---- 方块 ----
+	// 方块
 
 	/** 方块快照；{@code null} 表示拿不到（无世界），返回空对象。 */
 	public static String block(Block b) {

@@ -56,19 +56,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import xyz.turbomc.TurboLog;
 
-/**
- * 世界状态查询：血量、坐标、背包、方块、环境、实体，以及九块「快照」（游戏状态 → JSON 文本）。
- *
- * <p>与 {@link GameActions} 的分工是「只读 vs 改变世界」。这样改动作不会碰到查询，
- * 也便于对查询单独做逻辑审查（它不产生任何副作用）。</p>
- *
- * <p>末尾的 {@code query.last_chat} / {@code query.chat_history} 不属于世界状态，但同样是纯读取，
- * 所以并入本表而不另开注册表。写入方在 {@code TurboMCClient} 的聊天事件里，存储在
- * {@link ChatState}。</p>
- *
- * <p>快照部分的分工：这里只负责把 Minecraft 对象拆成原语，字段名与 JSON 形状全在
- * {@link Snapshots}（只收原语、纯 JVM 可测）。方向固定只读，见 ARCHITECTURE §26。</p>
- */
+/** 世界状态查询与快照（只读，无副作用）：把 Minecraft 对象拆成原语，JSON 形状在 {@link Snapshots}；聊天历史也从此表读出。 */
 public final class WorldQueries {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
 	static final double ENTITY_SEARCH_RANGE = 16d;
@@ -81,7 +69,7 @@ public final class WorldQueries {
 	private static final int SIDEBAR_LINES = 15;
 
 	/**
-	 * 方块 id 字符串缓存（PERF-01）：{@code Registries.BLOCK.getId(block).toString()} 每格
+	 * 方块 id 字符串缓存：{@code Registries.BLOCK.getId(block).toString()} 每格
 	 * 都新建字符串，满格扫描 8192 次时这条占比最大。方块实例是注册表中的单例；
 	 * Minecraft 的 {@code Block} 未覆写 {@code equals}/{@code hashCode}，默认即身份语义，
 	 * 所以按实例查表即可。首次访问时算一次并缓存，之后复用。
@@ -165,21 +153,13 @@ public final class WorldQueries {
 		NativeRegistry.function("query.chat_history", WorldQueries::chatHistory);
 	}
 
-	// ---- 挖掘 ----
+	// 挖掘
 
 	/** 锁定的挖掘目标：坐标 + 挖掘前的方块，用于区分「被挖掉」和「被流体顶替」。 */
 	private record MiningLock(BlockPos pos, Block block) {
 	}
 
-	/**
-	 * 推进一次「等待挖破」判定。
-	 *
-	 * <p>不能用准星判断「挖完了没有」：方块一破，射线会立刻穿到后面那块方块上，
-	 * 于是「前方有方块」恒为真。所以第一次判定时把准星方块的坐标与方块类型锁定，
-	 * 之后只盯这一个坐标，直到它换成了别的东西。</p>
-	 *
-	 * @param state 上一轮锁定的 {@link MiningLock}，首轮为 {@code null}
-	 */
+	/** 推进「等待挖破」判定：锁定首个准星方块坐标与类型，之后只盯该坐标（方块破后射线会穿到下一块）。 */
 	public static ScriptContext.BreakResult probeBreak(ScriptContext ctx, Object state) {
 		MinecraftClient client = client(ctx);
 		if (client == null) {
@@ -215,16 +195,7 @@ public final class WorldQueries {
 		return null;
 	}
 
-	/**
-	 * 准星指向的方块坐标（积木「准星方块 X/Y/Z」的数据源）。
-	 *
-	 * <p><b>为什么要有兜底</b>：空气没有碰撞箱，射线不会「命中空气」，所以朝天空看时
-	 * 游戏给的是 {@link HitResult.Type#MISS}，压根没有方块坐标——这不是「瞄准了一个空气格」。
-	 * 若此时返回 {@code 0,0,0}，脚本会把框画到世界原点，比没有值更难排查。
-	 * 因此这里退化为「眼睛沿视线走到触及距离终点所在的那一格」：永远有坐标，
-	 * 且与玩家看到的准星方向一致。注意该格可能位于空中，要判断「是否真的瞄到方块」
-	 * 请另用「前方有方块？」。</p>
-	 */
+	/** 准星方块坐标：MISS（朝天空看）时退化为视线终点所在格，始终有值；该格可能在空中，是否真瞄到方块请用「前方有方块」。 */
 	private static BlockPos aimBlockPos(MinecraftClient client) {
 		BlockPos hit = crosshairBlockPos(client);
 		if (hit != null) {
@@ -275,20 +246,10 @@ public final class WorldQueries {
 		return false;
 	}
 
-	// ---- 合并块实现（一块 + 下拉选择轴/字段）----
+	// 合并块实现（一块 + 下拉选择轴/字段）
 	// 旧的细粒度 opcode 已从 Sb3Mapping 删除，不得再从这里转调
 
-	/**
-	 * 「玩家的 [字段]」：所有数值/文本类的玩家读数走这一个入口。
-	 *
-	 * <p>字段名与玩家 JSON 快照的键一致（{@code Snapshots.PLAYER_KEYS}），作者在
-	 * 「快照里有什么」与「这个下拉里有什么」之间不必再做换算。布尔类（站在地面 /
-	 * 在水中 / 在岩浆中 / 背包已满）不在这里——六边形是条件槽的语法要求，
-	 * 合并成 reporter 就再也放不进「如果」。</p>
-	 *
-	 * <p><b>槽位从 1 开始</b>：与原「当前槽位」积木一致，也与快捷键 1–9 的读法一致；
-	 * 快照里的 {@code selected_slot} 是 0 基，两者刻意不同。</p>
-	 */
+	/** 「玩家的 [字段]」：字段名与玩家 JSON 快照一致；布尔类单独成条件积木；槽位 1 基（快照 selected_slot 为 0 基）。 */
 	private static Object playerField(ScriptContext ctx, Object[] args) {
 		MinecraftClient client = client(ctx);
 		if (client == null || client.player == null) {
@@ -585,7 +546,7 @@ public final class WorldQueries {
 			return client.world.getOtherEntities(client.player,
 							client.player.getBoundingBox().expand(radius)).stream()
 					// expand 出来的是方盒，对角可达 1.73r；这里再按真实距离过一遍，
-					// 否则积木上写的「半径」与实际范围不符（B15）
+					// 否则积木上写的「半径」与实际范围不符
 					.filter(entity -> client.player.distanceTo(entity) <= radius)
 					.toList();
 		});
@@ -631,7 +592,7 @@ public final class WorldQueries {
 		});
 	}
 
-	// ---- 快照（JSON 文本出口）----
+	// 快照（JSON 文本出口）
 	// 只读：返回普通字符串，脚本改它不会回到世界（ARCHITECTURE §26）。
 	// 这里只负责把 Minecraft 对象拆成原语，字段名与格式全在 Snapshots 里，便于纯 JVM 单测。
 
@@ -880,19 +841,7 @@ public final class WorldQueries {
 		return Snapshots.stringArray(Snapshots.keysOf(args.length > 0 ? ScratchCast.toString(args[0]) : ""));
 	}
 
-	/**
-	 * 侧边记分板快照：标题 + 行文本 + 右侧分数列，顺序即屏幕从上到下。
-	 *
-	 * <p>读的是客户端已经收到的计分板数据，不发包、不改连接状态。行文本已拼接队伍前后缀
-	 * 并剥离 {@code §} 格式码，脚本拿到的就是人眼看到的那一行。</p>
-	 *
-	 * <p>取舍与原版 {@code InGameHud} 的 sidebar 绘制保持一致：先丢掉 {@code #} 开头的
-	 * 占位行，再按「分数降序 + owner 字典序」排，最后只留前 15 行。少任何一步，
-	 * 「第 N 行」都会与屏幕错位——原始集合是 HashMap 顺序，且原版只画 15 行。</p>
-	 *
-	 * <p>拿不到的情形：服务器用图形画面板（地图画、隐形实体、自定义贴图）时，文本层
-	 * 没有对应数据；这里只覆盖原版 sidebar。</p>
-	 */
+	/** 侧边记分板快照：丢弃 # 占位行，按「分数降序 + owner 字典序」排序，只取前 15 行，顺序与屏幕一致；不覆盖图形画面板。 */
 	public static JsonObject scoreboardSnapshot(MinecraftClient client) {
 		JsonObject out = new JsonObject();
 		out.addProperty("title", "");
@@ -929,14 +878,7 @@ public final class WorldQueries {
 		return out;
 	}
 
-	/**
-	 * 取屏幕上此刻真正在画的那个 sidebar objective。
-	 *
-	 * <p><b>不能只认 {@code SIDEBAR} 槽</b>：原版 {@code InGameHud} 先看玩家所在队伍的颜色，
-	 * 把颜色映射成 {@code TEAM_*} 槽（{@code ScoreboardDisplaySlot} 除 {@code SIDEBAR} 外
-	 * 还有 16 个队伍色槽），取不到才回退 {@code SIDEBAR}。服务端给玩家分了带颜色的队伍时，
-	 * 面板被放在队伍色槽里，只读 {@code SIDEBAR} 会读到另一个（往往是空的面板）。</p>
-	 */
+	/** 取屏幕实际绘制的 sidebar：需先按玩家队伍颜色查 TEAM_* 槽（16 个队伍色槽），取不到再回退 SIDEBAR。 */
 	private static ScoreboardObjective sidebarObjective(MinecraftClient client) {
 		if (client == null || client.world == null) {
 			return null;
@@ -958,23 +900,7 @@ public final class WorldQueries {
 		return board.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
 	}
 
-	/**
-	 * 一行 sidebar：队伍前缀 + 显示名 + 队伍后缀，剥掉格式码。
-	 *
-	 * <p><b>必须用 {@code getScoreHolderTeam} 而不是 {@code getTeam}</b>：前者按「成员名」查
-	 * 队伍，后者按「队伍名」查。行的 owner 是行标识（玩家名、占位符或空串），从来不是队伍名，
-	 * 用 {@code getTeam} 恒返回 null，队伍前缀/后缀会被整段丢掉。</p>
-	 *
-	 * <p>这一步是 Paper/Bukkit 系插件的主路径：它们把行文本放在 team 的 prefix 里，
-	 * owner 用空串或 {@code §f} 占位。丢掉前缀的后果是「行数对、每行都是空串」——
-	 * 与 {@code getTeam} 误用完全对应，2026-12 实测的 SunWorld 面板即此症状。</p>
-	 *
-	 * <p>取 {@code name()} 而不是 {@code display()}：前者自带「display 为空则回退 owner」，
-	 * 与原版 {@code InGameHud} 拼行的取值一致。</p>
-	 *
-	 * <p>{@code Team.decorateName} 的静态重载对空队伍安全（team 为 null 时返回 {@code name.copy()}），
-	 * 所以不必自己判空。</p>
-	 */
+	/** sidebar 单行：用 getScoreHolderTeam（按成员名）取队伍，拼前缀+显示名+后缀并剥格式码；getTeam 按队伍名查会恒为 null。 */
 	private static String boardLine(Scoreboard board, ScoreboardEntry entry) {
 		Text name = entry.name();
 		Team team = board.getScoreHolderTeam(entry.owner());
@@ -1026,14 +952,7 @@ public final class WorldQueries {
 		return scoreboardCached(ctx).getAsJsonArray("lines").size();
 	}
 
-	/**
-	 * 第 N 行的某个字段（1 基，对应屏幕从上往下数）。
-	 *
-	 * <p>FIELD 两档：text = 左侧文本；score = 右侧分数列。服务端把分数列隐藏时，
-	 * score 只是排序用的占位值，没有显示意义——判断面板内容请用 text。</p>
-	 *
-	 * <p>越界给空串，脚本据此判断面板是否就绪。</p>
-	 */
+	/** 第 N 行字段（1 基）：text 为左侧文本，score 为右侧分数；隐藏分数列时 score 仅为排序占位；越界给空串。 */
 	private static Object scoreboardLine(ScriptContext ctx, Object[] args) {
 		JsonObject board = scoreboardCached(ctx);
 		JsonArray lines = board.getAsJsonArray("lines");
@@ -1099,17 +1018,7 @@ public final class WorldQueries {
 		return Snapshots.stringArray(ChatState.history(count));
 	}
 
-	/**
-	 * 区域扫描：两角之间的**非空气**方块。
-	 *
-	 * <p>只返回非空气：完整体积的 JSON 轻易上百 KB，每帧一次就能拖垮帧率；
-	 * 「哪里有方块」是绝大多数脚本要的，「哪格是空的」用坐标反推即可。</p>
-	 *
-	 * <p>两道闸：体积不超过 {@link #SCAN_VOLUME_LIMIT}（超出部分不扫），
-	 * 列出的方块不超过 {@code LIMIT} 个。任一触发都置 {@code truncated=true}——
-	 * 它表示「结果不全」，脚本应缩小范围或提高上限。遍历顺序 y → x → z，
-	 * 因此截断先丢高层。</p>
-	 */
+	/** 区域扫描（两角间非空气方块）：体积不超 SCAN_VOLUME_LIMIT、条目不超过 LIMIT；任一截断置 truncated=true；遍历顺序 y→x→z。 */
 	private static Object scanJson(ScriptContext ctx, Object[] args) {
 		MinecraftClient client = client(ctx);
 		if (client == null || client.world == null) {
@@ -1139,7 +1048,7 @@ public final class WorldQueries {
 		long volume = (long) (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
 		boolean truncated = volume > SCAN_VOLUME_LIMIT;
 		List<Snapshots.BlockEntry> blocks = new ArrayList<>();
-		// PERF-01：一个 Mutable 复用到底，避免每格 new BlockPos；坐标在
+		// 一个 Mutable 复用到底，避免每格 new BlockPos；坐标在
 		// BlockEntry 里存的是 int 原语，不持有 pos 引用，复用是安全的。
 		BlockPos.Mutable pos = new BlockPos.Mutable();
 		int visited = 0;
@@ -1173,23 +1082,7 @@ public final class WorldQueries {
 	/** 未找到时的固定值：坐标 0 / 距离 -1 / id 空 / found false。 */
 	private static final Nearest NEAREST_MISS = new Nearest(0, 0, 0, -1d, "", false);
 
-	/**
-	 * 范围内离玩家最近的**指定方块**，按 FIELD 取一个标量。
-	 *
-	 * <p>与 {@link #scanJson} 的分工：扫描给「范围内全部非空气方块」，距离与最小值
-	 * 要脚本自己算（JSON 积木的排序只能对值排、不能按对象字段排，所以「最近的」在
-	 * 脚本里实际拼不出来）；这块直接给单目标。</p>
-	 *
-	 * <p>代价与两道闸：每次求值都要遍历一次范围，因此体积受
-	 * {@link #SCAN_VOLUME_LIMIT} 限制——**超出部分不扫**，结果是「已扫部分的最优」而非
-	 * 全局最优，与扫描的 {@code truncated} 同源。缓存键含「范围 + 方块」而不含 FIELD，
-	 * 所以同一块积木连取 x / y / z / distance 只遍历一次。</p>
-	 *
-	 * <p>未找到的返回值**刻意不是空串**：坐标 0 / 距离 -1 / id 空 / found false。
-	 * 空串会让「距离 &lt; 10」这类比较静默变假，分不清「没找到」与「找到了但在原点」。
-	 * 方块 id 解析失败同样按未找到处理，不退化成 air 匹配——否则未知 id 会「匹配」空气，
-	 * 看起来像找到了。</p>
-	 */
+	/** 范围内离玩家最近的指定方块（按 FIELD 取标量）：超出 SCAN_VOLUME_LIMIT 的部分不扫；缓存键含范围+方块不含 FIELD；未找到返回 0/-1/空串/false，id 解析失败按未找到。 */
 	private static Object nearestBlockField(ScriptContext ctx, Object[] args) {
 		String field = args.length > 1 ? ScratchCast.toString(args[1]) : "x";
 		MinecraftClient client = client(ctx);
@@ -1233,16 +1126,7 @@ public final class WorldQueries {
 		return nearestField((Nearest) hit, field);
 	}
 
-	/**
-	 * 遍历两角之间，取方块 id 相同且离玩家最近的一格。
-	 *
-	 * <p>{@code target == null} 表示「任意方块」：这时**跳过空气**。不跳的话最近的一格
-	 * 永远是玩家身处的空气（距离 0），这块积木就退化成常量 0。</p>
-	 *
-	 * <p>PERF-01 同款：一个 {@link BlockPos.Mutable} 复用到底，不每格 new。
-	 * 距离用格的**中心**（+0.5）对玩家脚部位置，与 {@code getSquaredDistance} 的口径一致；
-	 * 比较用平方距离，只在命中后开一次方。</p>
-	 */
+	/** 遍历两角取 id 相同且离玩家最近的格：target == null 时跳过空气；复用 BlockPos.Mutable，距离按格中心到脚部比较平方距离。 */
 	private static Nearest findNearest(MinecraftClient client, Block target, String kindKey,
 									int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
 		Vec3d from = new Vec3d(client.player.getX(), client.player.getY(), client.player.getZ());
@@ -1311,17 +1195,7 @@ public final class WorldQueries {
 		};
 	}
 
-	/**
-	 * 界面的类型 id。
-	 *
-	 * <p><b>玩家背包与创造背包会抛异常</b>：{@code PlayerScreenHandler} 与
-	 * {@code CreativeScreenHandler} 构造时传的类型都是 {@code null}（它们不是网络菜单），
-	 * {@code getType()} 直接抛 {@code UnsupportedOperationException: Unable to construct this menu
-	 * by type}。这不是异常状态，是原版的设计——所以这里兜住并给固定值，而不是让整块积木失败。</p>
-	 *
-	 * <p>两者**分开命名**：创造背包是 45 格物品栏 + 9 格快捷栏（实测 `slots=54`），
-	 * 生存背包 46 格，脚本按 `type` 分流时不能混为一谈。</p>
-	 */
+	/** 界面类型 id：玩家背包/创造背包的 getType() 会抛 UnsupportedOperationException，兜住并分别给固定值（生存 46 格、创造 54 格）。 */
 	private static String screenType(Screen screen, ScreenHandler handler) {
 		try {
 			return Registries.SCREEN_HANDLER.getId(handler.getType()).toString();
@@ -1331,14 +1205,7 @@ public final class WorldQueries {
 		}
 	}
 
-	/**
-	 * 物品条目：背包、界面、方块实体共用一份，附魔、lore 与 custom_data 都在这里取。
-	 *
-	 * <p>lore 与 custom_data 是服务器自定义物品的主要识别依据（同 id 多实例靠它们区分）。
-	 * 两者都设上限：lore 最多 {@link Snapshots#LORE_LIMIT} 行，custom_data 最多
-	 * {@link Snapshots#NBT_LIMIT} 个标量，单值最多 {@link Snapshots#ITEM_TEXT_LIMIT} 字符——
-	 * 快照每 tick 生成，不能让一件异常物品把整包撑爆。</p>
-	 */
+	/** 物品条目：背包/界面/方块实体共用，含附魔、lore 与 custom_data；lore 与 custom_data 均设上限，避免异常物品撑爆每 tick 快照。 */
 	private static Snapshots.Item itemOf(int slot, ItemStack stack) {
 		java.util.Map<String, Integer> enchantments = new LinkedHashMap<>();
 		var component = stack.getEnchantments();

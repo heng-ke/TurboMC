@@ -14,20 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * sb3 → 查看器积木树的还原测试。
- *
- * <p>这里守的是三条「看着像面板 bug、实际是导入 bug」的规则，它们都不会报错，
- * 只会让脚本树里冒出原始 opcode 或问号：</p>
- * <ol>
- *   <li>下拉菜单是<b>影子积木</b>（`sensing_keyoptions`、`turbomc_menu_*`），
- *       要取它的字段值当字面量，而不是当成嵌套积木；</li>
- *   <li>`sensing_keypressed` 的键是<b>输入</b>而不是字段，输入名要映射成 `KEY`，
- *       否则模板「按下 {KEY} ?」凑不上；</li>
- *   <li>自定义积木调用的函数名只写在 `mutation.proccode` 里，要读到 `NAME`，
- *       并且 `%s/%b` 占位符要去掉。</li>
- * </ol>
- */
+/** sb3 → 积木树还原：下拉菜单影子积木取字段值、sensing_keypressed 输入名映射 KEY、自定义积木从 mutation.proccode 取函数名并去掉 %s/%b。 */
 class Sb3RenderingTest {
 
 	/** 一份最小工程：事件 → 按下键? → 按下鼠标按钮? → 调用自定义积木。 */

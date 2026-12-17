@@ -9,7 +9,7 @@ function __enqueueMicro(fn) {
 	__micro.push(fn);
 }
 
-/** 清空微任务队列；返回本轮执行的任务数。 */
+/** 清空微任务队列；返回本次执行的任务数。 */
 function __flushMicro() {
 	var count = 0;
 	while (__micro.length > 0 && count < 1000000) {

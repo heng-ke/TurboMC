@@ -7,14 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * 控件名称匹配与几何的两个纯函数。
- *
- * <p>只断言不碰 Minecraft 类的部分：{@code ScreenWidgets} 里凡是 `instanceof` 具体控件的
- * 分支都要真客户端，进不了单测；但「名称怎么算相等」和「中心点怎么算」这两件事恰恰是
- * 脚本作者最容易踩坑的地方——匹配错的表现是「点到了旁边的按钮」，且不会报错，
- * 所以必须在纯逻辑层面钉住。</p>
- */
+/** 控件名称匹配与几何纯函数：名称相等与中心点计算错误会表现为点到旁边按钮且不报错，需在纯逻辑层钉住。 */
 class WidgetMatchTest {
 
 	@Test

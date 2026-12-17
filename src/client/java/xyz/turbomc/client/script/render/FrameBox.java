@@ -1,19 +1,6 @@
 package xyz.turbomc.client.script.render;
 
-/**
- * 一个待绘制的方块范围（世界坐标系里的一格到另一格，含两端）。
- *
- * <p>刻意做成不依赖 Minecraft 的纯数据：坐标归一化与颜色解析是这一批最容易悄悄出错的
- * 逻辑（NaN、上下界反了、颜色写成 {@code #ff5}），放在这里就能用普通 JVM 单测覆盖，
- * 不必起客户端。</p>
- *
- * <p>坐标语义：{@code min} 与 {@code max} 都是<b>方块坐标</b>，均含端点。渲染时
- * {@code max} 侧要 +1 才是方块的外沿——这段换算只发生在渲染层，数据层保持"含端点"，
- * 与用户在积木里填的数字一一对应。</p>
- *
- * @param color 不透明 ARGB（{@code 0xFF______}）
- * @param lineWidth 线宽，屏幕像素（见 {@link #parseLineWidth}）
- */
+/** 待绘制方块范围（世界坐标，min/max 均含端点，渲染时 max 侧 +1）；纯数据不依赖 Minecraft，便于单测颜色/坐标归一化。 */
 public record FrameBox(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, int color,
 		float lineWidth) {
 
@@ -42,14 +29,7 @@ public record FrameBox(int minX, int minY, int minZ, int maxX, int maxY, int max
 	 */
 	private static final double LIMIT = 30_000_000d;
 
-	/**
-	 * 由两个角点构造：向下取整、夹到世界边界内、自动把大小关系摆正。
-	 *
-	 * @param rawColor 积木里的颜色字符串（{@code #rrggbb} / {@code #rgb}）；非法时回退
-	 *                 {@link #DEFAULT_COLOR}
-	 * @param rawWidth 积木里的原始线宽；非正数或 NaN 视为「没填」，回落到 {@code fallbackWidth}
-	 * @param fallbackWidth 没填线宽时的默认值（来自配置 {@code frameLineWidth}）
-	 */
+	/** 由两角构造：向下取整、夹世界边界、摆正大小；非法颜色回退默认色，非正/NaN 线宽回落 fallbackWidth。 */
 	public static FrameBox of(double x1, double y1, double z1, double x2, double y2, double z2,
 			String rawColor, double rawWidth, float fallbackWidth) {
 		int ax = clamp(x1);
@@ -120,15 +100,7 @@ public record FrameBox(int minX, int minY, int minZ, int maxX, int maxY, int max
 		}
 	}
 
-	/**
-	 * 解析积木给的线宽。
-	 *
-	 * <p>非正数与 NaN 都按「没填」处理，回落到 {@code fallbackWidth}：Scratch 的数字输入
-	 * 留空会变成 0，若把 0 当有效值，框会直接看不见，比用默认值更难查。</p>
-	 *
-	 * @param raw 积木里的原始值
-	 * @param fallbackWidth 配置里的默认线宽
-	 */
+	/** 解析线宽：非正数与 NaN 按「没填」回落默认值（Scratch 数字输入留空为 0，0 像素框会消失）。 */
 	public static float parseLineWidth(double raw, float fallbackWidth) {
 		float width = (Double.isNaN(raw) || raw <= 0.0) ? fallbackWidth : (float) raw;
 		return clampLineWidth(width);

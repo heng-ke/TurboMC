@@ -9,15 +9,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * {@link SnapshotPublisher#topK} 的选择语义。
- *
- * <p>这里钉的是「堆的方向」：{@link java.util.PriorityQueue} 的 {@code peek()} 是<b>最小</b>
- * 元素，若直接拿升序比较器建堆，堆顶是「最近的」而不是「最远的」，替换逻辑会把最近的逐个
- * 换成更近的，最终保留的反而是最远的一批。快照里看不出错误——数量对、字段对，只是选错了实体。</p>
- *
- * <p>选择实现抽成纯函数就是为了让这条能脱离 Minecraft 世界跑。</p>
- */
+/** topK 选择语义：钉住堆方向（升序比较器建堆会保留最远一批）；纯函数以便脱离世界测试。 */
 class SnapshotTopKTest {
 
 	private static final Comparator<Integer> ASC = Comparator.naturalOrder();

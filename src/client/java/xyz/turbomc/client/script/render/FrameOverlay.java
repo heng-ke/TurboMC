@@ -13,19 +13,7 @@ import xyz.turbomc.client.config.TurboMCConfig;
 import static xyz.turbomc.client.script.render.LineBox.edge;
 import xyz.turbomc.TurboLog;
 
-/**
- * 「画框」积木的显示层：保存最近若干次调用的范围，并在每帧把它们画成线框。
- *
- * <p>这一层的语义刻意做得很薄——它不认识"选区"，也不记得是谁画的。积木每调用一次就
- * 往队列里放一个 {@link FrameBox}，画不画、画几个由脚本自己决定。因此脚本里
- * 「重复遍历每个矿点 → 画框」能同屏留下 128 个框（{@link #DEFAULT_MAX_FRAMES}，
- * 实际上限走配置 {@code frameMaxBoxes}），超出后挤掉最旧的那个。</p>
- *
- * <p><b>线程约定</b>：写入只发生在客户端主线程（积木经 VM 在主线程执行，引擎停止/断线
- * 收尾也在主线程）；渲染线程只读一次 {@link #snapshot()} 拿到的不可变数组，不遍历可变状态。
- * 数组本身用 copy-on-write 重建，{@code volatile} 保证发布可见——与 {@link PathRenderer}
- * 的 {@code NodeView} 同一套约定。</p>
- */
+/** 画框显示层：保存最近 N 个 FrameBox（默认 128，超出挤掉最旧）并在每帧画线框；写入仅主线程，渲染线程读取 volatile 的不可变快照。 */
 public final class FrameOverlay {
 	/** 同屏显示的框上限默认值。128 个框 = 1536 条线段，绘制开销可忽略；实际上限可配置。 */
 	public static final int DEFAULT_MAX_FRAMES = 128;
@@ -164,20 +152,7 @@ public final class FrameOverlay {
 		return dx * dx + dy * dy + dz * dz <= RENDER_DISTANCE_SQ;
 	}
 
-	/**
-	 * 画 12 条棱。
-	 *
-	 * <p>线宽逐框取 {@link FrameBox#lineWidth()}：粗细是脚本给的语义，同屏的框可以不一样，
-	 * 所以必须逐顶点写，不能用一个静态常量。顶点属性 {@code LineWidth} 由着色器在屏幕空间
-	 * 展开，值就是像素宽度，与相机距离无关。</p>
-	 *
-	 * <p>不用 {@code VertexRendering.drawOutline}：那个入口要把范围包成 {@code VoxelShape}，
-	 * 每帧每框一次装箱分配；128 个框在 60 帧下是每秒上万次临时对象，只为画 12 条线。</p>
-	 *
-	 * <p>顶点格式必须写全 POSITION_COLOR_NORMAL_LINE_WIDTH 四项。少写 {@code lineWidth}
-	 * 时 BufferBuilder 会在写下一个顶点时校验上一个顶点并抛 Missing elements，
-	 * 而那条半成品顶点会留在共用缓冲里，把原版画准星线框的代码一起带崩。</p>
-	 */
+	/** 画 12 条棱：顶点格式必须写全 POSITION_COLOR_NORMAL_LINE_WIDTH（缺少 lineWidth 会让 BufferBuilder 抛 Missing elements）；逐框写线宽，不用 VoxelShape 以避免每帧装箱分配。 */
 	private static void drawEdges(VertexConsumer vertices, MatrixStack.Entry entry, FrameBox box) {
 		double x0 = box.minX();
 		double y0 = box.minY();

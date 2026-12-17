@@ -2,18 +2,7 @@ package xyz.turbomc.client.script.vm;
 
 import xyz.turbomc.client.script.action.NativeRegistry;
 
-/**
- * 「当打开 [界面]」帽子的派发冒烟。
- *
- * <p>这块帽子和按键帽子一样靠<b>字段匹配</b>决定起哪些线程，匹配错的表现同样是
- * 「打开了界面但脚本没反应」——没有异常、没有日志。所以两个方向都要钉住：</p>
- * <ul>
- *   <li>类型对得上 → 起 1 个线程，并且真的跑到积木体（桥被调用）；</li>
- *   <li>类型对不上（含 {@code any} 缺位）→ 起 0 个，防止「开什么界面都触发」。</li>
- * </ul>
- *
- * <p>夹具里有 container 与 inventory 两块帽子，用来验证两者互不串台。</p>
- */
+/** 「当打开 [界面]」帽子派发冒烟：类型匹配起 1 个线程并执行积木体，不匹配（含 any 缺位）起 0 个；夹具含 container/inventory 两帽验证不串台。 */
 public final class ScreenHatSmokeTest {
 	private static final String FIXTURE = "screenhat-project.json";
 

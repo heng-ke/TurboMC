@@ -7,18 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import xyz.turbomc.TurboLog;
 
-/**
- * 轻量性能打点：统计「宿主侧同步占住主线程」的几个调用。
- *
- * <p><b>为什么需要它</b>：脚本逻辑本身有单帧预算和指令观察器兜底，但 A*、VM 初始化、
- * 工程解析、zip 解压这些<b>宿主调用</b>不在那个预算里——卡顿时日志中一片安静，
- * 只能靠猜。这里只在入口/出口各取一次 {@link System#nanoTime()}，把耗时聚合进
- * 30 秒窗口输一行汇总；单次超过两帧还会立刻告警，卡顿发生的那一刻就留痕。</p>
- *
- * <p><b>默认开启</b>：30 秒最多一行，不刷屏。不想看时加 JVM 参数
- * {@code -Dturbomc.perf=false} 关掉。只有主线程（tick / 渲染 / GUI 回调）调用，
- * 因此不做同步。</p>
- */
+/** 宿主侧同步耗时打点（A*、VM 初始化、工程解析等）：30 秒窗口汇总一行、单次超两帧立即告警；默认开，-Dturbomc.perf=false 关闭，仅主线程调用。 */
 public final class PerfProbe {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/perf");
 	private static final boolean ENABLED =

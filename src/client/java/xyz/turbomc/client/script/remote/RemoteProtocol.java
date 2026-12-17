@@ -25,34 +25,14 @@ public final class RemoteProtocol {
 
 	/** 快照频率：每 tick 一帧，与游戏 20 tps 对齐，同时充当浏览器侧的时钟。 */
 	public static final int SNAPSHOT_HZ = 20;
-	/**
-	 * 快照字段版本。**加/改字段必须 +1**，扩展侧会拿它比对。
-	 *
-	 * <p>比的是「客户端与扩展是否同一代」：字段只增不减，所以旧客户端缺字段时不会报错，
-	 * 只会让积木恒为假/为空——那种症状与「积木坏了」无法区分。有了版本号，
-	 * 面板上直接写「客户端旧」，不用再靠猜。</p>
-	 *
-	 * <p>7：新增顶层 {@code gui}（界面控件树）。控件读数在浏览器侧是同步求值，
-	 * 只能来自快照——见 {@code SnapshotPublisher} 的类注释。</p>
-	 *
-	 * <p>8：新增顶层 {@code scoreboard}（侧边记分板标题与行文本）。</p>
-	 */
+	/** 快照字段版本（加/改字段必须 +1）：供扩展判断客户端与扩展是否同一代；7 新增 gui，8 新增 scoreboard。 */
 	public static final int SNAPSHOT_SCHEMA = 8;
 	/** 单 tick 最多执行多少个远程请求。 */
 	public static final int MAX_CALLS_PER_TICK = 64;
 	/** 请求队列容量；满了丢最旧的并回错误。 */
 	public static final int QUEUE_CAPACITY = 1024;
 
-	/**
-	 * 单个入站帧的最大字节数。
-	 *
-	 * <p>Java-WebSocket 1.6.0 的 {@code Draft_6455} 默认 {@code maxFrameSize} 是
-	 * {@code Integer.MAX_VALUE}，等于不设限：任何能过 Origin 白名单的本地进程发一个超大帧
-	 * 就能把堆顶爆。协议里最大的入站帧是带长文本的调用，1 MB 已有两个数量级余量。</p>
-	 *
-	 * <p>注意该上限只作用于<b>入站</b>（解码路径 {@code translateSingleFrame*}），
-	 * 全量快照的出站帧不受影响。</p>
-	 */
+	/** 单个入站帧上限 1 MB：Java-WebSocket 默认 maxFrameSize 不设限会被超大帧打爆堆；只作用于入站解码，出站快照不受限。 */
 	public static final int MAX_INBOUND_FRAME_BYTES = 1 << 20;
 
 	/**
@@ -66,7 +46,7 @@ public final class RemoteProtocol {
 	/** 心跳超时；超过这个时间没有任何消息即视为断线。 */
 	public static final long HEARTBEAT_TIMEOUT_MS = 3000L;
 
-	// ---- 消息类型（{@code t} 字段的取值） ----
+	// 消息类型（{@code t} 字段的取值）
 
 	public static final String T_HELLO = "hello";
 	public static final String T_WELCOME = "welcome";
@@ -113,7 +93,7 @@ public final class RemoteProtocol {
 	 */
 	public static final String T_DENIED = "denied";
 
-	// ---- 控制会话（v2 内新增，向后兼容：旧扩展不发 mode 即按 drive 处理） ----
+	// 控制会话（v2 内新增，向后兼容：旧扩展不发 mode 即按 drive 处理）
 
 	/**
 	 * {@code hello.mode} 的取值。
@@ -139,7 +119,7 @@ public final class RemoteProtocol {
 	/** 配置回执 / 全量快照。 */
 	public static final String T_CONFIG_STATE = "config_state";
 
-	// ---- 错误码（{@code code} 字段的取值） ----
+	// 错误码（{@code code} 字段的取值）
 
 	public static final String E_UNMAPPED = "unmapped";
 	public static final String E_RATE = "rate";
@@ -159,25 +139,7 @@ public final class RemoteProtocol {
 	private RemoteProtocol() {
 	}
 
-	/**
-	 * Origin 是否在白名单内。
-	 *
-	 * <p>规则只有两种形态，刻意保持简单：</p>
-	 * <ul>
-	 *   <li><b>精确匹配</b>：{@code https://turbowarp.org}、{@code tw-editor://.}、{@code null}。</li>
-	 *   <li><b>端口通配</b>：以 {@code :*} 结尾，去掉 {@code *} 后按前缀匹配，
-	 *       例如 {@code http://localhost:*} 放行 {@code http://localhost:8080}。</li>
-	 * </ul>
-	 *
-	 * <p>{@code Origin} 缺失时按字面量 {@code "null"} 处理——这是 {@code file://} 页面和
-	 * TurboWarp Desktop 的实际情况（实测见 ARCHITECTURE.md §7.9），
-	 * 白名单里必须显式写出 {@code "null"} 才会放行，不是"缺失即放行"。</p>
-	 *
-	 * <p><b>默认值里刻意没有 {@code "null"}</b>：它只对应「下载到本地、用浏览器直接打开」的
-	 * HTML，正是最容易被顺手点开的那一类。TurboWarp Desktop 走 {@code tw-editor://.}，
-	 * 自建站走 {@code http(s)://域名}，都不需要它。要从本地文件打开时，
-	 * 在模组菜单的「允许的来源」里自己加一行。</p>
-	 */
+	/** Origin 白名单匹配：精确比较整串（大小写不敏感）或 :* 结尾按前缀匹配；缺失按字面量 "null" 处理（默认白名单刻意不含 null）。 */
 	public static boolean originAllowed(String origin, List<String> patterns) {
 		if (patterns == null || patterns.isEmpty()) {
 			return false;

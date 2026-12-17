@@ -35,22 +35,13 @@ public final class TurboMCConfig {
 			.getConfigDir()
 			.resolve("turbomc.json");
 
-	/**
-	 * 默认黑名单：聊天、命令、截图、全屏、暂停、进度、社交。
-	 *
-	 * <p>这几个键一按就会抢走键盘焦点或影响游戏外行为，脚本按下后后续按键会打进输入框。</p>
-	 *
-	 * <p><b>必须声明在 {@link #instance} 之前</b>：构造器里的
-	 * {@code blockedKeys = new ArrayList<>(DEFAULT_BLOCKED_KEYS)} 会读这个常量，
-	 * 而静态初始化按源码顺序执行——放到后面时它还是 {@code null}，
-	 * {@code new ArrayList<>(null)} 会让模组在客户端启动阶段直接崩掉。</p>
-	 */
+	/** 默认黑名单：聊天/命令/截图/全屏/暂停/进度/社交（按下会抢焦点或触发游戏外行为）。必须保留在 instance 之前，否则静态初始化顺序会读到 null。 */
 	public static final List<String> DEFAULT_BLOCKED_KEYS =
 			List.of("t", "slash", "f2", "f11", "escape", "l", "p");
 
 	private static TurboMCConfig instance = new TurboMCConfig();
 
-	// ---- 常规 ----
+	// 常规
 	public boolean masterEnabled = true;
 
 	/** HUD 左上角相对屏幕「可放置区域」的水平百分比，0–100。 */
@@ -59,7 +50,7 @@ public final class TurboMCConfig {
 	/** 垂直百分比，语义同 {@link #hudOffsetX}。 */
 	public double hudOffsetY;
 
-	// ---- 脚本引擎 ----
+	// 脚本引擎
 	/**
 	 * 脚本引擎总开关，由 F6 翻转。
 	 *
@@ -69,17 +60,7 @@ public final class TurboMCConfig {
 	 */
 	public boolean scriptEngineEnabled = false;
 
-	/**
-	 * 退出存档或服务器时是否自动关闭脚本引擎。
-	 *
-	 * <p>开关本身是持久化的：玩家上一局按过 F6，配置里就留着 {@code true}，
-	 * 下一局进世界的第一帧会自动跑起来——这不是玩家按了 F6，是他们没机会选择。
-	 * 打开本项后，退出世界时自动复位为 {@code false}，每局都要显式按 F6 才运行。</p>
-	 *
-	 * <p>用包装类型：旧配置文件没有这个字段时 Gson 会留 {@code null}，原始类型会
-	 * 静默变成 {@code false}，等于把「不自动关闭」强加给升级用户。{@code null}
-	 * 按「开」处理，与默认值一致。</p>
-	 */
+	/** 退出世界时自动关闭脚本引擎；null 按「开」处理（包装类型避免旧配置被 Gson 静默置 false）。 */
 	public Boolean disableEngineOnExit = true;
 
 	/**
@@ -108,18 +89,11 @@ public final class TurboMCConfig {
 	public int reloadIntervalMs = 2000;
 
 	/**
-	 * 平时（不连远程时）窗口失焦也不暂停单人世界。
+	 * 平时（不连远程时）窗口失焦也不暂停单人世界，默认开。
 	 *
-	 * <p>原版在窗口失去焦点时会弹出暂停菜单、把单人世界冻住。开发脚本时经常要切到
-	 * 浏览器或编辑器，一失焦脚本就停在原地，看起来像「积木没生效」。打开这项后，
-	 * 只在「失焦 + 因失焦弹出的暂停界面」这一种组合下自动关掉菜单，玩家自己按 ESC
-	 * 的暂停不受影响。</p>
-	 *
-	 * <p>默认开：开发脚本时经常要切到浏览器或编辑器，一失焦脚本就停会看起来像
-	 * 「积木没生效」。它只在「失焦 + 因失焦弹出的暂停界面」这一种组合下自动关掉菜单，
-	 * 玩家自己按 ESC 的暂停不受影响；不想改变原版行为时可以关掉。</p>
-	 *
-	 * <p>远程会话期间无论这项开不开，都会临时压住失焦暂停（见 {@code TurboMCClient}）。</p>
+	 * <p>防止切到浏览器或编辑器时单人世界被冻住。只在「失焦 + 因失焦弹出的暂停界面」这一组合下
+	 * 自动关掉菜单，玩家自己按 ESC 的暂停不受影响；远程会话期间无论这项开不开都会临时压住失焦暂停
+	 * （见 {@code TurboMCClient}）。</p>
 	 */
 	public Boolean keepRunningWhenUnfocused = true;
 
@@ -171,15 +145,7 @@ public final class TurboMCConfig {
 		return value == null ? 128 : Math.max(16, Math.min(512, value));
 	}
 
-	/**
-	 * 画框线宽（屏幕像素，1～10）。空值按 2 处理。
-	 *
-	 * <p>这个值就是屏幕上的实际像素宽度，与相机距离无关：MC 1.21.11 的线框着色器
-	 * 按顶点 {@code LineWidth} 在屏幕空间把线展开（见 {@code rendertype_lines.vsh}），
-	 * 不是 OpenGL 的 {@code glLineWidth}，所以设多大都真实生效，远处的框也看得清。</p>
-	 *
-	 * <p>积木里的「粗细」按次覆盖此值；这里只负责没填或填了非正数时的默认值。</p>
-	 */
+	/** 画框线宽（屏幕像素 1–10，空值按 2）：MC 1.21.11 线框着色器按 LineWidth 在屏幕空间展开，与相机距离无关；积木「粗细」按次覆盖。 */
 	public Integer frameLineWidth = 2;
 
 	/** 画框线宽的有效值：钳到 1～10 像素；超过 8 像素后相邻棱会开始互相压盖。 */
@@ -215,7 +181,7 @@ public final class TurboMCConfig {
 		return Math.max(500, Math.min(30_000, reloadIntervalMs));
 	}
 
-	// ---- 远程开发桥（dev 段） ----
+	// 远程开发桥（dev 段）
 
 	/** 是否监听远程桥。默认关。 */
 	public boolean remoteEnabled() {
@@ -273,20 +239,13 @@ public final class TurboMCConfig {
 		save();
 	}
 
-	/**
-	 * 生效的 Origin 白名单：配置非空就用配置，否则用内置默认值。
-	 *
-	 * <p><b>必须返回快照</b>：握手在 WebSocket I/O 线程上遍历这份列表，而模组菜单会在
-	 * 主线程增删同一个 {@code ArrayList}——直接返回本体，遍历到一半被改就是
-	 * {@code ConcurrentModificationException}（表现为握手静默失败）。{@code DEFAULT_DEV_ORIGINS}
-	 * 本身是 {@code List.of}，不可变，不必再拷。</p>
-	 */
+	/** 生效的 Origin 白名单（必须返回快照）：握手在 WebSocket I/O 线程遍历，避免与主线程改动并发修改。 */
 	public List<String> remoteAllowedOrigins() {
 		List<String> configured = dev == null ? null : dev.allowedOrigins;
 		if (configured == null || configured.isEmpty()) {
 			return DEFAULT_DEV_ORIGINS;
 		}
-		// 手改 json 写成 [null] 会让 List.copyOf 每 tick 抛 NPE（B8）：先滤掉空项
+		// 手改 json 写成 [null] 会让 List.copyOf 每 tick 抛 NPE：先滤掉空项
 		return configured.stream()
 				.filter(origin -> origin != null && !origin.isBlank())
 				.map(String::trim)
@@ -310,27 +269,10 @@ public final class TurboMCConfig {
 	 */
 	public Integer chatMaxSegments = 8;
 
-	/**
-	 * 把「服务端消息」也当作聊天来源。
-	 *
-	 * <p>代理服与子服常把玩家聊天包成 system 消息下发（日志表现为
-	 * {@code [System] [CHAT] 名字: 内容}），聊天栏里与真玩家聊天看不出区别，
-	 * 但 Fabric 的 {@code ClientReceiveMessageEvents.CHAT} 不会触发。关掉这一项后，
-	 * 这类服务器上「当聊天包含」就完全不工作——与 1.3.0 的行为一致。</p>
-	 *
-	 * <p>默认开：只订阅玩家聊天会让「单人正常、进服失效」被当成模组坏了。</p>
-	 */
+	/** 把服务端 system 消息（代理服包装的玩家聊天）也当作聊天来源，默认开；关掉后这类服务器上「当聊天包含」不触发。 */
 	public boolean chatFromServerMessages = true;
 
-	/**
-	 * 服务端消息通道上，关键词读不出来的帽子是否也触发。
-	 *
-	 * <p>「读不出来」指关键词为空，或槽里接的是复合表达式（直接接变量会被求值）。
-	 * 默认开：代理服把玩家聊天包成 system 消息后，关键词常常读不出来；
-	 * 关掉会让「当聊天包含（空）」在这类服务器上完全不触发。
-	 * 代价是该通道混着插件广告、加入离开与倒计时，放行意味着这些消息也会拉起脚本——
-	 * 想回到严格匹配时把这项关掉即可。</p>
-	 */
+	/** 服务端消息通道上，关键词为空/复合表达式时是否也触发，默认开；代价是插件广告、进出消息也会拉起脚本。 */
 	public boolean chatServerAnyMatch = true;
 	/**
 	 * 死亡后自动重生（不需要写脚本）。
@@ -339,17 +281,7 @@ public final class TurboMCConfig {
 	 * 那需要传送，属于脚本该做的事。</p>
 	 */
 	public boolean autoRespawn = false;
-	/**
-	 * 列表行标签是否允许反射兜底。
-	 *
-	 * <p>滚动列表的行对象不是 {@code ClickableWidget}，它的名字通常只存在于它注册的子控件里
-	 * （{@code forEachChild} 能取到）。纯自绘行（在 {@code render} 里直接画文字）则把文本
-	 * 存在自己的字段里，只能按<b>类型</b>扫 {@code Text}/{@code String} 字段——
-	 * 不依赖字段名，所以混淆不影响；但可能取到无关字段，属「尽力而为」。</p>
-	 *
-	 * <p>默认关闭：失败只让「按名字选行」退化成「按序号选行」，不值得为了一个可选便利
-	 * 去读第三方对象的私有字段。</p>
-	 */
+	/** 列表行标签是否允许按 Text/String 字段类型反射兜底，默认关（可能取到无关字段，仅让「按名字选行」更便利）。 */
 	public boolean guiReflectLabels = false;
 	/**
 	 * 等待时长是否按「秒」显示（关掉则显示 tick）。
@@ -393,17 +325,7 @@ public final class TurboMCConfig {
 	 */
 	public List<String> allowedKeys;
 
-	/**
-	 * 按键黑白名单的归一化缓存。
-	 *
-	 * <p><b>为什么要缓存</b>：{@code GameActions#isBlockedName} 在<b>每一次按键动作</b>都会查这两张表，
-	 * 而早期实现每次查询都新建 {@link HashSet} 并对每个条目做 {@code trim + toLowerCase}。
-	 * 一个 20 Hz 的循环按键脚本每秒就会重复几十次同样的解析，结果却一字不变。</p>
-	 *
-	 * <p>配置改动只有三条路径（加载归一化、模组菜单保存、代码侧赋值），三处都必须调
-	 * {@link #invalidateKeyCaches()}；漏掉一处就会读到旧名单。{@code transient} 是刻意的：
-	 * 它只是运行期派生数据，不该被写进配置文件。</p>
-	 */
+	/** 按键黑白名单的归一化缓存（transient 派生数据）：每次按键都会查询，配置改动后必须调 {@link #invalidateKeyCaches()}。 */
 	private transient volatile Set<String> cachedBlockedKeys;
 	private transient volatile Set<String> cachedAllowedKeys;
 
@@ -419,15 +341,7 @@ public final class TurboMCConfig {
 	 */
 	public Dev dev = new Dev();
 
-	/**
-	 * 配置段 {@code unattended}：无人值守（无头部署）的自愈策略。
-	 *
-	 * <p><b>启动不在这里</b>：「进世界自动跑」由 {@code scriptEngineEnabled=true} +
-	 * {@code disableEngineOnExit=false} 这两项既有配置完成，本段只负责「出事之后没人按 F6」
-	 * 的那部分——脚本自己调「停止全部」、工程读不出来、运行期抛异常。</p>
-	 *
-	 * <p>默认关闭：普通玩家有键盘，出问题按一次 F6 就够了，不需要自动重启。</p>
-	 */
+	/** 无人值守自愈策略：只处理「出事之后没人按 F6」（脚本停止全部、工程读不出、运行期异常），不负责启动。 */
 	public Unattended unattended = new Unattended();
 
 	/**
@@ -448,7 +362,7 @@ public final class TurboMCConfig {
 		public Integer historyTurns = 8;
 		public Integer maxConcurrent = 2;
 
-		// ---- HUD 展示（只影响界面，不参与请求） ----
+		// HUD 展示（只影响界面，不参与请求）
 
 		/** 成功 / 失败结论在 HUD 上停留几秒。等待中的状态不受影响，一直显示到有结论。 */
 		public Integer hudHoldSeconds = 5;
@@ -530,18 +444,7 @@ public final class TurboMCConfig {
 		public Integer backoffMs = 5000;
 	}
 
-	/**
-	 * 远程桥默认放行的 Origin。
-	 *
-	 * <p>只放两类：<b>TurboWarp 官方站与桌面版</b>（扩展本来就跑在那里），
-	 * <b>本机开发服务器</b>（{@code http://localhost:*} / {@code http://127.0.0.1:*}）。
-	 * 不写任何个人站点——这是要发布出去的模组，别人的域名不该出现在默认值里；
-	 * 自建站由使用者自己在模组菜单的「允许的来源」里加（列表里已经把这几条列好了，直接改）。</p>
-	 *
-	 * <p><b>刻意不含 {@code "null"}</b>：那是 {@code file://} 页面（也就是「从网上下载一个
-	 * HTML、双击打开」）的 Origin，是唯一能被「顺手打开一个文件」就接管游戏的入口。
-	 * 真要从本地文件打开，在列表里手动加一行 {@code null}。</p>
-	 */
+	/** 远程桥默认 Origin：TurboWarp 官方站/桌面版与本机开发服务器；刻意不含 {@code "null"}（file:// 页面）。 */
 	public static final List<String> DEFAULT_DEV_ORIGINS = List.of(
 			"https://turbowarp.org",
 			"http://localhost:*",
@@ -682,7 +585,7 @@ public final class TurboMCConfig {
 		return result;
 	}
 
-	/** maxTokens 的默认值与有效范围。输入框与运行时共用这一份，避免「显示 99999、实际 8192」（DEF-05）。 */
+	/** maxTokens 的默认值与有效范围。输入框与运行时共用这一份，避免「显示 99999、实际 8192」。 */
 	public static final int DEFAULT_MAX_TOKENS = 300;
 	public static final int MIN_MAX_TOKENS = 1;
 	public static final int MAX_MAX_TOKENS = 8192;
@@ -691,7 +594,7 @@ public final class TurboMCConfig {
 	 * 把 maxTokens 钳到有效范围。
 	 *
 	 * <p>输入框保存与运行时归一化都必须走这里：只在运行时钳制，界面上就会留下一个
-	 * 永远不会生效的数字，玩家无从知道真实上限（DEF-05）。</p>
+	 * 永远不会生效的数字，玩家无从知道真实上限。</p>
 	 */
 	public static int clampMaxTokens(int value) {
 		return Math.max(MIN_MAX_TOKENS, Math.min(MAX_MAX_TOKENS, value));
@@ -703,18 +606,18 @@ public final class TurboMCConfig {
 	/**
 	 * 把请求超时钳到 1–300 秒。
 	 *
-	 * <p>界面保存与运行时归一化都走这里：只钳一边会让界面显示的值与实际生效值不一致（B9）。</p>
+	 * <p>界面保存与运行时归一化都走这里：只钳一边会让界面显示的值与实际生效值不一致。</p>
 	 */
 	public static int clampTimeout(int ms) {
 		return Math.max(MIN_TIMEOUT_MS, Math.min(MAX_TIMEOUT_MS, ms));
 	}
 
-	/** 生效的 VM 每 tick 预算（毫秒）：手改 json 写成 500 会让每帧卡半秒（B10）。 */
+	/** 生效的 VM 每 tick 预算（毫秒）：手改 json 写成 500 会让每帧卡半秒。 */
 	public int vmBudgetMs() {
 		return Math.max(1, Math.min(16, scratchVmBudgetMs));
 	}
 
-	/** 生效的 HUD 列表行数：界面滑块钳 1–20，手改 json 也要有上限（B10）。 */
+	/** 生效的 HUD 列表行数：界面滑块钳 1–20，手改 json 也要有上限。 */
 	public int monitorListItems() {
 		return Math.max(1, Math.min(20, monitorListItems));
 	}
@@ -755,23 +658,9 @@ public final class TurboMCConfig {
 		return value == null ? 24 : Math.max(8, Math.min(64, value));
 	}
 
-	/**
-	 * 配置段 {@code pathing}：「走向」的精度、搜索强度与放弃策略。
-	 *
-	 * <p>字段全用包装类型，缺字段与「配成 0」必须能区分——{@code accuracy = 0}
-	 * 是合法值（要求终点落在目标格本身），{@code arriveHorizontal} 极小值虽然没意义
-	 * 但也不该被当成「没配过」。默认值与 {@code MoveTarget}/{@code PathFollower}/
-	 * {@code PathPlanner} 实际使用的数值一致。</p>
-	 */
+	/** 「走向」的精度、搜索强度与放弃策略；字段用包装类型以区分缺字段与配成 0。 */
 	public static final class Pathing {
-		/**
-		 * 水平到达半径（格）。
-		 *
-		 * <p>玩家与路径终点格中心的水平距离小于它即判到达。调大提前停步，
-		 * 调小容易出现「差一点点永远判不到」。默认 0.3 比节点推进阈值 0.35 略窄：
-		 * 到达判定更严格，终点更贴近目标格中心；代价是终点附近可能需要多走一小段。
-		 * 与 {@link #nodeReach}、{@link #accuracy} 是一组参数，不要各调各的。</p>
-		 */
+		/** 水平到达半径（格，默认 0.3）：距终点格中心小于它即到达；与 nodeReach、accuracy 是一组参数。 */
 		public Double arriveHorizontal = 0.3;
 
 		/**
@@ -782,26 +671,10 @@ public final class TurboMCConfig {
 		 */
 		public Double arriveVertical = 0.6;
 
-		/**
-		 * 节点推进阈值（格）：走到离当前节点多近就切下一个节点。
-		 *
-		 * <p><b>上限 0.6 是硬约束</b>：参考实现用 1.0 会提前切角、贴着拐角内壁走。
-		 * 而它又与 {@link #standTurnDeg} 存在几何耦合——边走边转的转弯半径
-		 * R = 速度 ÷ 角速度 ≈ 4.317 ÷ 4.19 ≈ 1.03 格，目标落在 1 格附近且需要大角度时
-		 * 角色会绕着目标转圈，永远进不了这个阈值。所以这两个值不要各调各的。</p>
-		 */
+		/** 节点推进阈值（格，默认 0.35，上限 0.6 防切角）；与 standTurnDeg 存在转弯半径耦合，不要单独调大。 */
 		public Double nodeReach = 0.35;
 
-		/**
-		 * A\* 到达容差（曼哈顿距离，格）。
-		 *
-		 * <p><b>不是节点粒度，也不减少搜索量</b>：只决定 A\* 在哪里停。
-		 * 0 表示必须正好是目标格；1 表示允许落到目标格六个紧邻面之一；
-		 * 2 会让终点停在离目标两格处，与「走向精确坐标」的语义冲突。</p>
-		 *
-		 * <p>默认 0：终点必须是目标格本身，配合 0.3 的到达半径做精确落点。
-		 * 代价是复杂地形下更容易出现「无路可走」，此时走一段算一段的分段接近会接手。</p>
-		 */
+		/** A* 到达容差（曼哈顿格数，0–2，默认 0）：只决定搜索在哪里停，不减少搜索量；2 会停在目标两格外。 */
 		public Integer accuracy = 0;
 
 		/**
@@ -931,15 +804,7 @@ public final class TurboMCConfig {
 		}
 	}
 
-	/**
-	 * 补齐缺失的段。
-	 *
-	 * <p>不是版本兼容，而是 Gson 的固有行为：它用 Unsafe 建实例、不执行字段初始化器，
-	 * 所以 json 里缺 {@code ai} / {@code pathing} / {@code blockedKeys} 时这几个字段是
-	 * {@code null}。集中在加载后补一次，比让 20 多个 getter 各写一遍 null 判断更省。</p>
-	 *
-	 * <p>段内字段仍可能为 null（缺字段与「配成 0」要能区分），由各自的 getter 兜底。</p>
-	 */
+	/** 加载后补齐缺失的配置段（Gson 用 Unsafe 建实例，字段初始化器不执行）；段内字段仍可为 null，由 getter 兜底。 */
 	private void normalizeSections() {
 		if (ai == null) {
 			ai = new Ai();

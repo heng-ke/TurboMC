@@ -13,17 +13,7 @@ import xyz.turbomc.client.script.vm.RhinoVm;
 
 import java.util.function.Consumer;
 
-/**
- * 「询问 [问题] 并等待」的输入窗口。
- *
- * <p>Scratch 在浏览器里把提问框画在舞台上，游戏内没有那一层，改成弹一个输入界面。</p>
- *
- * <p><b>确认与取消都要给出回答</b>：取消视为空字符串。这不是随手定的——VM 的询问
- * 线程会一直挂在 {@code PROMISE_WAIT}，少一次回答它就永远醒不过来。界面被外部
- * 关闭（退出世界、切屏）时同样补一次，见 {@link #removed()}。</p>
- *
- * <p>不暂停游戏：多人模式下暂停没有意义，且脚本本来就该继续跑。</p>
- */
+/** 「询问并等待」输入窗口（替代浏览器舞台提问框）：确认与取消都给回答（取消为空串），外部关闭时也必须补一次，否则 VM 询问线程永远挂在 PROMISE_WAIT；不暂停游戏。 */
 public final class AskScreen extends Screen {
 	private final Consumer<String> onAnswer;
 	private TextFieldWidget field;

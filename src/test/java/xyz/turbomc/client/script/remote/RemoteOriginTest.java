@@ -9,16 +9,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * {@link RemoteProtocol#originAllowed} 的单元测试。
- *
- * <p>这是远程桥唯一的安全边界：放行了不该放行的来源，任何本机进程都能接管游戏；
- * 拦错了，正常浏览器又会连不上且看不出原因。两边的错法都不容易在真机上区分，
- * 所以把两种规则形态（精确 / 端口通配）与它们的边界逐条钉住。</p>
- *
- * <p>刻意不引用 {@code TurboMCConfig.DEFAULT_DEV_ORIGINS}：那个类的静态初始化要读
- * {@code FabricLoader}，纯 JVM 里会直接炸（见 BACKLOG X-38）。这里自带白名单。</p>
- */
+/** RemoteProtocol.originAllowed 单测：精确/端口通配两种规则及边界逐条钉住；不引用 TurboMCConfig（静态初始化需 FabricLoader，见 BACKLOG X-38）。 */
 class RemoteOriginTest {
 
 	@Test

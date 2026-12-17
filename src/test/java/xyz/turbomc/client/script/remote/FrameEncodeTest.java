@@ -9,19 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * 画面编码链路的单元测试。
- *
- * <p>只测两段**纯计算**：降采样因子选择、JPEG 编码。取帧本身依赖 framebuffer，
- * 只能在实机验证。</p>
- *
- * <p>编码这段值得单测，是因为它有一个静默失败的模式：{@code ImageIO.write} 对带 alpha
- * 的图像会返回 {@code false} 而不抛异常，结果是「点了拍照，什么都没发生，日志也没有」。
- * 这里把「产物必须是合法 JPEG」钉死。</p>
- *
- * <p>刻意不引用 {@code MinecraftClient}：本测试跑在纯 JVM 里，
- * {@link StreamPublisher} 的静态初始化不碰运行时状态。</p>
- */
+/** 画面编码纯计算单测（降采样因子 + JPEG 编码）：防 ImageIO.write 对带 alpha 图像静默返回 false；不引用 MinecraftClient。 */
 class FrameEncodeTest {
 
 	@Test

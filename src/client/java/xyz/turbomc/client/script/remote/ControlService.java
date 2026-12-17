@@ -14,19 +14,7 @@ import xyz.turbomc.client.script.store.PackStore;
 import xyz.turbomc.client.script.store.ScriptPack;
 import xyz.turbomc.TurboLog;
 
-/**
- * {@code control} 会话的业务侧：改配置、控制引擎。
- *
- * <p><b>只在主线程调用</b>。{@link RemoteBridge} 的入站回调跑在 WebSocket I/O 线程上，
- * 由它投递过来；本类不做任何线程切换，避免两处各写一套。</p>
- *
- * <p><b>为什么不是「复用 drive 会话」</b>：{@code drive} 一握手就让内 VM 让位，
- * 而控制会话的全部意义正是「不下线也能操作」。两者的生命周期、状态归属都不同，
- * 共用一条路径迟早会把 REMOTE 状态写脏。</p>
- *
- * <p>字段白名单是手写的 switch 而不是反射：反射会把 {@code ai.apiKey} 这类
- * 只写不读的字段、以及内部状态一起暴露出去，而白名单的价值就在于「没列出来的碰不到」。</p>
- */
+/** control 会话业务侧（改配置、控制引擎）：只在主线程调用，由 RemoteBridge 投递；字段白名单用手写 switch 而非反射，避免暴露 ai.apiKey 与内部状态。 */
 public final class ControlService {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/control");
 	private static final Gson GSON = new Gson();
@@ -86,7 +74,7 @@ public final class ControlService {
 		}
 	}
 
-	// ---- 引擎控制 ----
+	// 引擎控制
 
 	/**
 	 * 处理 {@code {"t":"engine","op":"start|stop|reload|status","id":"..."}}。
@@ -157,7 +145,7 @@ public final class ControlService {
 		return state;
 	}
 
-	// ---- 配置读写 ----
+	// 配置读写
 
 	/**
 	 * 处理 {@code {"t":"config","op":"get"}} 或 {@code {"op":"set","name":"...","value":...}}。
@@ -210,7 +198,7 @@ public final class ControlService {
 	private Grade apply(String name, JsonElement value) {
 		TurboMCConfig config = TurboMCConfig.get();
 		switch (name) {
-			// ---- 开关与数值：下一 tick 生效 ----
+			// 开关与数值：下一 tick 生效
 			case "masterEnabled" -> {
 				config.masterEnabled = bool(name, value);
 				requestSave(true);
@@ -251,18 +239,18 @@ public final class ControlService {
 				requestSave(true);
 				return Grade.LIVE;
 			}
-			// ---- 引擎开关：走 F6 同一入口，保证闩锁被清 ----
+			// 引擎开关：走 F6 同一入口，保证闩锁被清
 			case "scriptEngineEnabled" -> {
 				ScriptEngine.get().setEnabledFromHost(bool(name, value));
 				return Grade.ENGINE;
 			}
-			// ---- 引擎生命周期：下一 tick 生效 ----
+			// 引擎生命周期：下一 tick 生效
 			case "disableEngineOnExit" -> {
 				config.disableEngineOnExit = bool(name, value);
 				requestSave(true);
 				return Grade.LIVE;
 			}
-			// ---- 寻路：下一 tick 由 PathFollower / PathPlanner 读取 ----
+			// 寻路：下一 tick 由 PathFollower / PathPlanner 读取
 			case "pathArriveHorizontal" -> {
 				config.pathing.arriveHorizontal = clampDouble(name, value, 0.30, 1.20);
 				requestSave(false);
@@ -305,7 +293,7 @@ public final class ControlService {
 				requestSave(false);
 				return Grade.LIVE;
 			}
-			// ---- 聊天 ----
+			// 聊天
 			case "chatIntervalTicks" -> {
 				config.chatIntervalTicks = clampInt(name, value, 1, 20);
 				requestSave(false);
@@ -331,7 +319,7 @@ public final class ControlService {
 				requestSave(true);
 				return Grade.LIVE;
 			}
-			// ---- 显示与 HUD ----
+			// 显示与 HUD
 			case "hudMaxBubbles" -> {
 				config.hudMaxBubbles = clampInt(name, value, 1, 6);
 				requestSave(false);
@@ -392,7 +380,7 @@ public final class ControlService {
 				requestSave(false);
 				return Grade.LIVE;
 			}
-			// ---- 无人值守 ----
+			// 无人值守
 			case "unattendedEnabled" -> {
 				config.unattended.enabled = bool(name, value);
 				requestSave(true);
@@ -442,7 +430,7 @@ public final class ControlService {
 				requestSave(false);
 				return Grade.LIVE;
 			}
-			// ---- 远程桥：都在下一 tick 生效（监听参数变更会就地重绑，不必重启进程） ----
+			// 远程桥：都在下一 tick 生效（监听参数变更会就地重绑，不必重启进程）
 			case "devEnabled" -> {
 				config.dev.enabled = bool(name, value);
 				// 无头下自动开启会每 tick 把「关」掰回「开」，这里显式抑制，
@@ -458,7 +446,7 @@ public final class ControlService {
 			case "devPort" -> {
 				config.dev.port = clampInt(name, value, 0, 65_535);
 				requestSave(true);
-				// 端口/地址的热重绑在 RemoteBridge.tick 里（B12），不是「重启进程才生效」
+				// 端口/地址的热重绑在 RemoteBridge.tick 里，不是「重启进程才生效」
 				return Grade.LIVE;
 			}
 			case "devBindAddress" -> {
@@ -496,7 +484,7 @@ public final class ControlService {
 				requestSave(true);
 				return Grade.LIVE;
 			}
-			// ---- 只写：写入即生效，但永不回显（见 configValues） ----
+			// 只写：写入即生效，但永不回显（见 configValues）
 			case "aiBaseUrl" -> {
 				config.ai.baseUrl = string(name, value).trim();
 				requestSave(true);
@@ -557,7 +545,7 @@ public final class ControlService {
 		out.addProperty("autoReload", config.shouldAutoReload());
 		out.addProperty("keepRunningWhenUnfocused", config.shouldKeepRunningWhenUnfocused());
 		out.addProperty("disableEngineOnExit", config.shouldDisableEngineOnExit());
-		// ---- 寻路（与 PathFollower / PathPlanner 同一份 getter）----
+		// 寻路（与 PathFollower / PathPlanner 同一份 getter）
 		out.addProperty("pathArriveHorizontal", config.pathArriveHorizontal());
 		out.addProperty("pathArriveVertical", config.pathArriveVertical());
 		out.addProperty("pathNodeReach", config.pathNodeReach());
@@ -565,13 +553,13 @@ public final class ControlService {
 		out.addProperty("pathStandTurnDeg", config.pathStandTurnDeg());
 		out.addProperty("pathEffort", config.pathEffort().name().toLowerCase(java.util.Locale.ROOT));
 		out.addProperty("pathMaxDistance", config.pathMaxDistance());
-		// ---- 聊天 ----
+		// 聊天
 		out.addProperty("chatIntervalTicks", config.chatIntervalTicksValue());
 		out.addProperty("chatMaxSegments", config.chatMaxSegmentsValue());
 		out.addProperty("chatFromServerMessages", config.chatFromServerMessages);
 		out.addProperty("chatServerAnyMatch", config.chatServerAnyMatch);
 		out.addProperty("autoRespawn", config.autoRespawn);
-		// ---- 显示与 HUD ----
+		// 显示与 HUD
 		out.addProperty("hudMaxBubbles", config.hudBubbleLimit());
 		out.addProperty("hudBubbleHoldMs", config.hudBubbleHoldMsValue());
 		out.addProperty("frameMaxBoxes", config.frameLimit());
@@ -633,7 +621,7 @@ public final class ControlService {
 		return out;
 	}
 
-	// ---- 工具 ----
+	// 工具
 
 	/**
 	 * 当前真正参与选包的包名，供面板回显。

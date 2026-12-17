@@ -2,19 +2,7 @@ package xyz.turbomc.client.script.vm;
 
 import xyz.turbomc.client.script.action.NativeRegistry;
 
-/**
- * 「当按下 [键]」帽子的派发冒烟：{@code startHats} 的字段匹配只认 field，
- * 匹配不上的时候<b>不报错、返回 0 个线程</b>，脚本看起来就是「按了没反应」。
- *
- * <p>所以这里把两个方向都钉住：</p>
- * <ul>
- *   <li>键名对得上 → 必须起 1 个线程，并且真的跑到了积木体（桥被调用）；</li>
- *   <li>键名对不上 → 必须起 0 个，防止「随便按什么键都触发」。</li>
- * </ul>
- *
- * <p>2026-11-07 的真机回归里，玩家按住空格没有任何反应，而日志里「监听按键 1 个」是正常的，
- * 说明收集这一步没问题、问题在派发这一步——就需要这样一条不依赖窗口的用例来定位。</p>
- */
+/** 「当按下 [键]」帽子派发冒烟：键名匹配起 1 个线程并执行积木体，不匹配起 0 个（startHats 匹配失败会静默返回 0）。 */
 public final class KeyHatSmokeTest {
 	private static final String FIXTURE = "keyhat-project.json";
 

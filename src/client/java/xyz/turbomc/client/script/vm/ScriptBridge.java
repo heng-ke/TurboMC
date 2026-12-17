@@ -22,16 +22,7 @@ import xyz.turbomc.client.script.ui.AskScreen;
 import java.util.function.Consumer;
 import xyz.turbomc.TurboLog;
 
-/**
- * JS 运行时与 Java 动作层之间的唯一桥。
- *
- * <p>类型封送规则刻意收得很窄：JS 的 string / number / boolean 直接映射为
- * {@link String} / {@link Double} / {@link Boolean}，其余（对象、数组、undefined）
- * 统一转成字符串。Scratch 的值域本来就只有这三种，桥不需要更复杂的转换。</p>
- *
- * <p>opcode 到动作 id 的映射复用 {@link Sb3Mapping}：sb3 opcode（{@code turbomc_log}）
- * → 积木类型（{@code debug.log}）→ {@link NativeRegistry} 的注册项。这样不引入第四张表。</p>
- */
+/** JS 运行时与 Java 动作层唯一桥：string/number/boolean 直映，其余转字符串；opcode 经 Sb3Mapping 复用映射，不引入第四张表。 */
 public final class ScriptBridge {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/vm");
 	/**
@@ -74,17 +65,7 @@ public final class ScriptBridge {
 		return misses;
 	}
 
-	/**
-	 * 扩展产物与宿主的 opcode 集合自检，返回给 HUD 的一句话（一致时为空串）。
-	 *
-	 * <p>两个方向都要报，因为症状完全不同：</p>
-	 * <ul>
-	 *   <li>扩展缺块（改了模组没重载扩展）→ 新积木拖不出来；</li>
-	 *   <li>扩展多块（换了扩展没换模组）→ 积木点下去没反应（未映射）。</li>
-	 * </ul>
-	 *
-	 * <p>明细写日志，HUD 只放结论——一行放不下清单。</p>
-	 */
+	/** 扩展与宿主 opcode 集合自检（返回 HUD 一句话，一致为空串）：扩展缺块（拖不出新积木）与扩展多块（点了没反应）都要报，明细写日志。 */
 	public static String checkExtensionCoverage(String declaredCsv) {
 		java.util.Set<String> declared = new java.util.HashSet<>();
 		if (declaredCsv != null) {
@@ -144,7 +125,7 @@ public final class ScriptBridge {
 		return client.getSession().getUsername();
 	}
 
-	// ---- 询问与监视器 ----
+	// 询问与监视器
 
 	/** 待交给 VM 的回答；{@code null} 表示没有。空串是合法回答，故不能用空值表示「无」。 */
 	private static volatile String pendingAnswer;
@@ -237,15 +218,7 @@ public final class ScriptBridge {
 		return InputKeys.isMouseDown(client, button);
 	}
 
-	/**
-	 * 「按下 [键]?」的宿主实现，由 JS 侧的键盘设备转发而来。
-	 *
-	 * <p>与事件侧的 {@code TriggerDispatcher} 共用 {@link InputKeys}，区别在于这里是
-	 * <b>电平读取</b>——按住期间持续为真，不做边沿检测。读的是 GLFW 物理键盘状态，
-	 * 因此界面打开时同样有效（打开界面不影响按键扫描）。</p>
-	 *
-	 * <p>{@code any} 与事件侧同义：任意键按下即为真（已排除 ESC / F6 / F7）。</p>
-	 */
+	/** 「按下 [键]?」宿主实现（JS 键盘设备转发）：电平读取（不做边沿检测），复用 InputKeys；any 同义任意键（排除 ESC/F6/F7）。 */
 	public static boolean keyDown(String key) {
 		MinecraftClient client = MinecraftClient.getInstance();
 		if (client == null || client.getWindow() == null) {
@@ -257,14 +230,7 @@ public final class ScriptBridge {
 		return InputKeys.isDown(client, key);
 	}
 
-	/**
-	 * 由 JS 侧调用：{@code ScriptBridge.call('turbomc_log', 'TEXT', args)}。
-	 *
-	 * @param opcode sb3 里的扩展 opcode，形如 {@code turbomc_<name>}
-	 * @param names  参数名，英文逗号分隔；顺序取自积木显示文本里的 [NAME]
-	 * @param args   扩展收到的参数对象
-	 * @return 报告类积木的返回值；命令类积木返回 {@code null}
-	 */
+	/** JS 侧调用入口：opcode 形如 turbomc_<name>，names 为英文逗号分隔的参数名；返回报告类积木结果，命令类返回 null。 */
 	public static Object call(String opcode, String names, Scriptable args) {
 		calls++;
 		pendingWait = 0;
@@ -345,15 +311,7 @@ public final class ScriptBridge {
 		return poll(key, null);
 	}
 
-	/**
-	 * 带上下文的重载：远程模式没有静态 {@code current}，必须由调用方传入。
-	 *
-	 * <p>把 context 参数化而不是复制一份判断逻辑——「move / turn / ai: / break」这四条分支
-	 * 一旦分叉，远程模式与游戏内的等待语义就会悄悄不一致，而这类偏差只会在真机上表现为
-	 * 「积木一闪而过」或「卡住不动」，很难归因。</p>
-	 *
-	 * @param context 远程执行器本 tick 的上下文；为 {@code null} 时退回静态 {@code current}
-	 */
+	/** 带上下文的重载（远程模式无静态 current）：context 为 null 时退回静态 current；参数化以免远程与游戏内等待语义分叉。 */
 	public static boolean poll(String key, ScriptContext context) {
 		if ("move".equals(key)) {
 			return PathFollower.finished();
@@ -372,7 +330,7 @@ public final class ScriptBridge {
 		return pollBreak(context);
 	}
 
-	// ---- 「等待方块被挖破」的状态 ----
+	// 「等待方块被挖破」的状态
 
 	private static final int BREAK_WAITING = ScriptContext.BreakResult.WAITING;
 	private static Object breakState;

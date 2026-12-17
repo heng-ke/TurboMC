@@ -22,21 +22,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import xyz.turbomc.TurboLog;
 
-/**
- * 远程动作的执行器：把浏览器发来的 {@code call} 在 tick 边界落到 {@link NativeRegistry}。
- *
- * <p><b>刻意不走 {@code ScriptBridge.call}</b>：那个入口是为 Rhino 侧设计的，会读写
- * {@code current} / {@code pendingWait} 等静态字段。远程路径直接调
- * {@code NativeRegistry} + {@code ScriptContext}，静态状态天然不冲突——
- * 加上内 VM 已停（见 ARCHITECTURE.md §7.1），同一 tick 只有一条路径在写。</p>
- *
- * <p><b>执行上下文每 tick 自建</b>：内 VM 处于 {@code REMOTE} 时 {@code RhinoVm.tick}
- * 不会创建 context，不能复用。建的时候必须注入 {@code breakProbe}，
- * 否则「等待方块被挖破」会走默认实现立刻放行。</p>
- *
- * <p>线程模型：{@link #offer} 在 I/O 线程调用，{@link #tick} 在主线程调用；
- * 队列用 synchronized 保护，临界区只有入队/取空两步。</p>
- */
+/** 远程动作执行器：把 call 在 tick 边界落到 NativeRegistry（不走 ScriptBridge.call 以免共享静态 current/pendingWait）；每 tick 自建 ScriptContext 并注入 breakProbe；队列 synchronized 保护。 */
 public final class RemoteExecutor {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/remote");
 	private static final Gson GSON = new Gson();

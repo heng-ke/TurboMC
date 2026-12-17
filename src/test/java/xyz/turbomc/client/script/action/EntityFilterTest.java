@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  *
  * <p>解析必须是纯函数：它决定「脚本里写的东西」怎么变成判定条件，一旦判错，
  * 表现是「积木永远返回无目标」——没有异常、没有日志（改动前），最难排查。
- * 判定本身要真实 {@code Entity}，只能真机验证；解析这一层必须用单测焊死。</p>
+ * 判定本身要真实 {@code Entity}，只能在游戏内验证；解析这一层必须用单测焊死。</p>
  */
 class EntityFilterTest {
 

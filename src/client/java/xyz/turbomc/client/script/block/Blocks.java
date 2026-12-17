@@ -2,20 +2,7 @@ package xyz.turbomc.client.script.block;
 
 import java.util.List;
 
-/**
- * 核心积木清单，覆盖「事件 / 控制 / 运算 / 变量 / 列表 / 感知 / 聊天与 AI / 动作 / 调试」等类别。
- *
- * <p>这份清单只服务于「把 sb3 积木渲染成文本」。脚本由 TurboWarp 编写，
- * 游戏内不提供拼接，因此这里不生成任何控件；新增积木时若忘了在此声明，
- * 查看器会把它显示成未注册的原始 opcode（不影响运行）。</p>
- *
- * <p><b>参数登记里真正被消费的只有两样</b>：模板里的 {@code {NAME}}（值从 sb3 的
- * fields / inputs 现取，先 fields 后 inputs）与参数<b>个数</b>（{@code RhinoVm.argsSelfTest}
- * 拿它和扩展的占位符数比对）。{@link BlockParam} 的 {@code kind} / {@code options} /
- * {@code defaultValue} 目前不参与渲染——所以登记成 field 还是 input 不影响显示，
- * 别把它当渲染依据。名字与顺序的一致性由 {@code tools/build-mapping-report.js} 在
- * 构建期校验（见 ARCHITECTURE §6.1）。</p>
- */
+/** 核心积木清单，仅用于把 sb3 积木渲染成文本；新增积木未声明时显示为原始 opcode（不影响运行）；参数登记只消费模板占位符与参数个数，一致性由 build-mapping-report 构建期校验。 */
 final class Blocks {
 	private Blocks() {
 	}
@@ -181,7 +168,7 @@ final class Blocks {
 				BlockParam.text("LIST", "items"),
 				BlockParam.text("VALUE", "0"));
 
-		// ---- 玩家状态 ----
+		// 玩家状态
 		// 玩家的数值/文本字段合并成一块下拉。sb3 存的是 opcode，被合并掉的细粒度
 		// opcode 在旧工程里表现为未知积木（迁移策略见 ARCHITECTURE §6.2）
 		regT("world.player_field", "world", BlockShape.REPORTER, "玩家的 {FIELD}",
@@ -213,7 +200,7 @@ final class Blocks {
 				BlockParam.fieldOption("FIELD", "id", "id", "custom_name",
 						"durability", "count", "max_durability"));
 
-		// ---- 世界与实体 ----
+		// 世界与实体
 		reg("world.is_day", "world", BlockShape.BOOLEAN);
 		reg("world.biome", "world", BlockShape.REPORTER);
 		reg("world.block_below", "world", BlockShape.REPORTER);
@@ -229,7 +216,7 @@ final class Blocks {
 		// 挖掘：先查「在不在挖、挖了多少」，再决定要不要「等它被挖破」
 		reg("world.is_mining", "world", BlockShape.BOOLEAN);
 		reg("world.mining_progress", "world", BlockShape.REPORTER);
-		// 实体类型在编辑器里是下拉菜单（扩展的 entityType 菜单，1.21.11 全部 157 个实体）；
+		// 实体类型在编辑器里是下拉菜单（扩展的 entityType 菜单：1.21.11 的 156 个实体 + 任意 / 敌对 / 玩家）；
 		// 查看器只拿到最终值：关键字走语言文件，具体 id 走注册表查中文名（见 ParamLabels）
 		regT("world.nearest_entity_field", "world", BlockShape.REPORTER, "最近 {TYPE} 的 {FIELD}",
 				BlockParam.text("TYPE", "minecraft:zombie"),
@@ -241,14 +228,14 @@ final class Blocks {
 				BlockParam.text("TYPE", "minecraft:zombie"),
 				BlockParam.text("NAME", ""));
 
-		// ---- 容器 ----
+		// 容器
 		reg("world.container_slots", "world", BlockShape.REPORTER);
 		regT("world.slot_field", "world", BlockShape.REPORTER, "槽位 {INDEX} 的 {FIELD}",
 				BlockParam.number("INDEX", "0"),
 				BlockParam.fieldOption("FIELD", "id", "id", "amount",
 						"max_durability", "damage", "custom_name"));
 
-		// ---- 界面控件 ----
+		// 界面控件
 		// 与上面「容器」不同源：槽位来自 ScreenHandler（有 syncId 与 revision 校验），
 		// 控件来自 Screen.children()（只有几何与事件链）。两套索引互不通用。
 		regT("screen.widgets_json", "world", BlockShape.REPORTER, "控件 JSON");
@@ -284,7 +271,7 @@ final class Blocks {
 				BlockParam.fieldOption("KEY", "enter", "enter", "tab", "escape", "backspace",
 						"delete", "up", "down", "left", "right", "space", "home", "end"));
 
-		// ---- 快照（游戏状态 → JSON 文本，只读，见 ARCHITECTURE §26）----
+		// 快照（游戏状态 → JSON 文本，只读，见 ARCHITECTURE §26）
 		// 返回的是字符串，可直接接 JSON 那批积木；字段名是契约，只增不删
 		regT("world.player_json", "world", BlockShape.REPORTER, "玩家快照");
 		regT("world.block_json", "world", BlockShape.REPORTER, "方块 x{X} y{Y} z{Z} 的快照",
@@ -532,7 +519,7 @@ final class Blocks {
 		regT("action.broadcast", "action", BlockShape.STACK, "广播 {MSG}",
 				BlockParam.text("MSG", ""));
 
-		// ---- JSON ----
+		// JSON
 		// 对齐 TurboWarp 扩展 skyhigh173JSON（MIT）。参数名必须与扩展文案里的 [占位符] 完全一致：
 		// 运行期实参按占位符出现顺序传给 Java，改名字或改顺序都会静默错位（ARCHITECTURE §6.1）。
 		regT("json.new", "json", BlockShape.REPORTER, "新建 {json}",

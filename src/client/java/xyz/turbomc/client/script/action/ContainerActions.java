@@ -23,17 +23,7 @@ import xyz.turbomc.client.script.runtime.ScratchCast;
 import java.util.Locale;
 import xyz.turbomc.TurboLog;
 
-/**
- * 容器交互：打开指定容器、点击槽位、快速转移、关闭界面。
- *
- * <p>为什么必须走界面而不是直接改方块实体：客户端的 {@code world} 只是服务端状态的副本，
- * 本地改动不会同步，下次同步就被覆盖。{@code clickSlot} 会发出与玩家手动点击完全相同的
- * {@code ClickSlotC2SPacket}，由服务端校验后执行——这是唯一合法路径，也意味着它受正常的
- * 距离、权限与反作弊约束。</p>
- *
- * <p><b>点击是异步的</b>：发包后要等服务端回发槽位更新，同一 tick 内读到的仍是旧值。
- * 脚本在每次点击后应至少等待 1 tick 再读状态。</p>
- */
+/** 容器交互：必须走 clickSlot（与手动点击同一数据包，服务端校验）；点击异步生效，脚本应至少等 1 tick 再读。 */
 public final class ContainerActions {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
 	/** 服务端的交互距离上限约 4.5 格，超出会被拒绝且不会有任何提示。 */
@@ -96,18 +86,7 @@ public final class ContainerActions {
 		client.player.swingHand(Hand.MAIN_HAND);
 	}
 
-	/**
-	 * 点击槽位：{@code left} 举起 / 放下整叠，{@code right} 分半堆放，
-	 * {@code middle} 在创造模式下把该格物品复制到光标。
-	 *
-	 * <p><b>中键不是「按钮 2 的 PICKUP」</b>：原版 {@code ScreenHandler.internalOnSlotClick}
-	 * 的 PICKUP 分支只接受 button 0 / 1，其余会落到后面 SWAP、CLONE、THROW 的判定，
-	 * 全部不匹配后直接返回——也就是什么都不做。真正的中键语义是
-	 * {@code SlotActionType.CLONE} + button 2，且服务端还要求创造模式、光标为空，
-	 * 所以生存模式点中键是安全的空操作。</p>
-	 *
-	 * <p>需要界面已打开，否则什么都不会发生。</p>
-	 */
+	/** 点击槽位：left 整叠、right 分半、middle 用 CLONE+button2（仅创造模式有效，生存下空操作）；需界面已打开。 */
 	private static void clickSlot(ScriptContext ctx, Object[] args) {
 		// 菜单值是 left / right / middle，不是数字
 		String raw = args.length > 1 ? ScratchCast.toString(args[1]).trim() : "";
@@ -174,15 +153,7 @@ public final class ContainerActions {
 		return handler == null ? 0d : (double) handler.slots.size();
 	}
 
-	/**
-	 * 「槽位 [INDEX] 的 [字段]」合并块：注册名、数量、耐久上限、已损耗、自定义名称。
-	 *
-	 * <p>只做字段分派，取栈走 {@link #stackAt}：未开界面或越界都是 {@code null}，
-	 * 于是文本字段给空串、数值字段给 0，与旧的 slotItem / slotAmount 完全一致。</p>
-	 *
-	 * <p>「已损耗」与「耐久上限」分开给而不直接给百分比：两者相除才是有意义的进度，
-	 * 由脚本自己决定怎么算（百分比在「耐久百分比」那块里已有一份），这里不做第二次约定。</p>
-	 */
+	/** 「槽位 [INDEX] 的 [字段]」合并块：只做字段分派，未开界面/越界时文本为空、数值为 0。 */
 	private static Object slotField(ScriptContext ctx, Object[] args) {
 		String field = args.length > 1
 				? ScratchCast.toString(args[1]).trim().toLowerCase(Locale.ROOT) : "id";
@@ -210,20 +181,7 @@ public final class ContainerActions {
 		}
 	}
 
-	/**
-	 * 「[范围] 中 [ITEM] 的 [数量 / 首个槽位]」。
-	 *
-	 * <p><b>背包与界面是两套槽位</b>：背包走 {@code PlayerInventory}，界面走当前
-	 * {@code ScreenHandler}（含打开的箱子/熔炉）。同一件物品在两边的槽位号含义不同，
-	 * 所以范围必须由 RANGE 参数显式选：把「只查背包」与「只查界面」拆成两块时，
-	 * 作者极容易把界面槽位号当成背包槽位号。</p>
-	 *
-	 * <p>ITEM 选「任意物品」（{@code any}）时按任意非空槽计：数量是所有非空槽的件数之和，
-	 * 首个槽位是第一个非空槽——量纲与选具体物品时一致，不会因为换了选项就变成「槽数」。
-	 * 但**空串不等于任意**：留空一直是「查不到」，不能因为多了这个选项就让老工程从 0 变成总数。</p>
-	 *
-	 * <p>找不到物品时：数量返回 0，首个槽位返回 -1（与合并前的语义一致）。</p>
-	 */
+	/** 「[范围] 中 [ITEM] 的 [数量 / 首个槽位]」：背包与界面两套槽位由 RANGE 显式选择；any 只计非空槽、空串仍查不到；找不到返回 0 / -1。 */
 	private static Object inventoryQuery(ScriptContext ctx, Object[] args) {
 		MinecraftClient client = (MinecraftClient) ctx.handle();
 		if (client == null || client.player == null) {
@@ -273,17 +231,7 @@ public final class ContainerActions {
 		return firstSlot ? -1d : (double) total;
 	}
 
-	/**
-	 * 「[范围] 中名为 [NAME] 的槽位」。
-	 *
-	 * <p>按<b>自定义名称</b>（铁砧重命名 / 命名牌 / 命令带的 {@code custom_name}）匹配，
-	 * 与按物品 id 的 {@link #inventoryQuery} 并列：同 id 多实例（三把命名不同的镐、
-	 * 同 id 不同效果的药水）只能靠名字区分，按 id 查必然拿到第一个，且背包整理一次
-	 * 结果就变。</p>
-	 *
-	 * <p>名称留空一律查不到——空名会命中所有未命名物品，当成「没填」比当成
-	 * 「匹配全部」安全。找不到返回 -1。</p>
-	 */
+	/** 「[范围] 中名为 [NAME] 的槽位」：按 custom_name 匹配，名称留空查不到；找不到返回 -1。 */
 	private static Object namedSlot(ScriptContext ctx, Object[] args) {
 		return namedScan(ctx, args, true);
 	}

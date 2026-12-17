@@ -2,21 +2,13 @@ package xyz.turbomc.client.script.sb3;
 
 import java.util.Map;
 
-/**
- * Scratch opcode 与内部积木类型的映射表。
- *
- * <p>能对应原生积木的一律用原生（用户能直接用 Scratch 的语义与文档）；
- * 游戏交互类积木由本模组的 TurboWarp 扩展提供，opcode 形如 {@code turbomc_<name>}。</p>
- *
- * <p>不映射：运动 / 外观 / 声音 / 画笔（2D 舞台无法对应 3D 世界）、
- * 克隆（语义不等价）、Scratch 自定义积木（参数通道模型不同）。</p>
- */
+/** Scratch opcode 与内部积木类型映射：能用原生就用原生，游戏交互类走 turbomc_<name>；不映射运动/外观/声音/画笔/克隆/自定义积木。 */
 public final class Sb3Mapping {
 	private Sb3Mapping() {
 	}
 
 	private static final Map<String, String> TYPES = Map.ofEntries(
-			// ---- 事件 ----
+			// 事件
 			Map.entry("event_whenflagclicked", "event.tick"),
 			Map.entry("event_whenkeypressed", "event.key"),
 			Map.entry("event_whenbroadcastreceived", "event.broadcast"),
@@ -26,7 +18,7 @@ public final class Sb3Mapping {
 			Map.entry("turbomc_whenChat", "event.chat"),
 			Map.entry("turbomc_whenDeath", "event.death"),
 
-			// ---- 控制 ----
+			// 控制
 			Map.entry("control_if", "control.if"),
 			Map.entry("control_if_else", "control.if_else"),
 			Map.entry("control_repeat", "control.repeat"),
@@ -39,7 +31,7 @@ public final class Sb3Mapping {
 			Map.entry("control_while", "control.while"),
 			Map.entry("control_for_each", "control.for_each"),
 
-			// ---- 运算 ----
+			// 运算
 			Map.entry("operator_lt", "operator.lt"),
 			Map.entry("operator_gt", "operator.gt"),
 			Map.entry("operator_equals", "operator.eq"),
@@ -59,14 +51,14 @@ public final class Sb3Mapping {
 			Map.entry("operator_contains", "operator.contains"),
 			Map.entry("operator_mathop", "operator.mathop"),
 
-			// ---- 变量 ----
+			// 变量
 			Map.entry("data_setvariableto", "data.set"),
 			Map.entry("data_variable", "data.get"),
 			Map.entry("data_changevariableby", "data.change"),
 			Map.entry("data_showvariable", "data.show_var"),
 			Map.entry("data_hidevariable", "data.hide_var"),
 
-			// ---- 列表 ----
+			// 列表
 			Map.entry("data_addtolist", "list.add"),
 			Map.entry("data_deleteoflist", "list.delete"),
 			Map.entry("data_deletealloflist", "list.clear"),
@@ -80,17 +72,17 @@ public final class Sb3Mapping {
 			Map.entry("data_showlist", "data.show_list"),
 			Map.entry("data_hidelist", "data.hide_list"),
 
-			// ---- 自定义积木 ----
+			// 自定义积木
 			Map.entry("procedures_call", "func.call"),
 			// 参数由 VM 自身的 procedures 机制求值，这里只需让查看器认得
 			Map.entry("argument_reporter_string_number", "func.arg_string"),
 			Map.entry("argument_reporter_boolean", "func.arg_boolean"),
 
-			// ---- 广播 ----
+			// 广播
 			Map.entry("event_broadcast", "action.broadcast"),
 			Map.entry("event_broadcastandwait", "control.broadcast_wait"),
 
-			// ---- 感知 ----
+			// 感知
 			Map.entry("sensing_keypressed", "input.key_pressed"),
 			Map.entry("sensing_mousedown", "input.mouse_down"),
 			Map.entry("sensing_timer", "sensing.timer"),
@@ -101,20 +93,20 @@ public final class Sb3Mapping {
 			Map.entry("sensing_askandwait", "sensing.ask"),
 			Map.entry("sensing_answer", "sensing.answer"),
 
-			// ---- 输出（说 / 思考 → 动作栏 + 日志）----
+			// 输出（说 / 思考 → 动作栏 + 日志）
 			Map.entry("looks_say", "debug.say"),
 			Map.entry("looks_think", "debug.think"),
 			Map.entry("looks_sayforsecs", "debug.say_for"),
 			Map.entry("looks_thinkforsecs", "debug.think_for"),
 
-			// ---- 聊天与 AI（扩展）----
+			// 聊天与 AI（扩展）
 			Map.entry("turbomc_chatSource", "query.chat_source"),
 			Map.entry("turbomc_aiAsk", "ai.ask"),
 			Map.entry("turbomc_aiReply", "ai.reply"),
 			Map.entry("turbomc_aiReset", "ai.reset"),
 			Map.entry("turbomc_aiSystem", "ai.system"),
 
-			// ---- 世界查询（扩展）----
+			// 世界查询（扩展）
 			// 合并后的粗粒度积木。被取代的细粒度 opcode（posX/aimX/nearestEntity*、
 			// 玩家的七个读数等）已删除：含它们的旧工程会显示未知积木（§6.2）
 			Map.entry("turbomc_playerField", "world.player_field"),
@@ -128,7 +120,7 @@ public final class Sb3Mapping {
 			Map.entry("turbomc_namedSlot", "world.named_slot"),
 			Map.entry("turbomc_namedCount", "world.named_count"),
 
-			// ---- 动作（扩展）----
+			// 动作（扩展）
 			Map.entry("turbomc_key", "action.key"),
 			Map.entry("turbomc_mouseDown", "input.mouse_button_down"),
 			Map.entry("turbomc_chat", "action.chat"),
@@ -141,7 +133,7 @@ public final class Sb3Mapping {
 			Map.entry("turbomc_quickMoveSlot", "action.quick_move_slot"),
 			Map.entry("turbomc_closeContainer", "action.close_container"),
 			Map.entry("turbomc_containerSlots", "world.container_slots"),
-			// ---- 界面控件（扩展）：与上面的「容器」不同源，槽位与控件两套索引互不通用 ----
+			// 界面控件（扩展）：与上面的「容器」不同源，槽位与控件两套索引互不通用
 			Map.entry("turbomc_screenWidgets", "screen.widgets_json"),
 			Map.entry("turbomc_widgetField", "screen.widget_field"),
 			Map.entry("turbomc_screenClass", "screen.class"),
@@ -161,7 +153,7 @@ public final class Sb3Mapping {
 			Map.entry("turbomc_lookAtSmooth", "action.look_at_smooth"),
 			Map.entry("turbomc_stop", "action.stop"),
 
-			// ---- 物品与方块查询（扩展）----
+			// 物品与方块查询（扩展）
 			Map.entry("turbomc_frontBlock", "world.front_block"),
 			Map.entry("turbomc_blockBelow", "world.block_below"),
 			Map.entry("turbomc_blockAt", "world.block_at"),
@@ -182,7 +174,7 @@ public final class Sb3Mapping {
 			Map.entry("turbomc_isMining", "world.is_mining"),
 			Map.entry("turbomc_miningProgress", "world.mining_progress"),
 
-			// ---- 快照（扩展）：游戏状态 → JSON 文本，只读 ----
+			// 快照（扩展）：游戏状态 → JSON 文本，只读
 			Map.entry("turbomc_playerJson", "world.player_json"),
 			Map.entry("turbomc_entitiesJson", "world.entities_json"),
 			Map.entry("turbomc_blockJson", "world.block_json"),
@@ -207,14 +199,14 @@ public final class Sb3Mapping {
 			Map.entry("turbomc_chatHistory", "query.chat_history"),
 			Map.entry("turbomc_snapshotKeys", "world.snapshot_keys"),
 
-			// ---- 画框（扩展）----
+			// 画框（扩展）
 			Map.entry("turbomc_drawFrame", "region.draw_frame"),
 			Map.entry("turbomc_clearFrames", "region.clear_frames"),
 
-			// ---- 调试（扩展）----
+			// 调试（扩展）
 			Map.entry("turbomc_log", "debug.log"),
 
-			// ---- JSON（扩展，对齐 TurboWarp 的 skyhigh173JSON）----
+			// JSON（扩展，对齐 TurboWarp 的 skyhigh173JSON）
 			Map.entry("turbomc_jsonNew", "json.new"),
 			Map.entry("turbomc_jsonGet", "json.get"),
 			Map.entry("turbomc_jsonSet", "json.set"),
@@ -271,16 +263,7 @@ public final class Sb3Mapping {
 		return opcodes;
 	}
 
-	/**
-	 * 输入槽改名。Scratch 各积木的输入名并不统一，这里统一收敛到内部命名。
-	 *
-	 * <p>这是全项目唯一一份输入名映射，导入器直接调用。注意 ITEM 只在列表积木
-	 * （{@code data_*}）里改名为 VALUE；扩展积木 itemCount 的参数本身就叫 ITEM，不能一起改。</p>
-	 *
-	 * <p>算术积木用的是 {@code NUM1/NUM2}（不是 OPERAND1/OPERAND2），漏了这两个
-	 * 会让「加 / 减 / 乘 / 除 / 取余」的摘要显示成 {@code ? × ?}——模板里的
-	 * {@code {A}}、{@code {B}} 取不到参数。</p>
-	 */
+	/** 输入槽统一改名（全项目唯一一份，导入器直接调用）：ITEM 只在列表积木改为 VALUE；算术积木用 NUM1/NUM2。 */
 	public static String inputName(String opcode, String scratchName) {
 		return switch (scratchName) {
 			case "OPERAND1", "FROM", "NUM", "NUM1", "STRING1" -> "A";

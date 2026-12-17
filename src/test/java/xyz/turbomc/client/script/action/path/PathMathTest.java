@@ -7,18 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * {@link PathMath} 的单元测试。
- *
- * <p>这四段逻辑错了都不会抛异常，真机上只表现为「走不到」「半路超时」「明明在走却被重算」
- * 「水下提前中止」，复现一次要几十秒。这里把算术与阈值钉死，改常量时能立刻看出影响面。</p>
- *
- * <p>{@link PathMath} 刻意不引任何 Minecraft 类型，所以本测试在纯 JVM 里就能跑，
- * 不需要客户端。</p>
- */
+/** PathMath 单测：四段寻路算术错时不抛异常只能靠单测钉住阈值与算术；类不引 Minecraft 类型可在纯 JVM 跑。 */
 class PathMathTest {
 
-	// ---- 会话超时 ----
+	// 会话超时
 
 	@Test
 	@DisplayName("128 格 → 1200 tick：与改造前写死的固定值一致，改公式不能破这条")
@@ -55,7 +47,7 @@ class PathMathTest {
 		assertEquals(1240, PathMath.waitTicks(128));
 	}
 
-	// ---- 到达判定 ----
+	// 到达判定
 
 	@Test
 	@DisplayName("站位与目标格中心重合时判到达")
@@ -93,7 +85,7 @@ class PathMathTest {
 		assertTrue(PathMath.arrived(0.9, 64, 0.9, 0, 64, 0, 0.6, 0.6));
 	}
 
-	// ---- 卡住窗口 ----
+	// 卡住窗口
 
 	@Test
 	@DisplayName("完全静止：每 tick 计数 +1，第 10 tick 达到判卡线")
@@ -167,7 +159,7 @@ class PathMathTest {
 		assertEquals(4, window.stuckTicks());
 	}
 
-	// ---- 重算决策 ----
+	// 重算决策
 
 	@Test
 	@DisplayName("重算次数用尽先于节流判定：否则第 4 次卡住会被节流吞掉，永远不放弃")
@@ -184,7 +176,7 @@ class PathMathTest {
 		assertEquals(PathMath.Replan.REPLAN, PathMath.replanStep(0, PathMath.REPLAN_INTERVAL));
 	}
 
-	// ---- 氧气余量 ----
+	// 氧气余量
 
 	@Test
 	@DisplayName("浅水被下限 80 接住：1 格深只要 50 tick，但留 80 更安全")

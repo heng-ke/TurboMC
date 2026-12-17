@@ -4,24 +4,7 @@ import xyz.turbomc.client.script.action.NativeRegistry;
 import xyz.turbomc.client.script.block.BlockRegistry;
 import xyz.turbomc.client.script.runtime.ScriptContext;
 
-/**
- * 数值字符串化冒烟：在<b>真实 VM</b>里确认数值积木的字符串化结果。
- *
- * <p><b>要防的是什么</b>：{@code ScriptBridge.call} 的返回类型是 {@code Object}，
- * Rhino 默认把 {@code Double} 封装成 {@code NativeJavaObject}，而上游
- * {@code Cast.toString} 的实现就是 {@code String(e)}——对封装对象取到的是
- * <b>Java 的 {@code Double.toString}</b>。于是生命值 20.0 拼进字符串会得到
- * {@code "20.0"}，而 Scratch 期望 {@code "20"}；{@code 1e-5} 会得到
- * {@code "1.0E-5"}，期望 {@code "0.00001"}。</p>
- *
- * <p>修法是 {@code RhinoVm.ScalarWrapFactory}：让标量以原生 JS 值进入 VM，
- * {@code String(e)} 于是走 ECMAScript 的 {@code String(number)}。本用例守住这条。</p>
- *
- * <p>验收走的是「注册探针实现 → 让扩展积木调用它 → 在脚本里拼接」这条完整链路。
- * 不能直接调 {@code ScriptBridge.call}：那样测的是桥，不是 VM 的字符串化。</p>
- *
- * <p>仅手动运行：{@code ./gradlew vmNumberFormat}。</p>
- */
+/** 数值字符串化冒烟（真 VM 全链路）：防止 Rhino 把 Double 封装成 NativeJavaObject 导致 20.0 而非 20、1.0E-5 而非 0.00001。仅手动：./gradlew vmNumberFormat。 */
 public final class NumberFormatSmokeTest {
 	private NumberFormatSmokeTest() {
 	}

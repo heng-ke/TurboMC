@@ -18,28 +18,7 @@ import xyz.turbomc.client.script.view.ViewSmoother;
 import java.util.List;
 import xyz.turbomc.TurboLog;
 
-/**
- * 一次「走向」的移动会话：每 tick 把路径节点翻译成「朝向 + 前进键 + 跳跃键」。
- *
- * <p>为什么不能算完就完：玩家没有 {@code MoveControl}（那是给 MobEntity 直接写移动向量的），
- * 客户端玩家的位移来自 {@code KeyBinding} → {@code tickMovement}，只能逐 tick 按键，
- * 并在整个过程中挂起脚本线程。</p>
- *
- * <p><b>按键按状态变化收发</b>：{@link ScriptKeys#hold} 是<b>幂等</b>的——重复按下只延长
- * 到期时间，不累加计数，所以即便每 tick 都调也不会把键卡住。本类仍用 {@link #setForward} /
- * {@link #setJump} 只在状态真的变化时才动：少做无谓的 {@code setPressed}，也让
- * {@code forwardHeld} 这类状态位始终等于「我们以为的物理状态」，排查时不用再猜。</p>
- *
- * <p>注意 {@code ticks = -1} 的长按键不会自动到期，收尾只能靠 {@link #abort} 或引擎停止时的
- * {@code ScriptKeys.releaseEveryKey()}。</p>
- *
- * <p>本类不直接依赖 {@code Path}：节点统一是 {@code BlockPos} 列表，由 {@link #computePlan} 提供。
- *
- * <p><b>半截路先走</b>：A\* 只给出半截时（预算/代价上限剪断，或目标暂时不可达），不去重新规划整条，
- * 而是走完这一段、以当前位置为新起点再算下一段。每段的搜索半径按剩余距离缩放，
- * 探索量是分段累加而不是一次性铺开。区分完整与半截靠 {@link PathPlanner.Plan#reached()}——
- * 少了这个标志，走到半截的最后一格会被误判成到达。</p>
- */
+/** 「走向」移动会话：每 tick 把路径节点翻译为朝向+前进/跳跃键并挂起脚本线程；按键幂等且按状态变化收发，长按键只能靠 abort 或引擎停止释放；半截路先走，按 reached() 区分是否为终点。 */
 public final class PathFollower {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
 
@@ -105,7 +84,7 @@ public final class PathFollower {
 	private PathFollower() {
 	}
 
-	// ---- 对外接口 ----
+	// 对外接口
 
 	/**
 	 * 启动一次会话。返回 {@code false} 表示不需要挂起：玩家或世界不存在、目标在未加载区、
@@ -161,32 +140,12 @@ public final class PathFollower {
 		return lastState != State.IDLE && lastState != State.FOLLOWING;
 	}
 
-	/**
-	 * 最近一次走向的状态，供「上次走向 [结果]？」积木与远程快照读取。
-	 *
-	 * <p>字符串取值与扩展下拉菜单的 {@code value} 一一对应：
-	 * {@code running} / {@code arrived} / {@code gave_up} / {@code timeout} / {@code cancelled}；
-	 * 从未走过（{@code IDLE}）返回空串，让五档判断全为假。</p>
-	 *
-	 * <p><b>这是全局最后状态，不是「我这条线程」的结果</b>：A 被 B 抢占、B 到达后，
-	 * A 读到的也是 {@code arrived}。与「走向」本身的无条件抢占语义一致；
-	 * 要精确归属需要会话表（见 BACKLOG X-46 的取舍）。</p>
-	 */
+	/** 最近一次走向状态（running/arrived/gave_up/timeout/cancelled，IDLE 为空串），全局最后状态而非按线程归属（见 BACKLOG X-46）。 */
 	public static String lastResult() {
 		return resultOf(lastState);
 	}
 
-	/**
-	 * 终态 → 积木下拉值的唯一映射点。
-	 *
-	 * <p>抽成纯函数是为了让契约可测：这些字符串必须与 `blocks.data.js` 的
-	 * {@code moveResult} 菜单 {@code value} 逐字一致，否则积木会静默恒假。
-	 * 测试见 {@code PathResultContractTest}。</p>
-	 *
-	 * <p>{@code FOLLOWING} 映射成 {@code running} 而不是空串：作者可以据此
-	 * 「检测到别人正在走就先不动手」，这比事后读终态更早一步。{@code IDLE}
-	 * （从未走过）才是空串——五档全假，语义正确。</p>
-	 */
+	/** 终态到积木下拉值的唯一映射（须与 blocks.data.js 的 moveResult 菜单一致）；FOLLOWING 映射 running，IDLE 映射空串。 */
 	static String resultOf(State state) {
 		return switch (state) {
 			case FOLLOWING -> "running";
@@ -287,7 +246,7 @@ public final class PathFollower {
 		return viewIndex;
 	}
 
-	// ---- 每 tick ----
+	// 每 tick
 
 	public static void tick(MinecraftClient client) {
 		// 上浮与会话解耦：会话结束后它仍要把玩家顶出水面，否则「中止」等于「等死」
@@ -410,7 +369,7 @@ public final class PathFollower {
 		s.lastPos = posOf(player);
 	}
 
-	// ---- 路径来源 ----
+	// 路径来源
 
 	/**
 	 * 取得本次移动的节点序列。返回 {@code null} 表示这一段完全走不了。
@@ -465,7 +424,7 @@ public final class PathFollower {
 		return s.sameEndCount < MAX_SAME_END;
 	}
 
-	// ---- 判定 ----
+	// 判定
 
 	/**
 	 * 是否已经站在 {@code end} 这一格上。
@@ -495,7 +454,7 @@ public final class PathFollower {
 		return node.getY() > player.getBlockPos().getY() && player.isOnGround();
 	}
 
-	// ---- 水下 ----
+	// 水下
 
 	/**
 	 * 按当前深度算需要的氧气余量；不在水下返回 -1。
@@ -544,7 +503,7 @@ public final class PathFollower {
 		}
 		// 每 tick 都确认一次，而不是只在「从未按住」时按一次：跳跃键是共用的，
 		// 寻路的 setJump(false) 会把它整条从键表移走，而 surfaceHeld 还是 true，
-		// 结果上浮静默失效、玩家继续下沉（B4）。
+		// 结果上浮静默失效、玩家继续下沉。
 		if (!ScriptKeys.isForced(client.options.jumpKey)) {
 			ScriptKeys.hold(client.options.jumpKey, -1);
 			surfaceHeld = true;
@@ -599,7 +558,7 @@ public final class PathFollower {
 		}
 	}
 
-	// ---- 按键 ----
+	// 按键
 
 	private static void setForward(MinecraftClient client, Session s, boolean want) {
 		if (want == s.forwardHeld) {
@@ -625,7 +584,7 @@ public final class PathFollower {
 		s.jumpHeld = want;
 	}
 
-	// ---- 会话生命周期 ----
+	// 会话生命周期
 
 	/**
 	 * 会话终止。
@@ -694,7 +653,7 @@ public final class PathFollower {
 		viewIndex = s.index;
 	}
 
-	// ---- 数学 ----
+	// 数学
 
 	/** 1.21.11 的 Entity 没有再暴露 Vec3d 形式的坐标，只能自己拼。 */
 	private static Vec3d posOf(ClientPlayerEntity player) {
@@ -709,7 +668,7 @@ public final class PathFollower {
 		return PathMath.yawTo(player.getX(), player.getZ(), pos.getX() + 0.5, pos.getZ() + 0.5);
 	}
 
-	// ---- 会话数据 ----
+	// 会话数据
 
 	private static final class Session {
 		final MoveTarget target;

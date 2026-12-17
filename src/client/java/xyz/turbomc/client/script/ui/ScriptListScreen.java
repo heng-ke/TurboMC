@@ -21,18 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * 脚本包列表。
- *
- * <p>脚本在 TurboWarp 里编写、导出成 sb3，这里只负责：导入、启用哪一个包、重命名、删除，
- * 以及展开查看包里的脚本树。</p>
- *
- * <p>开关是互斥的——同时只运行一个工程。这样才能把 sb3 原样交给 VM，
- * 不必合并多个工程的角色与舞台变量（那会引入静默的变量错乱）。</p>
- *
- * <p><b>列表按行滚动</b>：包与脚本行都是 20px 高。这里用「首行索引 + 逐行重排」，只画完整
- * 落在可视区内的行——不套 {@code enableScissor}，避免连带裁掉背景与 tooltip。</p>
- */
+/** 脚本包列表：导入、启用（互斥，只运行一个包）、重命名、删除、展开脚本树；按行滚动只画可视区内行，不用 scissor 以免裁掉背景与 tooltip。 */
 public class ScriptListScreen extends Screen {
 	private static final int ROW_HEIGHT = 20;
 	/** 列表内容顶（标题与提示之下）。 */

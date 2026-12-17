@@ -16,21 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/**
- * AI 对话的冒烟测试：不启动客户端，也不打真实接口。
- *
- * <p>两段：</p>
- * <ol>
- *   <li><b>服务层</b>：本地 {@link HttpServer} 桩，覆盖正常回复、非 2xx、坏 JSON、超时、
- *       会话互斥。这些是「积木返回值对不对」的根基，且不需要 VM。</li>
- *   <li><b>端到端</b>：真 VM 载入含 {@code turbomc_aiAsk / turbomc_aiReply} 的工程，
- *       验证「挂起 → 每帧 poll → 继续执行 → 变量拿到回复」整条链路。
- *       这一段守的是 {@code ScriptBridge.poll} 的 {@code ai:} 分支——漏了它等待会被
- *       立刻放行，变量永远为空，而且不报任何错。</li>
- * </ol>
- *
- * <p>用法：{@code ./gradlew vmAi}</p>
- */
+/** AI 冒烟测试（纯 JVM + 本地 HttpServer 桩）：覆盖正常/非 2xx/坏 JSON/超时/会话互斥，以及真 VM 的「挂起→poll→继续」链路。仅手动：./gradlew vmAi。 */
 public final class AiSmokeTest {
 	private AiSmokeTest() {
 	}
@@ -67,7 +53,7 @@ public final class AiSmokeTest {
 
 		boolean ok = true;
 
-		// ---- 段 1：服务层 ----
+		// 段 1：服务层
 		String normal = await(ai, "s-normal", "hello", 5000);
 		boolean normalOk = "pong:hello".equals(normal);
 		ok &= report("正常回复", normalOk, normal);
@@ -143,7 +129,7 @@ public final class AiSmokeTest {
 
 		ai.settingsProvider(() -> new AiService.Settings(base, "test-key", "stub-model", 0.7, 64, 3000, 4, 2));
 
-		// ---- 状态快照：HUD / 面板的唯一数据源 ----
+		// 状态快照：HUD / 面板的唯一数据源
 		// 超时故意放宽到 10 s：默认 3000 ms 下，机器一忙就可能「还没来得及取快照就已经超时」，
 		// WAITING 断言会偶发失败（并行跑多个冒烟任务时实测到过一次）
 		ai.settingsProvider(() -> new AiService.Settings(base, "test-key", "stub-model", 0.7, 64, 10000, 4, 2));
@@ -194,7 +180,7 @@ public final class AiSmokeTest {
 				&& "hello from chat".equals(String.valueOf(chatSource.apply(null, new Object[]{"last"})));
 		ok &= report("聊天 [最近] 可读", chatOk, "");
 
-		// ---- 段 2：端到端 ----
+		// 段 2：端到端
 		String json = VmSmokeTest.readFixture(FIXTURE);
 		if (json == null) {
 			System.out.println("[ai] 找不到夹具 " + FIXTURE);
@@ -261,7 +247,7 @@ public final class AiSmokeTest {
 		return pass;
 	}
 
-	// ---- 本地桩 ----
+	// 本地桩
 
 	private static final AtomicInteger HANDLERS = new AtomicInteger();
 	private static final AtomicInteger MAX_HANDLERS = new AtomicInteger();

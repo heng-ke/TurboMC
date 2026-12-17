@@ -26,15 +26,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import xyz.turbomc.TurboLog;
 
-/**
- * 会改变世界状态的动作：移动、挖掘、使用、放置、聊天与命令、界面操作。
- *
- * <p>动作走「输入模拟 + 交互管理器」两条通道，不发送自定义数据包。
- * 只读的世界状态查询在 {@link WorldQueries}。</p>
- *
- * <p>聊天是唯一的例外：它不是「调用即发出」，而是先清洗、按单条上限切段，
- * 再交给 {@link ChatQueue} 按配置的间隔逐条发送（见 {@link ChatText}）。</p>
- */
+/** 会改变世界状态的动作：走输入模拟/交互管理器，不发自定义包；聊天先清洗切段再交 ChatQueue 发送。 */
 public final class GameActions {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
 	/**
@@ -154,16 +146,7 @@ public final class GameActions {
 		releaseMovementKeys();
 	}
 
-	/**
-	 * 「转动视角」：绝对模式直接给目标角度，增量模式在当前角度上叠加。
-	 *
-	 * <p>两种模式都走 {@link ViewSmoother#applyManual}——NaN 检查与俯仰钳制都在那里，
-	 * 并且写入后以 MANUAL 占用视角（走向会把它接管回去，见 §13）。</p>
-	 *
-	 * <p><b>增量模式下 yaw 不做归一化</b>：与「平滑转向」保持同一约定，累加后的值可能
-	 * 超出 ±180，但朝向等价、服务端看到的是小增量。归一化反而会让 370→10 被当成一次
-	 * 360° 瞬转。</p>
-	 */
+	/** 「转动视角」：绝对/增量模式都走 ViewSmoother.applyManual（含 NaN 与俯仰钳制）；增量 yaw 不归一化，保持与小增量一致。 */
 	private static void turnView(ScriptContext ctx, Object[] args) {
 		MinecraftClient client = client(ctx);
 		if (client == null || client.player == null) {
@@ -228,16 +211,7 @@ public final class GameActions {
 		return (MinecraftClient) ctx.handle();
 	}
 
-	/**
-	 * 「执行命令」的节流：同一 50ms 内只放行一条，超出的<b>直接丢弃</b>。
-	 *
-	 * <p>循环节流关闭时一个 tick 能跑很多轮，一段循环里的「执行命令」会把几百条命令
-	 * 压进同一帧，服务端按刷屏断开连接。</p>
-	 *
-	 * <p><b>用单调时钟</b>：{@code System.currentTimeMillis()} 会被 NTP 校时、手动改时间、
-	 * 休眠唤醒影响。回拨=时间槽倒退，节流直接失效（突发放行）；前跳=时间槽跨过多个 50ms，
-	 * 同样失效。这里要表达的是「每 50ms 一次」，只有 {@code nanoTime} 能保证这一点。</p>
-	 */
+	/** 「执行命令」节流：每 50ms 只放行一条，超出直接丢弃；用 nanoTime 单调时钟，避免系统时钟回拨/前跳让节流失效。 */
 	private static boolean commandThrottled() {
 		long slot = System.nanoTime() / COMMAND_SLOT_NANOS;
 		if (slot == lastCommandSlotNanos) {
@@ -247,19 +221,7 @@ public final class GameActions {
 		return false;
 	}
 
-	/**
-	 * 在聊天栏发送一条消息。
-	 *
-	 * <p>以 {@code /} 开头的文本会被服务端当作命令，但走普通聊天通道发不出去，
-	 * 所以这里显式拦下并提示改用「执行命令」积木——静默失败比报错更难查。</p>
-	 *
-	 * <p><b>发送前必须清洗</b>：模型回复与脚本拼出来的文本可能带换行、`§` 或超长，
-	 * 原版服务端不会截断而是直接 {@code disconnect}，报「非法聊天字符」，玩家被踢出存档。
-	 * 详见 {@link ChatText}。</p>
-	 *
-	 * <p><b>超长要分段</b>：单条上限 256 字符 / 768 字节，切开的段落交给
-	 * {@link ChatQueue} 按配置的间隔逐条发出。</p>
-	 */
+	/** 在聊天栏发送一条消息：以 / 开头时拦下并提示改用命令积木；发送前清洗（防踢）并按上限切段交 ChatQueue。 */
 	private static void chat(ScriptContext ctx, Object[] args) {
 		if (client(ctx).getNetworkHandler() == null) {
 			return;
@@ -273,7 +235,7 @@ public final class GameActions {
 			return;
 		}
 		// 注意用 clean 而不是 sanitize：后者会按单条上限截断，
-		// 长文本在分段之前就被砍掉，结果永远只有一段（真机事故）
+		// 长文本在分段之前就被砍掉，结果永远只有一段
 		String text = ChatText.clean(raw);
 		if (text.isBlank()) {
 			warnKey("chat-empty", "「在聊天栏说」的内容去掉换行与控制字符后为空，已忽略");
@@ -333,24 +295,7 @@ public final class GameActions {
 		return TurboMCConfig.get().chatMaxSegmentsValue();
 	}
 
-	/**
-	 * 执行一条命令，自动补前导斜杠。
-	 *
-	 * <p><b>为什么必须清洗</b>：命令与聊天共用同一个「文本出口」，服务端
-	 * {@code ServerPlayNetworkHandler.validateMessage} 一进来就先跑 {@code hasIllegalCharacter}
-	 * （判定式 {@code c != '§' && c >= ' ' && c != 0x7F}），命中直接
-	 * {@code disconnect("multiplayer.disconnect.illegal_characters")}——脚本把带换行、
-	 * {@code §}、控制字符的文本交给这块积木，玩家会当场掉线。聊天那条路径早就走
-	 * {@link ChatText#clean}，命令这条一直漏着。</p>
-	 *
-	 * <p><b>只在真的含非法字符时才清洗</b>：{@code clean} 会把连续空格折成一个，
-	 * 而命令里的 NBT / JSON 字符串可能有合法的双空格，无条件套用会改坏参数。</p>
-	 *
-	 * <p><b>不判长度、不截断</b>：命令包没有 256 上限（那是聊天包 {@code readUtf(256)}
-	 * 与原版输入框的限制，命令包的 {@code readString()} 上限是 32767），长命令该由服务端
-	 * 与代理自行裁决。截断后的命令是另一条命令（{@code /give} 的物品名被切一半），
-	 * 比原样发出去更危险，所以这里既不截断也不丢弃。</p>
-	 */
+	/** 执行命令（自动补 /）：仅当文本含非法字符时才 clean（避免折叠命令里的合法双空格）；不判长度、不截断，原样交给服务端。 */
 	private static void command(ScriptContext ctx, Object[] args) {
 		MinecraftClient client = client(ctx);
 		if (client.getNetworkHandler() == null) {

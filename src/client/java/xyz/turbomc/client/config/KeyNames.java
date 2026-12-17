@@ -2,19 +2,7 @@ package xyz.turbomc.client.config;
 
 import java.util.Locale;
 
-/**
- * 按键名的规范化与换算。
- *
- * <p>配置里让人手写的键名、脚本里写的键名、Minecraft 内部的翻译键，三者形式不同：</p>
- *
- * <pre>
- *   用户写   t / T / left shift / left.shift / esc / mouse.left
- *   翻译键   key.keyboard.t / key.keyboard.left.shift / key.keyboard.escape
- *   动作 id  key.chat（这类不是物理键，按名字原样比较）
- * </pre>
- *
- * <p>所有比较都先过 {@link #canonical(String)}，避免「Left Shift」和「left.shift」被当成两个键。</p>
- */
+/** 按键名规范化：用户写法（t / left.shift）、翻译键（key.keyboard.*）与动作 id 统一过 {@link #canonical(String)} 再比较。 */
 public final class KeyNames {
 	private static final String KEYBOARD_PREFIX = "key.keyboard.";
 	private static final String MOUSE_PREFIX = "key.mouse.";

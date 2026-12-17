@@ -38,7 +38,7 @@ class TurnMathTest {
 		assertEquals(expected, TurnMath.yawDiff(current, want), 1e-4f);
 	}
 
-	// ---- 帧级步进（ViewSmoother 用）----
+	// 帧级步进（ViewSmoother 用）
 
 	@Test
 	@DisplayName("帧级步进：死区内不转")

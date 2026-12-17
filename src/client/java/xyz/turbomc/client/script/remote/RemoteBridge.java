@@ -37,20 +37,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import xyz.turbomc.TurboLog;
 
-/**
- * 远程开发桥的 WebSocket 服务端，也是协议的唯一入口。
- *
- * <p>职责边界：端口绑定、Origin 校验、握手、心跳、单控制者；把三类消息分发给协作对象
- * ——动作交给 {@link RemoteExecutor}（FIFO + 每 tick 预算），状态读交给
- * {@link SnapshotPublisher}（每 tick 一帧）。本类不直接碰 VM，也不做动作的业务语义。</p>
- *
- * <p><b>线程模型</b>：所有回调都在 Java-WebSocket 的 I/O 线程上。因此这里只处理
- * 无状态消息（hello / ping / 未知类型）；任何要碰客户端状态的动作，一律投递回主线程，
- * 与项目其它跨线程边界（如聊天回调）保持同一约定。</p>
- *
- * <p><b>默认不监听</b>：只有 {@code dev.enabled} 为真时才 {@link #start()}。
- * 开发环境与正式实例都默认关闭，玩家不受影响。</p>
- */
+/** 远程开发桥 WebSocket 服务端：负责端口/Origin/握手/心跳/单控制者，动作交 RemoteExecutor、状态读交 SnapshotPublisher；回调在 I/O 线程，碰客户端状态的统一投递回主线程；默认不监听。 */
 public final class RemoteBridge {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/remote");
 	private static final Gson GSON = new Gson();
@@ -75,7 +62,7 @@ public final class RemoteBridge {
 
 	private Server server;
 	private int port;
-	/** 本次监听使用的配置端口（{@code 0} = 自动）。运行中配置变了要重开监听（B12）。 */
+	/** 本次监听使用的配置端口（{@code 0} = 自动）。运行中配置变了要重开监听。 */
 	private int wantedPort;
 	/**
 	 * 本次监听的地址（原文，未经回退）。
@@ -160,27 +147,10 @@ public final class RemoteBridge {
 	 * 线程上做文件写入会把整个连接的握手卡住。</p>
 	 */
 	private volatile String activeToken = "";
-	/**
-	 * 已连接但尚未通过 {@code hello} 认证的连接。
-	 *
-	 * <p><b>为什么要有这个字段</b>：认证失败不能影响已有会话。若在 {@code onOpen} 就把
-	 * {@code controller} 指向新连接，任何一个错误的连接都会走 {@code onClose} →
-	 * {@code endRemoteSession()}，把用户正在跑的内 VM 或正常远程会话顶掉——那是无需令牌
-	 * 就能触发的拒绝服务。所以新连接先进 {@code pending}，认证通过才接管。</p>
-	 *
-	 * <p>只保留最近一条：同一时刻不需要两个待认证连接，多余的直接关掉。</p>
-	 */
+	/** 已连接但未通过 hello 的连接：先放 pending，认证通过才接管 controller，避免错误连接走 onClose 顶掉正常会话；只保留最近一条。 */
 	private volatile WebSocket pending;
 	private final SnapshotPublisher snapshotPublisher = new SnapshotPublisher();
-	/**
-	 * 快照序列化缓冲。
-	 *
-	 * <p>Gson 的 {@code toJson(Object)} 内部先建 {@code StringWriter} 再取 {@code toString()}，
-	 * 一份快照要复制两次。这些快照每 tick 一份（20 Hz），缓冲复用后只剩一次 {@code toString()}
-	 * （{@code send(String)} 必须给 String，这一步省不掉）。</p>
-	 *
-	 * <p>只在渲染线程的 {@code tick} 里使用，天然串行；不要把这个缓冲挪到会并发发送的路径上。</p>
-	 */
+	/** 快照序列化缓冲（只在渲染线程 tick 使用）：复用 Writer 避免每 tick 两次字符串复制。 */
 	private final StringBuilder snapshotBuffer = new StringBuilder(8192);
 	private final RemoteExecutor executor = new RemoteExecutor();
 
@@ -224,14 +194,7 @@ public final class RemoteBridge {
 		return lastError;
 	}
 
-	/**
-	 * 按配置启动监听。
-	 *
-	 * <p>自动分配时从 {@link RemoteProtocol#BASE_PORT} 起逐个尝试；固定端口被占则失败并写日志，
-	 * 不静默改成自动——用户填了具体端口就是要求那个端口。</p>
-	 *
-	 * @return 是否成功监听
-	 */
+	/** 按配置启动监听：自动分配从 BASE_PORT 逐个尝试，固定端口被占则失败，不静默改成自动。 */
 	public boolean start() {
 		if (running()) {
 			return true;
@@ -354,16 +317,7 @@ public final class RemoteBridge {
 		return "";
 	}
 
-	/**
-	 * 确保存在可用令牌；没有就生成一份并落盘。
-	 *
-	 * <p>日志只在<b>生成 / 轮换</b>时打一次完整值，之后每次启动都不再打：
-	 * {@code latest.log} 是最容易被整份贴出去的排障材料，凭据出现一次已足够，
-	 * 每次启动都刷一遍等于持续扩大泄露面。</p>
-	 *
-	 * <p>生成前先重读磁盘：多开时两个客户端共享同一份配置，几乎同时首启会各自生成
-	 * 一份并互相覆盖，症状是「同一个令牌，一个实例能连、另一个连不上」。以磁盘为准即可收敛。</p>
-	 */
+	/** 确保存在可用令牌（没有就生成并落盘）：仅在生成/轮换时打印一次完整值；生成前先重读磁盘，避免多开实例互相覆盖。 */
 	private String ensureToken() {
 		if (!TurboMCConfig.get().remoteToken().isEmpty()) {
 			return TurboMCConfig.get().remoteToken();
@@ -446,7 +400,7 @@ public final class RemoteBridge {
 			}
 		} catch (InterruptedException e) {
 			// 不等了也不能把刚起来（或正在起来）的服务端丢下：否则线程与端口泄漏，
-			// 之后每 5 秒都会在同一个端口再失败一次（B13）
+			// 之后每 5 秒都会在同一个端口再失败一次
 			try {
 				instance.stop(0);
 			} catch (InterruptedException ignored) {
@@ -503,7 +457,7 @@ public final class RemoteBridge {
 	 */
 	public void tick(MinecraftClient client) {
 		// 端口只在 start() 时读一次（bind 会阻塞），这里补一次变化检测：运行中改了端口，
-		// 不重开监听的话 HUD 还显示旧端口、新端口永远不生效（B12）
+		// 不重开监听的话 HUD 还显示旧端口、新端口永远不生效
 		// 绑定地址同理：改了 0.0.0.0 却不重启，用户会以为「设了没反应」
 		String configuredAddress = TurboMCConfig.get().remoteBindAddress();
 		boolean portChanged = TurboMCConfig.get().remotePort() != wantedPort;
@@ -593,16 +547,7 @@ public final class RemoteBridge {
 		}
 	}
 
-	/**
-	 * 白名单里删掉某个来源后，把已经建立的连接一并断开。
-	 *
-	 * <p>只撤销、不补授权：新增来源不需要动既有连接（它已经过握手了），但删掉的意思是
-	 * 「不再信任」——还留着一条活连接，等于白名单形同虚设。</p>
-	 *
-	 * <p>不要在这里把 {@code controller} 置空：{@code onClose} 靠「controller == conn」
-	 * 判断该不该让内 VM 撤销让位（{@code endRemoteSession}），提前置空会让引擎永远停在
-	 * REMOTE。{@code close()} 之后 {@code isOpen()} 即为假，所以不会每 tick 重复触发。</p>
-	 */
+	/** 白名单删除某来源后断开其既有连接（只撤销不补授权）；不要在此把 controller 置空，否则 onClose 无法判断是否撤销 REMOTE 让位。 */
 	private void revokeRemovedOrigin() {
 		WebSocket socket = controller;
 		if (socket == null || !socket.isOpen()) {
@@ -912,7 +857,7 @@ public final class RemoteBridge {
 		}
 	}
 
-	// ---- 认证限速 ----
+	// 认证限速
 
 	/** 一条来源的失败记录。字段都在 {@code synchronized} 块内改。 */
 	private static final class AuthFailure {

@@ -40,16 +40,7 @@ import java.util.List;
 import java.util.Set;
 import xyz.turbomc.TurboLog;
 
-/**
- * 脚本引擎门面。
- *
- * <p>脚本的编写与修改由 TurboWarp 完成，游戏内只负责「把 sb3 载入 VM 并运行」。
- * 因此这里没有任何序列化逻辑：启用的包原样交给 scratch-vm，不存在中间格式，
- * 也就不会出现「编辑器写的和实际跑的不一致」这类问题。</p>
- *
- * <p>包级开关是互斥的——同时只运行一个工程。事件模型与 Scratch 一致：
- * {@code whenflagclicked} 随工程启动常驻，其余帽子由宿主事件转成 {@code startHats}。</p>
- */
+/** 脚本引擎门面：sb3 原样交给 scratch-vm 运行，不做中间格式；包级开关互斥，同时只运行一个工程。 */
 public final class ScriptEngine {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
 	private static final ScriptEngine INSTANCE = new ScriptEngine();
@@ -194,7 +185,7 @@ public final class ScriptEngine {
 			} else if (status.staleWhenEngineOff()) {
 				// 人已经站在世界里，这两个状态都是过期的现场：NO_WORLD 是标题界面留下的
 				// （或引擎关闭时 restart() 写的），OFF_WORLD_EXIT 是上一局退出时留下的。
-				// 留着不动就是「人在世界里，HUD 说还没进入世界」，要按一次 F6 才纠正（DEF-01）。
+				// 留着不动就是「人在世界里，HUD 说还没进入世界」，要按一次 F6 才纠正。
 				// 故障态（LOAD_FAILED / RUNTIME_ERROR）不在此列，它们要保留给玩家看。
 				setStatus(Status.OFF, null);
 			}
@@ -228,7 +219,7 @@ public final class ScriptEngine {
 			restartAttempts = 0;
 		}
 		if (status == Status.NO_PACK) {
-			// 没有可推进的工程：不要每帧空跑 vm.tick（B6）。导入/重启会先 restart() 改状态
+			// 没有可推进的工程：不要每帧空跑 vm.tick。导入/重启会先 restart() 改状态
 			return;
 		}
 		RhinoVm vm = RhinoVm.get();
@@ -264,14 +255,7 @@ public final class ScriptEngine {
 		TurnSession.tick(client);
 	}
 
-	/**
-	 * 兜底初始化 VM 之前的一条动作栏提示。
-	 *
-	 * <p>实测 {@code vm.init} 在秒级（{@code run/logs} 里有「vm.init 单次 … ms」告警），
-	 * 整段阻塞在渲染线程上——没有提示时玩家看到的是「进世界第一帧卡死」，很容易当成崩溃。
-	 * 把 {@code preload} 挪到后台线程要先验证 scratch-vm 的构造与 Rhino {@code Context}
-	 * 的线程归属，没验证之前只做提示，不动初始化时机。</p>
-	 */
+	/** 兜底初始化 VM 前先发动作栏提示：vm.init 在渲染线程上耗时秒级，避免玩家当成卡死。 */
 	private static void warnWarming() {
 		MinecraftClient client = MinecraftClient.getInstance();
 		if (client != null && client.player != null) {
@@ -279,20 +263,7 @@ public final class ScriptEngine {
 		}
 	}
 
-	/**
-	 * 在标题界面/加载界面把 VM 备好，把「首次反序列化」的冷路径提前走掉。
-	 *
-	 * <p><b>为什么放在这里</b>：模组初始化阶段做重活会拖慢启动，异常还会连累整个客户端；
-	 * 放标题界面最多让脚本暂时不可用，进世界时 {@code start()} 还会再走一次 init。</p>
-	 *
-	 * <p><b>只看总开关，不看引擎开关</b>——这条是踩过坑的。{@code disableEngineOnExit}
-	 * 默认开，退出世界会把 {@code scriptEngineEnabled} 复位成 false 并写盘；如果预热也跟着
-	 * 这个开关走，下次启动在标题界面就不预热，玩家进世界后按 F6 才现付一次
-	 * VM 初始化 + 工程冷载，全部落在渲染线程上，表现为一次秒级的卡死。
-	 * 预热成本换到标题界面（游戏本来就在加载资源）几乎无感，这个交换是划算的。</p>
-	 *
-	 * <p><b>只在没有玩家时调用</b>，所以不会和 {@code start()} 抢同一帧。</p>
-	 */
+	/** 在标题/加载界面预热 VM，提前走掉首次反序列化；只看总开关不看引擎开关（退出世界会复位引擎开关），仅在无玩家时调用，不与 start() 抢帧。 */
 	private void tryWarmUp() {
 		if (warmUpTried) {
 			return;
@@ -342,7 +313,7 @@ public final class ScriptEngine {
 
 		try {
 			// 先做一次结构校验：VM 在 Rhino 里遇到「造型为空」这类缺陷时，
-			// 抛的是 Non-ascii character in FixedAsciiString，跟真实原因完全无关（DEF-03）
+			// 抛的是 Non-ascii character in FixedAsciiString，跟真实原因完全无关
 			ProjectSanity.Problem problem = ProjectSanity.check(json);
 			if (problem != null) {
 				healthy = false;
@@ -387,16 +358,7 @@ public final class ScriptEngine {
 		}
 	}
 
-	/**
-	 * 这次要跑哪个包，以及这个选择的来源（日志与「两处同步」都要用）。
-	 *
-	 * <p><b>唯一判据</b>：{@code unattended.pack} 只在无人值守开关为真时才参与，否则一律以
-	 * {@code packages/index.json} 的 {@code active} 为准——那是界面（F7）与控制面板共同写入的
-	 * 唯一真相。早期实现只判「字段非空」，于是面板里选过一次包，之后无论 F7 怎么切都无效，
-	 * 而界面上的圆点已经变了，形成「显示 A、实际跑 B」的第二套真相，排查成本极高。</p>
-	 *
-	 * <p>名字对不上就回落，不因为一个笔误让整台机器停在 {@code NO_PACK}；但会留一条 WARN。</p>
-	 */
+	/** 解析本次运行包：unattended.pack 仅在无人值守开启时优先，否则以 index.json 的 active 为准；名字对不上则回落并 WARN。 */
 	private static PackChoice pickPackChoice() {
 		TurboMCConfig config = TurboMCConfig.get();
 		String wanted = config.unattendedPack();
@@ -429,18 +391,7 @@ public final class ScriptEngine {
 	private record PackChoice(ScriptPack pack, String source) {
 	}
 
-	/**
-	 * 人工切包（F7 界面的启用圆点）。
-	 *
-	 * <p><b>两处信息必须同步</b>：{@code index.json} 与 {@code unattended.pack} 各存一份是
-	 * 历史原因（无头分发需要显式指定），但只要人动过手，就把无人值守那侧一起改到同一个包，
-	 * 否则下一次 {@code start()} 会读回旧值，表现为「切了没反应」。</p>
-	 *
-	 * <p><b>远程调试下直接拒绝</b>：那一模式没有「切换运行时包」这回事，运行的是浏览器侧工程。
-	 * 允许它只会改掉索引，而内 VM 又必须保持让位，界面与运行反而更不一致。</p>
-	 *
-	 * @return {@code false} 表示远程调试中已让位，本次切换被忽略
-	 */
+	/** 人工切包（F7 启用圆点）：同步写 index.json 与 unattended.pack；远程调试下拒绝，返回 false 表示被忽略。 */
 	public boolean switchPack(ScriptPack pack) {
 		if (status == Status.REMOTE) {
 			LOG.info(TurboLog.TAG + "[script] 远程调试中，忽略切包请求：{}", pack == null ? "null" : pack.fileName);
@@ -507,17 +458,7 @@ public final class ScriptEngine {
 				config.scriptEngineEnabled ? "开" : "关");
 	}
 
-	/**
-	 * 故障态下的无人值守恢复。
-	 *
-	 * <p>两类故障区别对待：<b>载入失败</b>优先等文件变更（{@link #pollAutoReload()}）；
-	 * 只有热重载被关掉、或文件始终没变时，才由这里按配额退避重试。<b>运行期异常</b>则一律
-	 * 按配额重试，因为它可能只是这一局的偶发状态（比如读到了一个还没加载的方块）。</p>
-	 *
-	 * <p>早先版本在 {@code LOAD_FAILED} 上直接返回，把那类故障完全交给热重载；
-	 * 而 {@code autoReload=false} 时热重载第一行就返回，两个来源都不管，
-	 * 无人值守会永久停在载入失败。</p>
-	 */
+	/** 故障态无人值守恢复：载入失败优先等热重载（关闭或文件未变时才按配额退避重试），运行期异常一律按配额重试。 */
 	private void recoverUnattended() {
 		TurboMCConfig config = TurboMCConfig.get();
 		if (!config.unattendedEnabled() || !config.scriptEngineEnabled) {
@@ -538,15 +479,7 @@ public final class ScriptEngine {
 		scheduleUnattendedRestart("运行期异常");
 	}
 
-	/**
-	 * 按配额与退避排一次重启。
-	 *
-	 * <p>退避不是可有可无的装饰：脚本若在启动的第一帧就抛异常，没有退避就是每 tick
-	 * 一次「载入 + 反序列化 + 初始化」，比让引擎停着更糟。等待期间的判定放在这里，
-	 * 调用方不必自己记时间。</p>
-	 *
-	 * @return {@code true} 表示已排队（尚未到点）或刚刚重启；{@code false} 表示配额用尽
-	 */
+	/** 按配额与退避排队重启，防止启动即抛异常时每 tick 重载；返回 true 表示已排队或已重启，false 表示配额用尽。 */
 	private boolean scheduleUnattendedRestart(String reason) {
 		TurboMCConfig config = TurboMCConfig.get();
 		if (!config.unattendedEnabled()) {
@@ -598,14 +531,7 @@ public final class ScriptEngine {
 		return Set.copyOf(keys);
 	}
 
-	/**
-	 * 远程会话建立：内 VM 让位给浏览器那侧。
-	 *
-	 * <p>做法是复用 {@link #stop}——一次 {@code teardown} 把键表、寻路、转向、聊天队列、
-	 * 监视器、画框全部收干净，与玩家手动关引擎走同一条路，不新增一套收尾逻辑。</p>
-	 *
-	 * <p><b>必须由主线程调用</b>：握手回调在 WebSocket I/O 线程上。</p>
-	 */
+	/** 远程会话建立时内 VM 让位：复用 stop() 走同一套 teardown；必须由主线程调用。 */
 	public void suspendForRemote(String detail) {
 		if (status == Status.REMOTE) {
 			return;
@@ -741,15 +667,7 @@ public final class ScriptEngine {
 		FrameOverlay.clear();
 	}
 
-	/**
-	 * 退出存档/服务器时的收尾。
-	 *
-	 * <p>总开关是持久化的：上一局按过 F6，配置里就留着 {@code true}，下一局进世界
-	 * 的第一帧会自动跑起来，玩家没有机会选择。是否在这里复位由配置
-	 * {@code disableEngineOnExit} 决定（默认开）。</p>
-	 *
-	 * <p>调用方必须保证在主线程执行：本方法会写配置文件，并与 tick 争用会话状态。</p>
-	 */
+	/** 退出世界收尾：由 disableEngineOnExit 决定是否把持久的 scriptEngineEnabled 复位；调用方保证主线程。 */
 	public void onWorldExit() {
 		TurboMCConfig config = TurboMCConfig.get();
 		if (!config.shouldDisableEngineOnExit() || !config.scriptEngineEnabled) {
@@ -763,15 +681,7 @@ public final class ScriptEngine {
 		LOG.info(TurboLog.TAG + "[script] 已按配置关闭引擎，下次进入世界需按 F6 开启");
 	}
 
-	/**
-	 * 只有「运行中 + 未被停止全部 + VM 健康」才接受外部触发。
-	 *
-	 * <p>缺了这道判断，引擎关闭后按键与聊天仍会 {@code startHat}：线程被压进
-	 * {@code runtime.threads} 但 {@code _step} 不再调用，表现为只进不出的堆积。</p>
-	 *
-	 * <p>{@code status} 必须是 {@link Status#RUNNING}：没有启用包时 {@code running}
-	 * 仍为真（留着等导入），但那一刻没有任何工程可派发，算「活跃」会让触发空跑（B6）。</p>
-	 */
+	/** 仅「RUNNING + 未停止全部 + VM 健康」接受外部触发，否则 startHat 只堆积线程不被 step；无启用包时也不算活跃。 */
 	public boolean active() {
 		return running && !halted && healthy && status == Status.RUNNING;
 	}
@@ -818,17 +728,7 @@ public final class ScriptEngine {
 		}
 	}
 
-	/**
-	 * 界面打开触发：按 {@code SCREEN} 字段匹配。
-	 *
-	 * <p>宿主把界面归成三类：{@code inventory}（玩家背包）、{@code container}（箱子/熔炉等
-	 * 带容器的界面）、{@code other}（聊天、暂停、书、告示牌等）。派发时先发具体类别，
-	 * 再发一次 {@code any}——所以「当打开（任意）」的脚本只会被第二发命中一次，
-	 * 不会因为两类都发而重复启动。</p>
-	 *
-	 * <p>为什么要有这块积木：界面打开时按键是被拦截的（见 {@code TriggerDispatcher}），
-	 * 「打开箱子就执行」这类脚本原本只能靠轮询，而它本质上是事件。</p>
-	 */
+	/** 界面打开触发：先派发具体类别（inventory/container/other）再派发 any，确保「当打开（任意）」只命中一次。 */
 	public void fireScreen(String kind) {
 		if (kind == null || kind.isBlank()) {
 			return;
@@ -853,15 +753,7 @@ public final class ScriptEngine {
 		}
 	}
 
-	/**
-	 * 按键触发：按 field 精确匹配，只有对应键的脚本会启动。
-	 *
-	 * <p>链路出问题时现象是「按了没反应」，而三种原因（键名没收集到 / 物理键没读到 /
-	 * startHats 匹配不上）在日志里看起来一模一样：没有这行是前两步的问题，有这行但
-	 * 起 0 个线程是 VM 匹配的问题。所以正常派发走 debug，只有「起了 0 个线程」才告警。</p>
-	 *
-	 * @param key 物理键名，与「当按下 [键]」收集到的键名精确匹配
-	 */
+	/** 按键触发：按 field 精确匹配；正常派发走 debug，起 0 个线程才告警（区分键未收集/未读到与 VM 匹配问题）。 */
 	public void fireKey(String key) {
 		if (key == null || key.isBlank()) {
 			return;
@@ -912,22 +804,7 @@ public final class ScriptEngine {
 		RhinoVm.get().startChatHat(message);
 	}
 
-	/**
-	 * 服务端消息通道的触发：代理服把玩家聊天包成 system 消息下发时走这里。
-	 *
-	 * <p>与 {@link #fireChat} 有两处刻意的差别：</p>
-	 *
-	 * <ol>
-	 *   <li><b>只启动关键词可确定的帽子</b>（{@code chatServerAnyMatch} 为 {@code false} 时）。
-	 *       这个通道里混着插件广告、加入离开提示、抢购倒计时，无关键词的帽子跟着走会被刷爆。
-	 *       关键词是变量的仍会被精确求值——见 {@code __tmcResolveKeyword}。</li>
-	 *   <li><b>命中才打日志</b>：这个通道的消息量在每分钟几十条，正常派发打 info 会把日志淹掉；
-	 *       而「一条都不打」又让线上排查无从下手，所以只在真的起了线程时留一行。</li>
-	 * </ol>
-	 *
-	 * <p>{@code ChatState} 的写入由调用方（事件源）负责，与玩家聊天通道保持同序：
-	 * 先记录、再派发，脚本读到的就是触发它的那句话。</p>
-	 */
+	/** 服务端消息通道触发：默认只启动关键词可确定的帽子（防插件广告刷爆），命中才打日志；ChatState 由调用方先写入再派发。 */
 	public void fireServerChat(String message) {
 		if (message == null || message.isEmpty()) {
 			return;
@@ -1099,19 +976,7 @@ public final class ScriptEngine {
 		return text.substring(0, text.offsetByCodePoints(0, limit)) + "…";
 	}
 
-	/**
-	 * 热重载：按配置间隔检查 {@code imports/}，变化则同步；启用中的包被更新时重启引擎。
-	 *
-	 * <p>这是「Ctrl+S 就生效」的实现。三个刻意的取舍：</p>
-	 *
-	 * <ul>
-	 *   <li><b>按间隔轮询，不注册文件监听</b>：WatchService 在 Windows 上对「整体覆盖」
-	 *       常报 ENTRY_MODIFY 多次、偶尔漏报，且要额外线程；每 2 秒扫一个只有几个文件的
-	 *       目录，成本远低于维护一个监听器的坑。</li>
-	 *   <li><b>指纹不取目录 mtime</b>：Windows 上覆盖同名文件不更新父目录时间，会永远不触发。</li>
-	 *   <li><b>只在启用中的包被更新时重启</b>：导入一个新包不该打断正在跑的脚本。</li>
-	 * </ul>
-	 */
+	/** 热重载：按间隔轮询 imports/（不用 WatchService、不取目录 mtime），只在启用中的包被更新时重启引擎。 */
 	private void pollAutoReload() {
 		TurboMCConfig config = TurboMCConfig.get();
 		if (!config.shouldAutoReload()) {
@@ -1157,20 +1022,7 @@ public final class ScriptEngine {
 		restart();
 	}
 
-	/**
-	 * 只在引擎真正运行时重启（换包这类「改了就该生效」的操作）。
-	 *
-	 * <p>不满足条件时**只落盘**，让新值在下次启动生效，而不是无条件 {@link #restart()}：</p>
-	 * <ul>
-	 *   <li>引擎开关关闭时重启会闪一帧「载入中」，并把键表/寻路/监视器清空一遍；</li>
-	 *   <li>{@link Status#HALTED} 是脚本自己「停止全部」的结果，面板上一次换包不该把它
-	 *       静默解除——那等于用户脚本的叫停被无关操作撤销；</li>
-	 *   <li>{@link Status#REMOTE} 时内 VM 已让位，重启会抢浏览器的工程。</li>
-	 * </ul>
-	 *
-	 * @param reason 日志里的动作说明
-	 * @return {@code true} 表示已重启；{@code false} 表示下次启动生效
-	 */
+	/** 仅在真正运行时重启；开关关闭、HALTED、REMOTE 时只落盘，让新值下次启动生效；返回 true 表示已重启。 */
 	public boolean reloadIfRunning(String reason) {
 		if (!TurboMCConfig.get().scriptEngineEnabled || status != Status.RUNNING) {
 			return false;
@@ -1180,14 +1032,7 @@ public final class ScriptEngine {
 		return true;
 	}
 
-	/**
-	 * 重启：下次 tick 重新载入当前启用的包。
-	 *
-	 * <p><b>远程调试（{@code REMOTE}）下不重启</b>：内 VM 已让位，真正在跑的是浏览器侧那份工程。
-	 * 这里若把状态改写成 {@code NO_WORLD}，下一 tick 的 {@code if (!running) start()} 就会拉起
-	 * 内 VM，与浏览器同时驱动同一个玩家——按键、寻路、聊天、画框全部双份，坐标互相踩。
-	 * 该状态下只重算远程会话要用的上下文（包名与触发键）。</p>
-	 */
+	/** 重启：下次 tick 重新载入当前启用的包；REMOTE 下不重启，避免内 VM 与浏览器同时驱动玩家。 */
 	public void restart() {
 		if (status == Status.REMOTE) {
 			refreshRemoteContext();
@@ -1207,15 +1052,7 @@ public final class ScriptEngine {
 		ChatGate.reset();
 	}
 
-	/**
-	 * 「停止全部」后按 F6：直接重开一次，不经过「先关再开」。
-	 *
-	 * <p>HALTED 时开关本来就是 true（否则 tick 早就走到关闭分支了），所以按键那侧
-	 * 再反转一次只会先把引擎关掉，玩家要按两下才回来，而 HUD 明明写着「按 F6 重新开启」
-	 * （DEF-02）。这里把这一下直接消费成重启。</p>
-	 *
-	 * @return {@code true} 表示确实处于「停止全部」并已重启，调用方不要再反转开关
-	 */
+	/** 「停止全部」后按 F6 直接重开一次，不走「先关再开」；返回 true 表示确实从 HALTED 重启，调用方不要再反转开关。 */
 	public boolean resumeFromHalt() {
 		if (!halted) {
 			return false;

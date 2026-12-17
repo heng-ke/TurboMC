@@ -8,25 +8,7 @@ import org.slf4j.LoggerFactory;
 import xyz.turbomc.client.config.TurboMCConfig;
 import xyz.turbomc.TurboLog;
 
-/**
- * 判断当前是不是无头环境（HeadlessMC 之类没有真实窗口的客户端）。
- *
- * <p><b>为什么需要判定</b>：无头部署下没有 F6、没有 ModMenu，配置面只剩浏览器面板；
- * 而面板要连得上，前提是 {@code dev.enabled} 已经为真。这一步是自举的，
- * 只能由代码替用户做一次。</p>
- *
- * <p><b>判据的顺序</b>：显式配置 → GL 上下文与版本 → 窗口尺寸。三条都是「有没有真的画面」，
- * 而不是「像不像 HeadlessMC」——HeadlessMC 的做法是把 LWJGL 全部替换成 stub，
- * 于是 {@code glfwGetCurrentContext()} 返回 0、{@code glfwGetVersionString()} 返回空，
- * 这两个信号与具体启动器无关，比按类名猜包名可靠。</p>
- *
- * <p><b>必须由渲染线程调用一次并缓存</b>：GL 上下文是线程相关的，在别的线程问会得到 0，
- * 把正常客户端误判成无头。{@link #detect()} 第一次调用发生在
- * {@code TurboMCClient.onClientTick}，那时窗口已建好、线程也正确。</p>
- *
- * <p><b>误判的代价</b>：本进程内多监听一个远程桥（默认回环、强制令牌、日志写明地址端口）。
- * 不写盘，所以不会把「这次跑在无头下」变成「以后永远开端口」。</p>
- */
+/** 判断是否无头环境：判据依次为显式配置、GL 上下文与版本、窗口尺寸；必须由渲染线程首次调用并缓存，误判只会在本进程内多监听一个远程桥。 */
 public final class HeadlessDetect {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/headless");
 	/** 检测结果缓存；{@code null} 表示还没测过。 */

@@ -10,23 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * 载入前的工程结构校验。
- *
- * <p>存在的理由只有一个：scratch-vm 在 Rhino 里遇到结构性缺陷时不报真实原因。最典型的是
- * {@code costumes} 为空——VM 抛的是 {@code Non-ascii character in FixedAsciiString}，
- * 一句话和造型毫无关系（DEF-03）；{@code project.json} 语法错误也被包成同一个错误。</p>
- *
- * <p>第三种情况更糟：{@code next} 链成环时 VM 不会报错，而是顺着链无限执行，
- * 堆一路涨到数 GB、客户端无响应（DEF-04）。环只能来自手改 JSON、第三方生成器或
- * 文件损坏——编辑器画不出来（连接类型 + 祖先检查拦住了）。</p>
- *
- * <p>因此这里只做「能在载入前说清楚的检查」，把原因换成玩家能行动的话；
- * 检查不出来的一律放行，交给 VM 报错——宁可漏报，不要误伤正常工程。</p>
- *
- * <p>返回的是「语言键 + 参数」而不是 {@code Text}：本类不进 Minecraft 运行时，
- * 单测里可以直接断言，不必初始化客户端。</p>
- */
+/** 载入前工程结构校验：把 scratch-vm 在 Rhino 下会报成无关错误（造型为空/JSON 语法）或静默死循环（next 链成环）的缺陷，换成玩家能行动的语言键+参数；宁可漏报不误伤。 */
 public final class ProjectSanity {
 	/** project.json 不是合法 JSON（含缺少 targets）。 */
 	public static final String KEY_BAD_JSON = "status.turbomc.detail.bad_project_json";
@@ -86,17 +70,7 @@ public final class ProjectSanity {
 		return null;
 	}
 
-	/**
-	 * 找 {@code next} 链里的环。
-	 *
-	 * <p>环的后果见类注释（DEF-04）。编辑器画不出这种图，它只可能来自手改 JSON、第三方
-	 * 生成器或文件损坏——所以这里按「数据是否自相矛盾」判断，不看积木形状。</p>
-	 *
-	 * <p>用三色标记做一次线性遍历（0 未访问 / 1 在栈上 / 2 已确认无环），
-	 * 已经走过的尾巴不会重复走，几千块工程也是一次 O(n)。</p>
-	 *
-	 * @return 有环时返回环上某一块的 opcode（给玩家看得懂的名字），无环返回 {@code null}
-	 */
+	/** 找 next 链环（三色标记 O(n)）：编辑器画不出环，只可能来自手改/第三方/损坏；有环返回环上某块 opcode，否则 null。 */
 	private static String firstCycle(JsonElement blocksElement) {
 		if (blocksElement == null || !blocksElement.isJsonObject()) {
 			return null;

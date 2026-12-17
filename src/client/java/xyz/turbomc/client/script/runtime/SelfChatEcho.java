@@ -3,18 +3,7 @@ package xyz.turbomc.client.script.runtime;
 import java.util.ArrayDeque;
 import java.util.Deque;
 
-/**
- * 脚本自己发出的聊天，回声抑制。
- *
- * <p>客户端发出去的聊天会由服务端广播回来，再触发一次 {@code CHAT} 事件。
- * 如果脚本在「当聊天包含 X」里回复一条同样含 X 的聊天，就会形成
- * 「消息 → 帽子 → 再发消息 → 帽子」的回路，表现为「我只说了一句，它一直在跑」。</p>
- *
- * <p>做法很直接：发送时登记一条，收到消息时若包含登记的文本就抵消一条并判定为回声。
- * 只按文本匹配，因为收到的消息带 {@code <玩家名>} 前缀，做不到整串相等。</p>
- *
- * <p>登记有寿命（{@link #WINDOW_MS}）：留太久会把玩家手打的相同内容也吞掉。</p>
- */
+/** 自身聊天回声抑制：发送时登记、收到包含该文本的消息时抵消；登记有 WINDOW_MS 寿命，避免吞掉玩家手打的相同内容。 */
 public final class SelfChatEcho {
 	/** 超过这个时长还没被回收就丢弃。 */
 	private static final long WINDOW_MS = 3000L;

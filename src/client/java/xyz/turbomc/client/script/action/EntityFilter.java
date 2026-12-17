@@ -12,17 +12,7 @@ import xyz.turbomc.client.script.runtime.FoldedLog;
 import java.util.Locale;
 import xyz.turbomc.TurboLog;
 
-/**
- * 实体过滤器：把积木上的「实体类型」文本参数解析成可复用判定。
- *
- * <p>取值四类：{@code any}（不限）/ {@code hostile}（{@code instanceof Monster}）/
- * {@code player} / 具体实体 id（{@code minecraft:zombie}，或不带命名空间的 {@code zombie}）。
- * 解析与判定拆开是为了可测：{@link #parse(String)} 不碰任何 Minecraft 类型，
- * 纯 JVM 单测就能覆盖大小写、空格、空值这些边界。</p>
- *
- * <p><b>非法 id 不静默</b>：拼错的名字若直接当成「无目标」，界面上没有任何线索，
- * 排查会耗很久。因此每个非法名只警告一次。</p>
- */
+/** 实体过滤器：解析 any/hostile/player/实体 id（可省略命名空间）并拆出纯函数 parse 供单测；非法 id 只警告一次。 */
 final class EntityFilter {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
 

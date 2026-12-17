@@ -10,19 +10,7 @@ import net.minecraft.util.Formatting;
 
 import java.util.List;
 
-/**
- * F3+H 高级物品浮窗里的铁砧「先前工作惩罚」提示。
- *
- * <p>原版高级浮窗只补物品 ID、耐久分数等，不显示 {@code minecraft:repair_cost}——
- * 而这个组件正是「越合越贵、最后 Too Expensive」的根因。只在
- * {@link TooltipType#isAdvanced()} 为真时追加一行，普通浮窗完全不受影响，
- * 因此不需要独立配置开关：F3+H 本身就是开关。</p>
- *
- * <p>显示当前惩罚值与下一次加工后的值。1.21 的铁砧把结果惩罚设为
- * {@code max(双方惩罚) * 2 + 1}，服务端对单次花费 ≥ 40 的操作拒绝执行；
- * 单次花费还含附魔基础值与另一件物品的惩罚，所以这里不承诺「还能合几次」，
- * 只把两个确定值与 40 上限摆出来，由玩家自己判断。</p>
- */
+/** F3+H 高级浮窗追加铁砧「先前工作惩罚」及下次加工后的值（≥ 40 服务端拒绝执行）；仅 isAdvanced() 时显示，无需独立开关。 */
 public final class EnchantPenaltyTooltip {
 	private static final int ANVIL_LEVEL_LIMIT = 40;
 

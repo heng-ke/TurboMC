@@ -29,31 +29,12 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.PriorityQueue;
 
-/**
- * 每 tick 采集一次游戏状态，序列化成一个 JSON 对象推给浏览器。
- *
- * <p>为什么必须走快照而不是按需 RPC：Scratch 的 reporter 是同步求值的，
- * 每次读都往返一次的话，一个每秒循环 10 次、每次读 5 个值的脚本需要 1.2–2.5 秒/秒，跑不动。
- * 快照把「读」变成零延迟的本地缓存（见 ARCHITECTURE.md §7.4）。</p>
- *
- * <p><b>{@code tick} 不只是标识，它是浏览器侧的时钟</b>：{@code wait} 按它推进、
- * {@code poll} 由它触发、陈旧检测也读它（§7.3）。</p>
- *
- * <p><b>字段克制</b>：只放「快照能回答、且 reporter 需要」的。不做订阅化；能从现有字段推出的
- * 派生值（例如「前方有方块」直接读 {@code aim.has}）不再单列一份——每包大小是要付 20 次/秒的。</p>
- */
+/** 每 tick 采集状态并序列化为 JSON 快照推给浏览器：reporter 同步求值必须读本地缓存；tick 同时是浏览器侧时钟；只保留 reporter 需要的字段。 */
 public final class SnapshotPublisher {
 	/** 快照序号：只增不减，浏览器侧用它判断陈旧与计时。 */
 	private long tick;
 
-	/*
-	 * ---- 分块缓存 ----
-	 * chat.history 只在收到聊天时变，ai 回复表只在会话出结论时变，两者都远慢于 20 Hz。
-	 * 每 tick 重建属于固定税，所以按数据源自增的版本号判断「要不要重建」。
-	 *
-	 * 注意：缓存里的 JsonArray / JsonObject 会直接挂进快照被序列化，**任何调用方都不得
-	 * 对它们做 add / remove**——它们是跨帧共享的实例，改了会污染后面每一帧。
-	 */
+	/** 分块缓存按数据源版本号判断是否重建（chat.history / ai 回复远慢于 20 Hz）；缓存中的 JsonArray/JsonObject 跨帧共享，调用方不得修改。 */
 	private int cachedChatVersion = -1;
 	private JsonArray cachedChatHistory;
 	private long cachedAiVersion = -1;
@@ -118,7 +99,7 @@ public final class SnapshotPublisher {
 		snap.add("hand", hand(player.getMainHandStack()));
 		snap.add("aim", aim(client));
 
-		// ---- 状态类读数 ----
+		// 状态类读数
 		// 都是「此刻的物理状态」，只能每 tick 采；字段名与扩展侧 READERS 一一对应。
 		// 注意：能从这里推出的东西不要再单列（例如 frontBlock 直接用 aim.block）
 		snap.addProperty("onGround", player.isOnGround());
@@ -224,20 +205,7 @@ public final class SnapshotPublisher {
 	/** 快照的实体搜索半径（盒范围，与游戏内「附近实体」同一取法）。 */
 	private static final double ENTITY_RADIUS = 32;
 
-	/**
-	 * 附近实体：按距离升序，最多 {@value #ENTITY_LIMIT} 条。
-	 *
-	 * <p><b>Top-K 而不是全量排序</b>：原来先把方盒内每个实体都构建成
-	 * {@link Snapshots.Entity}（类型 id、名字、UUID 字符串、坐标、速度、血量）再全量排序，
-	 * 最后只输出前 64 条——没被选中的那几十个条目全白造了，还多一次 O(n log n) 排序。
-	 * 现在先用平方距离在 {@link PriorityQueue} 里保留最近的 K 个，再只为它们构建条目；
-	 * 距离比较用平方值，只在最后的 K 条上开方。</p>
-	 *
-	 * <p><b>次序必须确定</b>：距离相同时按实体 id 升序，与「先到先得」无关但每次运行一致，
-	 * 否则浏览器侧的实体列表会在相同距离的实体之间抖动。</p>
-	 *
-	 * <p><b>「是不是主动怪」不再单开 uuid 表</b>：只对输出的 K 条判定，顺路写进 hostile 数组。</p>
-	 */
+	/** 附近实体按距离升序最多 ENTITY_LIMIT 条：用容量 K 堆先按平方距离取最近 K 个再构建条目；同距离按实体 id 升序保证次序稳定。 */
 	private static void addEntities(MinecraftClient client, JsonObject snap) {
 		ClientPlayerEntity player = client.player;
 		List<Entity> found = client.world.getOtherEntities(player,
@@ -267,16 +235,7 @@ public final class SnapshotPublisher {
 		snap.add("hostile", hostile);
 	}
 
-	/**
-	 * 按 {@code order} 的自然次序保留最靠前的 k 个元素，返回升序列表。
-	 *
-	 * <p><b>为什么不是排序后截断</b>：调用方只输出前 k 条，排序把没用的也排了。
-	 * 这里用容量 k 的堆，{@code order.reversed()} 作堆序，堆顶始终是「当前保留集合里
-	 * 最靠后的一个」，新元素比它靠前就替换。复杂度 O(n log k)。</p>
-	 *
-	 * <p>单独抽出来是为了能脱离 Minecraft 世界单测——堆的逆序方向搞反过一次，
-	 * 症状是「取到了最远的 64 个」，但快照里看不出来。</p>
-	 */
+	/** 取 order 自然次序最靠前的 k 个元素并升序返回（O(n log k) 堆实现）；单独抽出以便脱离世界单测。 */
 	static <T> List<T> topK(Iterable<T> source, int k, Comparator<T> order) {
 		int capacity = Math.max(1, k);
 		PriorityQueue<T> heap = new PriorityQueue<>(capacity, order.reversed());

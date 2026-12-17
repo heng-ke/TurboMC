@@ -21,18 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * JSON 积木唯一实现的回归测试。
- *
- * <p>JSON 一族现在只有一份实现：{@code turbowarp/src/json-lite.js}。编辑器直接内联，
- * 游戏内由 {@code tools/build-extension.js} 原样复制为 {@code json-core.es5.js}，
- * 两者必须是同一段文本——本测试先守住这条。</p>
- *
- * <p>然后在内嵌 Rhino 1.7.15（与生产同一版本、同样 {@code optimizationLevel=-1}）里
- * 跑一遍 {@code tools/json-parity-cases.json}，与 {@code tools/json-parity-golden.json}
- * 逐条比对。golden 是迁移前由 Java 实现产出的权威结果，用来证明「删掉 Java 副本后行为没变」。
- * 以后若有意调整语义，用 {@code node tools/check-json-parity.js --write} 重新生成 golden。</p>
- */
+/** JSON 唯一实现回归：编辑器内联与 json-core.es5.js 文本一致；在内嵌 Rhino 1.7.15 跑 parity cases 对 golden（有意改语义用 check-json-parity --write 重生成）。 */
 class JsonCoreParityTest {
 	private static final Path CASES = Path.of("tools", "json-parity-cases.json");
 	private static final Path GOLDEN = Path.of("tools", "json-parity-golden.json");

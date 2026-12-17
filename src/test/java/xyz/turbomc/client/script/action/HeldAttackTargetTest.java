@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 后台挖掘「锁定目标」的边界判断。
  *
  * <p>这些判断写错时不会抛异常：多留一 tick 是隔墙挖空气，少留一 tick 是秒挖时频繁换块卡顿。
- * 真机上很难区分，所以在纯 JVM 层把窗口钉死。</p>
+ * 游戏内很难区分，所以在纯 JVM 层把窗口钉死。</p>
  */
 class HeldAttackTargetTest {
 

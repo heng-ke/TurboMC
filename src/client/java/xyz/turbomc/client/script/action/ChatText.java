@@ -4,28 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/**
- * 聊天文本清洗。
- *
- * <p><b>为什么需要它</b>：脚本可以直接发模型回复，而模型输出是自由文本——带换行、列表
- * 符号、`§` 格式化符、偶尔还有控制字符。这些在 HUD 上没问题，但原版服务端会直接
- * `disconnect`：现象是「非法聊天字符」，玩家被踢出存档，且客户端日志里只有一句断开原因，
- * 看不出是谁发的、发了什么。</p>
- *
- * <p>清洗放在唯一的发送出口（{@link GameActions#chat}），而不是 AI 积木的返回值上：
- * 脚本可能只想拿回复做判断（比较、取子串），改写返回值会破坏这类用法。</p>
- *
- * <p>规则保守——只做「不这么做就会被踢」的调整：</p>
- * <ol>
- *   <li>换行 / 回车 / 制表 → 空格（`\n` 是被踢的头号原因）</li>
- *   <li>删除 {@code §}（原版聊天不接受格式化符）</li>
- *   <li>删除其余控制字符与孤立代理项</li>
- *   <li>折叠连续空格、去首尾空白</li>
- *   <li>超过 {@link #MAX_LENGTH} 字符按码点安全截断</li>
- * </ol>
- *
- * <p>中文与 emoji 不动：它们本身合法（实测中文回复能正常发出）。</p>
- */
+/** 聊天文本清洗：换行→空格、删 §/控制字符/孤立代理项、折叠空格；只做「不这么做就被踢」的调整，并支持按上限切段。 */
 public final class ChatText {
 	/**
 	 * 单条聊天上限（字符数）。
@@ -34,14 +13,7 @@ public final class ChatText {
 	 */
 	public static final int MAX_LENGTH = 256;
 
-	/**
-	 * 单条聊天的 UTF-8 字节上限。
-	 *
-	 * <p>服务端读包走 Netty 的 {@code ByteBuf.readUtf(256)}，它内部按
-	 * {@code maxLength * 3 = 768} 字节校验。只数字符会漏掉一种情况：
-	 * 256 个字符里混了 emoji（4 字节/个）时字节数会超过 768，服务端读包失败直接断开——
-	 * 表现和「非法聊天字符」不同，但同样是掉线。所以两个上限都要满足。</p>
-	 */
+	/** 单条 UTF-8 字节上限：服务端 ByteBuf.readUtf(256) 按 256×3=768 字节校验，emoji 等多字节字符会超限，因此字符与字节两个上限都要满足。 */
 	public static final int MAX_BYTES = MAX_LENGTH * 3;
 
 	/**
@@ -60,7 +32,7 @@ public final class ChatText {
 
 	/**
 	 * 只做清洗，<b>不截断</b>：先完整清洗、再交给 {@link #split} 分段。在分段前砍到 256 字
-	 * 会让它永远只有一段（真机踩过：1000 字只发出 256 字，日志里没有「已分成 N 段」）。
+	 * 会让它永远只有一段（1000 字只发出 256 字，日志里也没有「已分成 N 段」）。
 	 */
 	public static String clean(String raw) {
 		if (raw == null || raw.isEmpty()) {
@@ -118,19 +90,7 @@ public final class ChatText {
 		return total;
 	}
 
-	/**
-	 * 按单条上限切段。
-	 *
-	 * <p>输入必须是 {@link #clean} 的结果（已无换行、<b>未截断</b>）。先截断再切段
-	 * 会让长文本永远只有一段——真机上表现为「1000 字的回复只发出 256 字，
-	 * 日志里也没有『已分成 N 段』」。</p>
-	 *
-	 * <p>切点优先落在标点上，
-	 * 让每段读起来还是完整的句子；找不到标点才硬切。</p>
-	 *
-	 * <p>超过 {@code maxSegments} 时不再继续切，而是把最后一段的结尾换成省略号——
-	 * 让玩家知道后面还有内容没发出来，而不是以为模型就说了这么多。</p>
-	 */
+	/** 按单条上限切段（输入为未截断的 clean 结果）：优先在标点后切，超段数时末段以省略号收尾。 */
 	public static List<String> split(String text, int maxSegments) {
 		List<String> segments = new ArrayList<>();
 		if (text == null || text.isBlank()) {

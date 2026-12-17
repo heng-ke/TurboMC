@@ -24,17 +24,7 @@ public final class InputKeys {
 	private static long anyCachedAt;
 	private static boolean anyCached;
 
-	/**
-	 * 键名 → 按键的解析缓存。
-	 *
-	 * <p><b>为什么要缓存</b>：触发键表来自工程、运行期不变，而边沿检测每 tick 都会对
-	 * 每个键调一次 {@link #resolve()}。缓存前，每个键每 tick 都要 {@code trim + toLowerCase}
-	 * 并走一次 {@code InputUtil.fromTranslationKey}；一个绑了 10 个键的工程就是每秒 600 次
-	 * 完全相同的解析。</p>
-	 *
-	 * <p>键名空间由工程决定（十几到几十个），上限只为挡住「脚本传入任意字符串」把表撑大。
-	 * 只在主线程访问（tick 与动作执行都在主线程），不需要并发容器。</p>
-	 */
+	/** 键名到按键的解析缓存：每 tick 边沿检测会反复查同一键表，缓存解析结果并限制条目数；只在主线程访问。 */
 	private static final java.util.Map<String, InputUtil.Key> RESOLVED = new java.util.HashMap<>();
 	private static final int RESOLVE_CACHE_MAX = 256;
 
@@ -117,7 +107,7 @@ public final class InputKeys {
 		return false;
 	}
 
-	// ---- 鼠标：与键盘是两条读取通道，不能混用 ----
+	// 鼠标：与键盘是两条读取通道，不能混用
 
 	/**
 	 * 鼠标按钮名 → GLFW 按钮号；无法识别返回 -1。
@@ -167,14 +157,7 @@ public final class InputKeys {
 		return GLFW.glfwGetMouseButton(client.getWindow().getHandle(), button) == GLFW.GLFW_PRESS;
 	}
 
-	/**
-	 * 名字入口：只有显式 {@code any} 才表示任一键。
-	 *
-	 * <p><b>参数为空时返回假，不回退到「任意键」</b>：空值意味着积木的按钮参数没送到
-	 * （菜单值丢失、字段名漂移、老工程），此时若乐观放行成「任意键」，
-	 * 「等待按下鼠标 [中键]?」会在玩家按住左键挖矿时立刻通过——看起来就是恒真。
-	 * 名字无法识别与取值为空同属「参数没传对」，两者都应判假并留痕。</p>
-	 */
+	/** 名字入口：只有显式 any 才表示任一键；空名/无法识别一律返回假并留痕，防止「等待按键」恒真。 */
 	public static boolean isMouseDown(MinecraftClient client, String scratchName) {
 		if (scratchName != null && "any".equalsIgnoreCase(scratchName.trim())) {
 			return anyMouseDown(client);

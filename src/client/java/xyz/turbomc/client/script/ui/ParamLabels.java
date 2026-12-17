@@ -115,15 +115,7 @@ public final class ParamLabels {
 		return value;
 	}
 
-	/**
-	 * 参数值 → 语言键。查不到对应键时返回 {@code null}（调用方回落成原始值）。
-	 *
-	 * <p><b>键名归一化规则必须与取值表一致</b>：枚举值里有多词的（Scratch 的方向键是
-	 * {@code up arrow}，快捷键是 {@code left shift}），语言键统一写成小写 + 下划线。
-	 * 少了这一步，{@code up arrow} 会拼成 {@code value.turbomc.key.up arrow} 查不到，
-	 * 屏幕上就退回英文原值——「按下 up arrow?」。单字值（{@code space}）看不出问题，
-	 * 所以这类缺陷特别容易漏。</p>
-	 */
+	/** 参数值 → 语言键（查不到返回 null 由调用方回落原值）：值需小写+下划线归一化（如 up arrow → up_arrow），与取值表一致。 */
 	static String translationKey(String key, String value) {
 		return switch (key) {
 			case "SCOPE" -> "value.turbomc.scope." + normalize(value);

@@ -1,14 +1,4 @@
-/*
- * turbomc 的 VM 引导脚本（Rhino 侧），在 scratch-globals.js 与扩展之后执行。
- *
- * 职责：
- *  1. 把扩展里所有积木方法替换成「转发到 Java 动作层」的实现，
- *     扩展文件本身保持原样（浏览器里仍然可用）；
- *  2. 暴露 __tmc* 入口给 Java 侧调用。
- *
- * 参数顺序取自积木显示文本里的 [NAME] 占位符——这是唯一与 arguments 一一对应
- * 且顺序可靠的来源（对象 key 顺序在 ES5 里不保证）。
- */
+/* turbomc 的 VM 引导脚本（Rhino 侧）：把扩展积木方法替换为转发到 Java 动作层，并暴露 __tmc* 入口；参数顺序取自显示文本里的 [NAME] 占位符。 */
 
 if (!Scratch || !Scratch.__instance) {
 	throw new Error('TurboMC 扩展未注册：检查 scratch-globals.js 与扩展的加载顺序');
@@ -16,16 +6,7 @@ if (!Scratch || !Scratch.__instance) {
 
 var __tmcInfo = Scratch.__instance.getInfo();
 
-/**
- * 把桥的返回值归一化成 JS 原始布尔。
- *
- * <p>桥的方法签名返回 {@code Object}，Rhino 的 {@code WrapFactory} 已把
- * {@code Boolean} 直接转成 JS 原始布尔，所以第一分支就是常态。</p>
- *
- * <p>保留字符串兜底是为了防御：万一某个值仍以包装对象形式到达
- * （例如将来改回默认 {@code WrapFactory}），{@code Boolean(value)} 对包装对象
- * 同样返回 true，只能按字符串比对。</p>
- */
+/** 桥返回值归一化为 JS 原始布尔：原生 boolean 直接返回，包装对象按字符串兜底。 */
 function __tmcAsBoolean(value) {
 	if (value === true || value === false) {
 		return value;
@@ -33,16 +14,7 @@ function __tmcAsBoolean(value) {
 	return String(value) === 'true';
 }
 
-/**
- * 布尔归一化自检（冒烟测试用）。
- *
- * <p>先断言<b>归一化真的装到了积木上</b>（{@code __tmcBooleanBlocks} 是安装期统计的
- * 「被识别为布尔」的积木数）。少了这一条，判定常量写错时本函数依旧全绿——
- * 那是上一版的真实事故：辅助函数没问题，接线断了，所有「是/否」积木恒真。</p>
- *
- * <p>其余两项覆盖常态与兜底：原生布尔直接返回；再人为造一个
- * {@code java.lang.Boolean} 包装对象，模拟 {@code WrapFactory} 未生效时的形态。</p>
- */
+/** 布尔归一化自检：断言归一化确实装到了积木上（__tmcBooleanBlocks），并覆盖原生布尔与包装对象两种输入。 */
 function __tmcBooleanSelfTest() {
 	var wrappedFalse = new Packages.java.lang.Boolean(false);
 	return __tmcBooleanBlocks > 0
@@ -135,23 +107,9 @@ function __tmcWaitUntil(checkKey, maxTicks) {
 	});
 }
 
-/*
- * 覆盖方法体。
- * - 帽子积木补一个恒真实现：startHats 会调用其方法判断条件，
- *   缺失时会因读到 undefined 而崩（扩展原本假定浏览器里由 UI 触发）；
- * - 其余积木统一转发，参数按 __tmcOrder 的顺序取出；
- * - 布尔积木的返回值必须归一化成 JS 原始布尔，见下方注释；
- * - 若动作声明了等待帧数，则返回 Promise 挂起线程。
- */
+/* 覆盖方法体：帽子积木补恒真实现（startHats 会调用其方法）；其余按 __tmcOrder 顺序转发；布尔结果归一化为原生布尔；有等待帧数时返回 Promise。 */
 
-/**
- * 已识别为布尔的积木数，供 {@code __tmcBooleanSelfTest} 断言「归一化真的装上了」。
- *
- * <p>这个计数存在的理由：上一版用 {@code block.blockType === 'Boolean'} 判定，
- * 而本仓库的 {@code scratch-globals.js} 垫片给的是 {@code 'boolean'}（上游 scratch-vm
- * 才是大写的 {@code 'Boolean'}）。结果每个布尔积木都走了「不归一化」分支，
- * 归一化形同虚设，自检却只测辅助函数、照样通过——假绿。</p>
- */
+/** 已识别为布尔积木的数量，供自检断言归一化确实装上（scratch-globals 垫片的 blockType 是小写 boolean）。 */
 var __tmcBooleanBlocks = 0;
 
 /*
@@ -320,14 +278,7 @@ function __tmcDevices(virtualMachine) {
 	return (runtime && runtime.ioDevices) || null;
 }
 
-/**
- * 把「按下 [键]?」的数据源接到宿主。
- *
- * scratch-vm 的 Keyboard 只在浏览器里由 keydown / keyup 写入 _keysPressed，
- * 游戏内没有任何 DOM 事件，不接管的话该积木恒为 false 且不报错。
- * {@code ioQuery} 取的是设备实例上的方法（{@code device[query].apply(device, args)}），
- * 因此覆写实例属性即可生效，不必改动 vm.es5.js。
- */
+/** 把「按下 [键]?」接到宿主：游戏内无 DOM 键盘事件，覆写设备实例的 ioQuery 方法，不改 vm.es5.js。 */
 function __tmcInstallKeyboard(virtualMachine) {
 	var devices = __tmcDevices(virtualMachine);
 	var keyboard = devices && devices.keyboard;
@@ -397,16 +348,7 @@ function __tmcUserHooked() {
 
 var __tmcAskInstalled = false;
 
-/**
- * 把「询问 [问题] 并等待」接到宿主。
- *
- * <p>VM 提问时会 {@code emit('QUESTION', 问题)}，宿主弹窗后用 {@code emit('ANSWER', 文本)}
- * 回填；「回答」积木由 VM 自己维护。</p>
- *
- * <p>两种取值要分清楚：<b>null 表示「没有待提问」</b>（停止工程、队列清空时发出），
- * 收到就忽略；<b>空串表示角色可见</b>——此时问题已经通过 {@code SAY} 事件显示在气泡上，
- * 但仍需要输入框，所以照常弹窗。把两者混为一谈会导致「角色可见时提问永远等不到回答」。</p>
- */
+/** 把「询问并等待」接到宿主：VM emit QUESTION 弹窗、ANSWER 回填；null 表示无待提问（忽略），空串表示角色可见但仍需输入框。 */
 function __tmcInstallAsk(virtualMachine) {
 	var runtime = virtualMachine && virtualMachine.runtime;
 	if (!runtime || typeof runtime.on !== 'function') {
@@ -500,14 +442,7 @@ function __tmcMonitorHooked() {
 }
 
 /** 读取列表内容（JSON 数组字符串），供 HUD 监视器显示。 */
-/**
- * 读取列表内容（JSON 数组），供 HUD 监视器显示。
- *
- * <p><b>为什么要看两个地方</b>：这套 scratch-vm 把变量与列表<b>统一存在
- * {@code target.variables} 里</b>，用 {@code type} 区分（{@code "list"} / 空串）。
- * 只遍历 {@code target.lists} 会永远拿到空——那是旧数据模型的位置，
- * 表现为「HUD 上的列表一直是空的」，而列表里其实早有数据。</p>
- */
+/** 读取列表内容（JSON 数组）供 HUD 显示：变量与列表统一存于 target.variables，按 type 区分，不能只遍历 target.lists。 */
 /**
  * 按名字找列表变量。
  *
@@ -603,14 +538,7 @@ function __tmcMouseHooked() {
 	return !!(devices && devices.mouse && devices.mouse.__tmcHooked === true);
 }
 
-/**
- * 「停止全部」的累计次数。
- *
- * <p>脚本执行「停止全部」时，scratch-vm 会清空 {@code runtime.threads} 并发出
- * {@code PROJECT_STOP_ALL}，但宿主侧没有任何订阅点——线程没了，「走向」会话与
- * 脚本按下的前进键却还在每 tick 驱动，表现为「脚本已停，人还在走」。
- * 这里只做计数，由 Java 侧每 tick 取走并决定收尾。</p>
- */
+/** 「停止全部」累计次数：runtime.stopAll 清空线程但宿主无订阅点，由 Java 侧每 tick 取走并收尾。 */
 var __tmcProjectStops = 0;
 
 /**
@@ -661,19 +589,7 @@ function __tmcStubInfo(id) {
 	return {id: id, name: id, blocks: []};
 }
 
-/**
- * 给「宿主没实现」的扩展登记一个占位实例。
- *
- * <p>不加这一步，scratch-vm 的 {@code installTargets} 会认为该扩展没加载，
- * 转而用 {@code new Worker("./extension-worker.js")} 去拉 {@code extensionURLs} 里的地址。
- * Rhino 没有 Worker，那个 Promise 必然被拒，{@code loadProject} 整体失败——玩家看到的是
- * 「✕ 工程载入失败」，而不是「某个积木不生效」。这是最容易让人以为模组坏了的一种失败。</p>
- *
- * <p>占位实例只做一件事：让 {@code isExtensionLoaded} 为真，从而跳过 Worker 路径。
- * 该扩展的积木没有原始实现，走到时返回空值，其余积木照常运行。</p>
- *
- * @returns {boolean} 本次是否真的登记了（已加载过的返回 false）
- */
+/** 给宿主未实现的扩展登记占位实例，让 isExtensionLoaded 为真，跳过 Rhino 不支持的 Worker 加载路径；返回本次是否登记。 */
 function __tmcStubExtension(id) {
 	var manager = __tmcVm.extensionManager;
 	if (!id || manager.isExtensionLoaded(id)) {
@@ -702,25 +618,7 @@ function __tmcRegisterUnknownExtensions(json) {
 	}
 }
 
-/**
- * 兜住「只出现在积木 opcode 里、没有写进 {@code extensions} 数组」的未知前缀。
- *
- * <p><b>为什么单靠 {@code __tmcRegisterUnknownExtensions} 不够</b>：scratch-vm 的
- * {@code installTargets} 不读 {@code extensions} 数组，它是逐个积木调
- * {@code getExtensionIdForOpcode(opcode)} 反推扩展 id，再对未加载的 id 调
- * {@code loadExtensionURL()}。所以 {@code logic_boolean} 这种「前缀不在核心表里、
- * 清单里又没声明」的积木，会直接落到 Worker 分支把整个工程带崩——报错还是
- * {@code Worker is not defined}，与真实原因毫无关系。</p>
- *
- * <p><b>为什么拦 {@code loadExtensionURL} 而不是扫 opcode</b>：能走到这里的 id，
- * 已经由 VM 自己判定为「非核心前缀且未加载」，不需要在这里维护一份核心前缀白名单
- * （白名单一旦漏项就会误判 {@code operator}/{@code control}，后果更严重）；
- * 顺带也覆盖了 sb3 的数组简写形态与运行期一切加载路径。</p>
- *
- * <p><b>代价</b>：未知扩展的积木执行时返回空值（与 KN-05 既有语义一致），
- * 并在日志里点名是哪个扩展。宿主不联网加载扩展，因此永久接管该入口是安全的；
- * 原实现保留在 {@code __tmcOriginalLoadExtensionURL} 便于排查。</p>
- */
+/** 拦截 loadExtensionURL 兜住未声明的未知扩展前缀，避免 installTargets 走 Worker 分支带崩工程；未知扩展积木返回空值并记日志，原实现保留在 __tmcOriginalLoadExtensionURL。 */
 function __tmcGuardUnknownExtensionLoads() {
 	var manager = __tmcVm.extensionManager;
 	if (!manager || manager.__tmcLoadGuard) {
@@ -770,19 +668,7 @@ function __tmcStartHat(opcode, matchValue) {
 	return __tmcVm.runtime.startHats(opcode, matchValue || null);
 }
 
-/**
- * 带单个匹配字段的触发：{@code fieldName} 为空表示不带匹配条件。
- *
- * <p><b>带参数时为什么不用 {@code runtime.startHats}</b>：实测（{@code vmScreenHat}）
- * 同一工程里无参数的 {@code whenDamaged} 能起线程，带 {@code SCREEN} 字段的
- * {@code whenScreenOpen} 起 0 个——压缩版 VM 对「带参数的扩展帽子」的字段匹配不可用，
- * 且失败时没有任何异常，表现就是「打开了界面但脚本没反应」。
- * 这里照 {@code __tmcStartHatFiltered} 的既有做法自建：遍历各目标的顶层块，
- * 只比字段/输入里的字面量，并跳过已在运行的同一顶帽子。</p>
- *
- * <p>{@code fieldName} 为空时仍走 {@code startHats}：那是「当受伤 / 当死亡」这类
- * 无参数帽子，实测那条路是通的。</p>
- */
+/** 带单个匹配字段的帽子触发：fieldName 非空时自建遍历比字面量并跳过运行中同帽（压缩版 startHats 带参数匹配会静默失败），为空时仍走 startHats。 */
 function __tmcStartHatField(opcode, fieldName, value) {
 	if (!fieldName) {
 		return __tmcVm.runtime.startHats(opcode, null);
@@ -790,7 +676,7 @@ function __tmcStartHatField(opcode, fieldName, value) {
 	var runtime = __tmcVm.runtime;
 	var want = String(value);
 	// 返回**数组**而不是数字：RhinoVm.threadCountOf 读的是结果的 .length，
-	// 返回数字会被当成「起了 0 个」。这是本轮踩到的坑，别再改回计数。
+	// 返回数字会被当成「起了 0 个」，别再改回计数。
 	var started = [];
 	for (var t = 0; t < runtime.targets.length; t++) {
 		var target = runtime.targets[t];
@@ -847,20 +733,7 @@ function __tmcFieldText(block, name) {
 }
 
 /** 读取积木某个参数槽的文本：优先 fields，其次 [1,[10,"x"]] 与 [1,"blockId"] 两种输入形态。 */
-/**
- * 读取积木某个参数槽的文本。
- *
- * <p>要同时兼容两种形态：</p>
- * <ul>
- *   <li><b>原始 JSON</b>：{@code [1, [10, "文字"]]} 或 {@code [1, "blockId"]}；</li>
- *   <li><b>VM 运行期</b>：{@code {name, block, shadow}}——sb3 载入后输入会被改写成这个对象，
- *       字面量本身则变成一个独立的替身积木，值放在它的 {@code fields.VALUE} 里。</li>
- * </ul>
- *
- * <p>只认字面量。变量或表达式无法静态求值，返回 {@code null} 表示「不知道」，
- * 由调用方决定不要拿它做过滤——返回空串会被当成「关键词为空 ⇒ 匹配全部」，
- * 那正是「说一次却什么都触发」的来源。</p>
- */
+/** 读积木参数槽的字面量文本（兼容原始 JSON 与运行期 {name,block,shadow} 两种形态）；变量或表达式返回 null（不可当成空串）。 */
 function __tmcReadInput(blocks, block, name) {
 	var direct = __tmcFieldText(block, name);
 	if (direct !== null) {
@@ -925,23 +798,7 @@ function __tmcShadowText(blocks, id) {
 	return '';
 }
 
-/**
- * 按输入内容过滤后再触发帽子。
- *
- * <p>{@code runtime.startHats} 的字段匹配只认 field，而扩展把「当聊天包含」的关键词
- * 声明成 input，因此不能用它做过滤。这里自己遍历顶层块、读输入值、按需 pushThread。</p>
- *
- * <p>{@code mode} 决定「关键词读不出来时」怎么办：</p>
- * <ul>
- *   <li>{@code "any"}：放行。玩家聊天通道用它——单人/离线服的历史行为是「空关键词即全匹配」，
- *       收紧会改变既有工程的语义。</li>
- *   <li>{@code "keyword"}：跳过。服务端消息通道用它，因为那个通道里混着插件广告与倒计时，
- *       只有能确定关键词的帽子才允许启动，否则每个广告都会把脚本拉起来。</li>
- * </ul>
- *
- * <p>「读不出来」含三种情况：关键词为空、槽里接的是变量、槽里接的是复合表达式。
- * 其中<b>直接变量</b>会被 {@link __tmcResolveKeyword} 求值，属于「读得出来」。</p>
- */
+/** 按输入内容过滤后触发帽子（startHats 只认 field）；mode="any" 读不出关键词时放行（玩家通道），"keyword" 跳过（服务端通道防广告刷屏）。 */
 function __tmcStartHatFiltered(opcode, inputName, matchText, mode) {
 	var started = 0;
 	var runtime = __tmcVm.runtime;
@@ -963,7 +820,7 @@ function __tmcStartHatFiltered(opcode, inputName, matchText, mode) {
 			if (inputName && needle !== null) {
 				var keyword = __tmcResolveKeyword(runtime, target, blocks, block, inputName);
 				if (!keyword.known || keyword.value === '') {
-					// 读不出或为空：mode 允许就当「匹配全部」，否则这一顶帽子本轮不启动
+					// 读不出或为空：mode 允许就当「匹配全部」，否则这一顶帽子本次不启动
 					if (!allowAny) {
 						continue;
 					}
@@ -992,19 +849,7 @@ function __tmcStartHatFiltered(opcode, inputName, matchText, mode) {
 	return started;
 }
 
-/**
- * 当前线程携带的聊天消息；不是聊天触发的线程返回 {@code null}。
- *
- * <p><b>为什么需要</b>：聊天事件的处理顺序是「先写全局槽，再入队线程」，而线程要下一帧才
- * 执行。中间任何一条消息（另一个玩家的、系统通道的插件广告）都会改写全局槽，脚本读到的
- * 就是别人的话——实测过：A 触发帽子、B 在中间到达，线程读到的是 B。</p>
- *
- * <p>所以入队时把消息挂到线程对象上（{@code thread.tmcChat}），读的时候优先取它。
- * 线程对象是每个脚本实例独有的，不会被任何人改写，等于给这条消息做了一份私有副本。</p>
- *
- * <p>标签不跨线程传递：广播派生的线程、绿旗线程都没有副本，只能回落到全局槽
- * （{@code 最近的聊天}）或空串（{@code 触发我的聊天}）。</p>
- */
+/** 当前线程携带的聊天消息（入队时挂到 thread.tmcChat），否则返回 null；避免下一帧执行前被全局槽里的其他消息覆盖。 */
 function __tmcThreadChat(util) {
 	if (!util || !util.thread) {
 		return null;
@@ -1013,16 +858,7 @@ function __tmcThreadChat(util) {
 	return value === undefined || value === null ? null : String(value);
 }
 
-/**
- * 解析「当聊天包含」的关键词，返回 {@code {known, value}}。
- *
- * <p>{@code known === false} 表示宿主侧无法确定关键词，由调用方决定放不放行。</p>
- *
- * <p>只认两种来源：字面量（{@link __tmcReadInput}）与<b>直接接进槽里的变量</b>。
- * 复合表达式（{@code 连接 a 和 b} 之类）不求值——那需要一个真实线程走 scratch-vm 的
- * 求值器，本版 VM 没有暴露 {@code getInputValue}；自行实现等于复制一遍运算语义，
- * 一旦与 VM 不一致就是「关键词明明命中却不触发」，比不触发更难查。</p>
- */
+/** 解析聊天关键词为 {known,value}：只认字面量与直接接槽的变量，复合表达式不求值（known=false 交调用方决定）。 */
 function __tmcResolveKeyword(runtime, target, blocks, block, inputName) {
 	var literal = __tmcReadInput(blocks, block, inputName);
 	if (literal !== null) {
@@ -1061,15 +897,7 @@ function __tmcReporterBlock(blocks, block, inputName) {
 	return blocks._blocks[id] || null;
 }
 
-/**
- * 读变量当前值，读不到返回 {@code null}。
- *
- * <p>作用域要依次找：先本角色，再舞台——sb3 里变量通常定义在舞台上，角色只是引用，
- * 只在 {@code target.variables} 里找会漏掉绝大多数工程。</p>
- *
- * <p>值可能是任何类型（数字、布尔）：一律转字符串，因为比较用的是
- * {@code indexOf}，非字符串会抛。</p>
- */
+/** 读变量当前值（先本角色再舞台），读不到返回 null；一律转字符串以便 indexOf 比较。 */
 function __tmcVariableText(runtime, target, field) {
 	if (!field) {
 		return null;
@@ -1144,17 +972,7 @@ function __tmcDumpVars() {
 	return parts.join(';');
 }
 
-/**
- * 各扩展积木的参数名清单（按占位符出现顺序）。
- *
- * <p>积木方法体转发到 Java 时，实参的<b>位置</b>由这里决定：Java 侧按位置取
- * {@code args.<名字>}。参数名来自积木显示文本里的 {@code [NAME]} 占位符——
- * 这是唯一与 {@code arguments} 一一对应且顺序可靠的来源（对象 key 顺序在 ES5 里不保证）。</p>
- *
- * <p>代价是：改写显示文本时若动了占位符的拼写或顺序，实参会静默错位，
- * 不报错、只是语义偏移。宿主侧用本函数做交叉校验（见 {@code RhinoVm.argsSelfTest}），
- * 占位符被破坏时能立刻发现。</p>
- */
+/** 各扩展积木的参数名清单（按 [NAME] 占位符顺序）：决定转发到 Java 时的实参位置；由 RhinoVm.argsSelfTest 交叉校验。 */
 function __tmcArgNamesDump() {
 	var list = [];
 	for (var k = 0; k < __tmcInfo.blocks.length; k++) {

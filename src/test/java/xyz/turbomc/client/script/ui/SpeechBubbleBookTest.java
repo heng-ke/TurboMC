@@ -8,8 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * {@link SpeechBubbleBook} 的单元测试。
  *
- * <p>钉的是 DEF-06：气泡到期被移除后，VM 仍会一直上报同一句，如果只做「到期就删」，
- * 下一帧会把它当新气泡重新登记，气泡就永久挡在 HUD 上。真机上这条要等 6 秒、
+ * <p>钉的是「删掉即复活」：气泡到期被移除后，VM 仍会一直上报同一句，如果只做「到期就删」，
+ * 下一帧会把它当新气泡重新登记，气泡就永久挡在 HUD 上。游戏内这条要等 6 秒、
  * 21 秒分别截图才能看出，单测里一秒就能钉住。</p>
  */
 class SpeechBubbleBookTest {

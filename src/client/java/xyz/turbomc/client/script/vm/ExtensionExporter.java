@@ -12,17 +12,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import xyz.turbomc.TurboLog;
 
-/**
- * 把打包进 jar 的 TurboWarp 扩展释放到 {@code config/turbomc/}。
- *
- * <p>在 TurboWarp 里「导入扩展」需要一个 js 文件，而模组分发出去只有一个 jar，
- * 拿到 jar 的人手里没有仓库里的 {@code turbowarp/} 目录。因此构建时把扩展源文件
- * 打进 {@code assets/turbomc/turbowarp/}，客户端启动时释放一份到配置目录。</p>
- *
- * <p>每次启动比对内容：一致就不碰文件（不刷新时间戳，避免同步盘反复上传），
- * 不一致说明模组版本更新了扩展，直接覆盖——这份副本以 jar 内的为准，
- * <b>用户自己改的内容会被覆盖</b>，要改扩展请改仓库里的源文件。</p>
- */
+/** 把 jar 内的 TurboWarp 扩展释放到 config/turbomc/：内容一致不碰文件（不刷新时间戳），不一致直接覆盖（以 jar 内为准）。 */
 public final class ExtensionExporter {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/ext");
 

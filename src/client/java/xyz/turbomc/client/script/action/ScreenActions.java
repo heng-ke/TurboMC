@@ -23,19 +23,7 @@ import xyz.turbomc.client.script.runtime.ScratchCast;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * 界面控件积木：枚举、单点读取、界面类名、点击、操作结果。
- *
- * <p><b>为什么单开一个类而不塞进 {@link WorldQueries}</b>：世界查询是「看世界」，
- * 这里是「看界面」，两者的失败语义不同——界面随时会关，所有读取都可能在一帧之内失效。
- * 混在一起会让 {@code WorldQueries} 里出现一批「返回空串可能是没界面」的例外。</p>
- *
- * <p><b>为什么全部返回默认值而不抛错</b>：积木在脚本里是内嵌表达式，抛一次就会打断
- * 整条线程。没有界面时给空串/0/false，脚本用「界面控件 JSON = {}」就能判出来。</p>
- *
- * <p><b>点击一律成对发送并写结果码</b>：失败必须能被脚本看见（{@link #record(String)}），
- * 否则「点了没反应」是这套能力最常见的症状，且完全静默。</p>
- */
+/** 界面控件积木（枚举/读取/点击/结果）：读取失败返回空串/0/false（界面随时会关，不打断脚本线程），点击结果码经 record() 暴露给脚本。 */
 public final class ScreenActions {
 	/** 「上次界面操作结果」的初值：还没做过任何界面操作，不能报 ok。 */
 	private static final String IDLE = "idle";
@@ -58,14 +46,7 @@ public final class ScreenActions {
 		NativeRegistry.action("action.gui_key", ScreenActions::guiKey);
 	}
 
-	/**
-	 * 记录上一次界面操作的结果。
-	 *
-	 * <p>点击类积木在每次尝试后调用它。失败语义必须具体到「为什么没点」，
-	 * 否则作者只能看到一个没反应的脚本：{@code not_found}（序号/名称不存在）、
-	 * {@code inactive}（控件被禁用）、{@code stale}（枚举后界面已变）、
-	 * {@code no_screen}（当前没有界面）。</p>
-	 */
+	/** 记录上次界面操作结果码：not_found / inactive / stale / no_screen，让失败可被脚本看见。 */
 	public static void record(String result) {
 		lastResult = result == null || result.isEmpty() ? IDLE : result;
 	}
@@ -81,16 +62,7 @@ public final class ScreenActions {
 		return gui == null ? "{}" : JsonText.stringify(gui);
 	}
 
-	/**
-	 * 界面控件树对象；没有界面时返回 {@code null}。
-	 *
-	 * <p>{@code public} 是给远程快照用的：浏览器侧的读数只能来自快照，
-	 * 若让 {@code SnapshotPublisher} 另写一份，游戏内与远程就会出现两套不同的
-	 * 索引顺序——那正是「同一个序号点到不同按钮」的成因。</p>
-	 *
-	 * <p><b>没有界面时给 null 而不是空对象</b>，与 {@code ui} 同约定：脚本判
-	 * 「有没有界面」只需看空值，不用再比 {@code count = 0}。</p>
-	 */
+	/** 界面控件树；无界面返回 null；public 供远程快照复用，避免两套枚举索引不一致。 */
 	public static JsonObject guiObject(MinecraftClient client) {
 		if (client == null || client.currentScreen == null) {
 			return null;
@@ -212,15 +184,7 @@ public final class ScreenActions {
 		record(disabled != null ? "inactive" : "not_found");
 	}
 
-	/**
-	 * 在界面坐标处点一下。
-	 *
-	 * <p>这是「枚举看不到、但界面上确实有个可点区域」时的唯一通路：自绘面板把按钮画在
-	 * {@code render} 里、在 {@code mouseClicked} 里按裸坐标判定的情况，走的就是这条。</p>
-	 *
-	 * <p>坐标是 <b>GUI scaled 坐标</b>，与 {@code 控件 [i] 的 x/y} 同一套。按窗口像素填会偏移，
-	 * 具体偏移量随 GUI 缩放变化——这种错法在低缩放下「看起来还行」，最容易误判成可用。</p>
-	 */
+	/** 在 GUI scaled 坐标点击一下，用于自绘面板的裸坐标点击路径；按窗口像素填会偏移。 */
 	private static void clickGuiAt(ScriptContext ctx, Object[] args) {
 		MinecraftClient client = handle(ctx);
 		Screen screen = client == null ? null : client.currentScreen;
@@ -237,21 +201,7 @@ public final class ScreenActions {
 		record("ok");
 	}
 
-	/**
-	 * 派发一次「按下 + 松开」。
-	 *
-	 * <p><b>顺序不能反</b>：{@code mouseClicked} 内部才是标准流程（hover 判定 → 音效 →
-	 * {@code onClick}），而自定义面板常常重写 {@code Screen.mouseClicked} 自行分发，
-	 * 只有这条链能命中。只有在整条链都没消费时才退到 {@code onClick} 兜底——那一分支
-	 * 仅适用于「已知目标是 {@code ClickableWidget}」的情形。</p>
-	 *
-	 * <p><b>必须成对发送</b>：{@code SliderWidget.onClick} 会把 {@code dragging} 置 true、
-	 * 落定在 {@code onRelease}；{@code ScrollableWidget} 的拖拽同样靠 release 收尾。
-	 * 只发按下会让界面停在「按住」状态，后续鼠标一动值就跳。</p>
-	 *
-	 * <p>{@code ok} 只代表「事件已派发且被界面消费」，<b>不代表服务端接受</b>：
-	 * 交易条目、附魔等级这类要服务端确认的交互，客户端点成功也可能什么都没发生。</p>
-	 */
+	/** 成对派发「按下 + 松开」（顺序不能反，保证自定义面板与 SliderWidget/ScrollableWidget 正常收尾）；ok 只表示事件已派发并被消费，不代表服务端接受。 */
 	private static void dispatch(Screen screen, ScreenWidgets.Node node, int button) {
 		WidgetInfo info = node.info();
 		if (!info.active() || !info.visible()) {
@@ -310,17 +260,7 @@ public final class ScreenActions {
 		record(field.getText().equals(text) ? "ok" : "rejected");
 	}
 
-	/**
-	 * 把第 INDEX 个滑块设为归一化值 0~1。
-	 *
-	 * <p><b>参数是 0~1，不是显示值</b>：{@code applyValue()} 是 abstract，各子类自己决定
-	 * 映射（视距是 {@code 2 + value × 30}），反向映射在 API 层不存在。所以「把视距设成 16」
-	 * 要填 {@code (16-2)/30 ≈ 0.467}。</p>
-	 *
-	 * <p>主路径走 {@code @Invoker setValue}：原版会 clamp 到 0~1，并在值变化时
-	 * 自动执行 {@code applyValue()} 与 {@code updateMessage()}。仅当 mixin 未织入时
-	 * 才退回反解坐标点击（量化 1/(宽度-8)）。</p>
-	 */
+	/** 把第 INDEX 个滑块设为归一化值 0~1（不是显示值）；主路径走 setValue 并连带 applyValue/updateMessage，mixin 未织入时退回坐标点击。 */
 	private static void setSlider(ScriptContext ctx, Object[] args) {
 		MinecraftClient client = handle(ctx);
 		if (client == null || client.currentScreen == null) {
@@ -379,15 +319,7 @@ public final class ScreenActions {
 		record("ok");
 	}
 
-	/**
-	 * 向界面发一次按键（Enter 确认、Tab 切焦点、方向键选行）。
-	 *
-	 * <p><b>不能沿用「按键」积木</b>：那块改的是 {@code KeyBinding} 状态，界面打开时
-	 * 不会被 {@code Screen} 消费——两个通道互不相通。这里直接把 {@code KeyInput}
-	 * 投给 {@code Screen.keyPressed}，走的是键盘回调的同一条路。</p>
-	 *
-	 * <p>{@code ignored} 表示界面没消费这个键（例如没有焦点控件），不是失败。</p>
-	 */
+	/** 向界面发一次按键（KeyInput 交给 Screen.keyPressed，与「按键」积木的 KeyBinding 通道不同）；ignored 表示界面未消费。 */
 	private static void guiKey(ScriptContext ctx, Object[] args) {
 		MinecraftClient client = handle(ctx);
 		if (client == null || client.currentScreen == null) {

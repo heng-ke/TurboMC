@@ -27,17 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import xyz.turbomc.TurboLog;
 
-/**
- * Rhino 宿主：承载 scratch-vm，把每个客户端 tick 变成一次 VM 步进。
- *
- * <p>三个刻意的选择：</p>
- * <ol>
- *   <li><b>优化级别固定为 -1（解释模式）</b>：Rhino 的指令观察器只在解释模式下生效，
- *       而这是中断失控脚本的唯一手段。实测 opt 9 与 opt -1 的吞吐几乎一致，代价可忽略。</li>
- *   <li><b>语言版本必须为 200（ES6）</b>：否则 Map / Set 不存在，VM 实例化直接失败。</li>
- *   <li><b>类访问白名单</b>：只允许脚本看到 {@code ScriptBridge}，避免 JS 触达 Runtime 之类的类。</li>
- * </ol>
- */
+/** Rhino 宿主：承载 scratch-vm 并逐 tick 步进；固定 opt -1（观察器仅在解释模式生效）、ES6(200) 语言版本、ClassShutter 只放行 ScriptBridge。 */
 public final class RhinoVm {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/vm");
 	private static final RhinoVm INSTANCE = new RhinoVm();
@@ -138,14 +128,7 @@ public final class RhinoVm {
 		}
 	}
 
-	/**
-	 * 加载全部脚本并实例化 VM：解析 1.5 MB 的 vm.es5.js 再建对象，实测在秒级
-	 * （{@code run/logs} 的 vm.init / vm.preload 告警是唯一准确的数字来源）。
-	 *
-	 * <p>正常路径由 {@link #preload()} 在标题界面调用；若等到进世界才首次初始化，
-	 * 这一下会直接卡在玩家脸上。也不要放在模组初始化阶段——那时做重活会拖慢启动，
-	 * 异常还会连累整个客户端起不来。</p>
-	 */
+	/** 加载全部脚本并实例化 VM（实测秒级）：正常由 preload() 在标题界面调用，不放模组初始化阶段以免拖慢启动/连累客户端。 */
 	public synchronized void init() {
 		if (ready) {
 			return;
@@ -192,20 +175,7 @@ public final class RhinoVm {
 		return toInt(callQuietly("__tmcBlockCount", new Object[0]), 0);
 	}
 
-	/**
-	 * 预热：初始化 VM 并载入一个空工程，把「首次反序列化」的冷路径提前走掉。
-	 *
-	 * <p><b>为什么要连空工程一起 load</b>：单次实测里 {@code init()} 663 ms、
-	 * <b>首次</b> {@code loadProject} 307 ms、第二次只有 8–10 ms。那 307 ms 花在
-	 * scratch-vm 的首次反序列化与 JIT 预热上，跟工程规模几乎无关——所以先用空工程
-	 * 走一遍，玩家真正进世界时载入自己的工程就落到热路径上。</p>
-	 *
-	 * <p><b>为什么放在标题界面而不是模组初始化</b>：模组初始化阶段做重活会拖慢启动，
-	 * 且抛出异常会连累整个客户端起不来；放在标题界面最多让脚本不可用，
-	 * 进世界时 {@code start()} 还会再试一次。</p>
-	 *
-	 * <p>只应由主线程调用。重复调用是安全的：VM 已就绪时直接返回。</p>
-	 */
+	/** 预热：初始化 VM 并载入空工程，提前走掉首次反序列化的冷路径（约 300 ms）；只由主线程调用，重复调用安全。 */
 	public void preload() {
 		if (ready) {
 			return;
@@ -267,16 +237,7 @@ public final class RhinoVm {
 		return toInt(callQuietly("__tmcThreadCount", new Object[0]), 0);
 	}
 
-	/**
-	 * 取走自上次调用以来「停止全部」发生的次数。
-	 *
-	 * <p>scratch-vm 的 {@code runtime.stopAll()} 会清空线程并发出 {@code PROJECT_STOP_ALL}，
-	 * 但宿主没有订阅点：脚本执行「停止全部」后，Java 侧的「走向」会话与脚本按下的键
-	 * 仍在每 tick 驱动。计数搬到 Java 侧之后，由 {@code ScriptEngine} 决定是否收尾。</p>
-	 *
-	 * <p>注意 {@code greenFlag()} 内部也会 {@code stopAll}，启动流程里必须调用一次把它清掉，
-	 * 否则进入世界的第一个 tick 会被误判成「玩家执行了停止全部」。</p>
-	 */
+	/** 取走自上次以来「停止全部」次数：runtime.stopAll 清空线程但宿主无订阅点；greenFlag() 内部也会 stopAll，启动时须先清掉计数。 */
 	public int takeProjectStops() {
 		return toInt(callQuietly("__tmcTakeProjectStops", new Object[0]), 0);
 	}
@@ -326,7 +287,7 @@ public final class RhinoVm {
 	 *
 	 * <p>单帧预算几毫秒、载入工程几百毫秒，两者不能共用一个上限。没有这个兜底时，
 	 * {@code next} 成环的坏工程会在 {@code installTargets} / {@code greenFlag} 里无限循环，
-	 * 只能强杀进程（DEF-04）。宁可让这份工程载入失败，也不能把客户端拖死。</p>
+	 * 只能强杀进程。宁可让这份工程载入失败，也不能把客户端拖死。</p>
 	 */
 	private static final long LOAD_DEADLINE_MS = 10_000L;
 
@@ -391,7 +352,7 @@ public final class RhinoVm {
 		try {
 			call(cx, "__tmcStep", new Object[0]);
 		} catch (EvaluatorException e) {
-			// 单帧执行超时：真机上多由 GC 或宿主同步调用（发聊天 / 执行命令）造成抖动。
+			// 单帧执行超时：多由 GC 或宿主同步调用（发聊天 / 执行命令）造成抖动。
 			// 只跳过本帧，绝不能 stopAll——那会把整个工程的脚本全部停掉，
 			// 用户看到的现象是「脚本跑着跑着不动了」，且界面上没有任何提示。
 			// 载入期（loadProject / greenFlag）用的是同一个中断，但时限由 LOAD_DEADLINE_MS
@@ -417,19 +378,7 @@ public final class RhinoVm {
 		}
 	}
 
-	/**
-	 * 扩展积木的参数名自检：占位符数量必须与查看器侧登记的参数数量一致。
-	 *
-	 * <p><b>要防的是什么</b>：积木方法体转发到 Java 时，实参按<b>位置</b>取
-	 * （Java 侧读 {@code args.<名字>}），而位置来自积木显示文本里的 {@code [NAME]}
-	 * 占位符。改写文案时若动了占位符的拼写或顺序，实参会静默错位——不报错，
-	 * 只是某个积木的参数语义悄悄偏移。</p>
-	 *
-	 * <p>两边数一遍就能发现：扩展侧的占位符数（JS 侧暴露）与查看器侧登记的
-	 * 参数数（{@code BlockRegistry}）必须相等。数量对不上，参数就一定错位。</p>
-	 *
-	 * @return 不一致时给出说明；一致则返回空串
-	 */
+	/** 扩展积木参数名自检：扩展占位符数量必须等于查看器登记的参数数量（否则按位置取的实参会静默错位）；一致返回空串。 */
 	public String argsSelfTest() {
 		Object raw = callQuietly("__tmcArgNamesDump", new Object[0]);
 		if (raw == null) {
@@ -488,18 +437,7 @@ public final class RhinoVm {
 		}
 	}
 
-	/**
-	 * 触发带匹配字段的帽子积木：「当按下 [键]」的 {@code KEY_OPTION}、
-	 * 「当打开 [界面]」的 {@code SCREEN}。
-	 *
-	 * <p>{@code fieldName} 非空时走 JS 侧自建遍历（{@code __tmcStartHatField}），
-	 * 不用 {@code runtime.startHats}——实测压缩版 VM 对「带参数的扩展帽子」匹配失败，
-	 * 且失败时静默返回 0。详见 ARCHITECTURE §6.1.1。</p>
-	 *
-	 * <p>聊天帽子不在这里：它要按关键词前缀匹配，走 {@link #startChatHat}。</p>
-	 *
-	 * @param fieldName 匹配字段名；为空表示不附带匹配条件（「当受伤 / 当死亡」）
-	 */
+	/** 触发带匹配字段的帽子（KEY_OPTION/SCREEN）：fieldName 非空走 JS 侧 __tmcStartHatField（runtime.startHats 对带参数扩展帽子静默失败）；聊天帽子走 startChatHat。 */
 	public int startHat(String opcode, String fieldName, String value) {
 		if (!ready) {
 			return 0;
@@ -512,15 +450,7 @@ public final class RhinoVm {
 		}
 	}
 
-	/**
-	 * 触发「当聊天包含 [MATCH]」。
-	 *
-	 * <p>不走 {@code startHats}：它的字段匹配只认 field，而扩展把关键词声明成 input，
-	 * 传 matchFields 会在 {@code hatFields[..].value} 处抛错。改为自行遍历顶层块、
-	 * 读入关键词、命中后才 pushThread。</p>
-	 *
-	 * @param message 聊天原文；关键词为空表示无条件触发
-	 */
+	/** 触发「当聊天包含」：自行遍历顶层块读取 input 关键词，命中后才 pushThread（startHats 字段匹配会抛错）。 */
 	public int startChatHat(String message) {
 		return startChatHat(message, true);
 	}
@@ -558,7 +488,7 @@ public final class RhinoVm {
 		return 0;
 	}
 
-	// ---- 内部 ----
+	// 内部
 
 	private void stopAll(Context cx) {
 		try {
@@ -685,27 +615,7 @@ public final class RhinoVm {
 		}
 	}
 
-	/**
-	 * 让 Java 侧的标量以原生 JS 值进入 VM，而不是被包成 {@code NativeJavaObject}。
-	 *
-	 * <p><b>为什么必须这样</b>：{@link ScriptBridge#call} 的返回类型是 {@code Object}，
-	 * Rhino 默认会把 {@code Double} 封装成 {@code NativeJavaObject}。而上游
-	 * {@code Cast.toString} 的实现就是 {@code String(e)}——对封装对象取到的是
-	 * <b>Java 的 {@code Double.toString}</b>，于是数值积木一旦参与字符串拼接就带上
-	 * Java 格式：生命值 20.0 变成 {@code "20.0"}（Scratch 期望 {@code "20"}），
-	 * {@code 1e-5} 变成 {@code "1.0E-5"}（期望 {@code "0.00001"}）。
-	 * 数值运算本身没错（{@code Number()} 会解包），错的是字符串化。</p>
-	 *
-	 * <p>覆写后 {@code Double} 直接成为 JS number，{@code String(e)} 走的就是
-	 * ECMAScript 的 {@code String(number)}，格式与浏览器里的 Scratch 完全一致。</p>
-	 *
-	 * <p><b>为什么只放行这三个类型</b>：脚本的��值域本来只有 string / number / boolean
-	 * 三种，其余类型（数组、对象）封成 {@code NativeJavaObject} 才是正确行为——
-	 * 那样 JS 侧能看见它的方法，语义与浏览器一致。</p>
-	 *
-	 * <p>与 {@link BridgeOnlyShutter} 互不影响：类可见性由 ClassShutter 决定，
-	 * 装箱由 WrapFactory 决定，是两套独立机制。</p>
-	 */
+	/** 让 Java 标量以原生 JS 值进入 VM（避免 Double 被封装成 NativeJavaObject 导致字符串化走 Java 格式）；只放行 string/number/boolean，对象数组仍按 Java 对象暴露。 */
 	private static final class ScalarWrapFactory extends WrapFactory {
 		@Override
 		public Object wrap(Context cx, Scriptable scope, Object obj, Class<?> staticType) {

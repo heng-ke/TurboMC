@@ -24,39 +24,14 @@ import java.util.List;
 import java.util.Set;
 import xyz.turbomc.TurboLog;
 
-/**
- * 用原版僵尸的 A\* 算出一条到目标的可走路线；够不到目标时给出「能走的那一段」。
- *
- * <p><b>为什么手写 navigator 而不是 {@code MobNavigation.findPathTo}</b>：
- * {@code EntityNavigation.findPathToAny} 有三道隐式门槛——{@code isAtValidPosition()} 为假直接返回
- * null（假僵尸永不 tick，{@code onGround} 恒假）、相同目标会复用 {@code currentPath}、
- * 搜索盒半径由 {@code FOLLOW_RANGE + 8} 决定（僵尸 35 → 43 格）。三个都要额外打补丁，
- * 漏一个就是静默返回 null 或旧路径。直接调 {@link PathNodeNavigator} 则参数直给，
- * 没有隐式状态。</p>
- *
- * <p>节点预算按距离给：{@code 距离 × 每格预算}（档位默认 60），clamp 到 [128, 5000]。原版生物用的是
- * {@code FOLLOW_RANGE × 16 ≈ 560}，那是固定值、与目标远近无关；这里按距离缩放，
- * 近距离不至于吃掉整帧，远距离也不会在半途撞顶。参考实现的预算直接等于直线距离，
- * 绕行时容易撞顶并静默返回半截路径。</p>
- */
+/** 用原版僵尸 A* 规划路线（直接调 PathNodeNavigator，绕开 MobNavigation 的隐式状态）；够不到时给出半截路；节点预算 = clamp(距离 × 每格预算, 128, 5000)。 */
 public final class PathPlanner {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
 
 	// 目标上限与到达容差见 TurboMCConfig#pathMaxDistance() / #pathAccuracy()。
 	// 上限在配置侧钳制到 32–192：客户端视距 16 区块 = 256 格，再远基本超出服务端视距。
 
-	/**
-	 * 覆盖半径 = 目标距离 × 该系数 + 余量，同时作为 A\* 的代价上限。
-	 *
-	 * <p><b>为什么两者必须用同一个数</b>：{@code findPathToAny} 的第 4 个参数（{@code maxRange}）
-	 * 有两处比较——{@code node.getDistance(start) >= maxRange} 不再展开，
-	 * {@code successor.pathLength >= maxRange} 不入堆。后者是<b>累计路径长度</b>
-	 * （每步欧氏距离相加），下坡、上台阶、跨沟时单步能到 3~4，所以这个上限必须按"路径能有多长"给，
-	 * 不能按"目标有多远"给——给成 1.6 倍会让绕行在地形起伏处被剪断，表现为"明明有路却停在中途"。
-	 * 而 {@code ChunkCache} 又必须覆盖它，否则缓存之外全是空气，A\* 会从那里"穿墙"过去。</p>
-	 *
-	 * <p><b>这三个数不对外暴露</b>：单独放宽任何一个都会破坏上面的一致性。</p>
-	 */
+	/** 覆盖半径 = 目标距离 × SPAN_PER_BLOCK + 余量，并作为 A* 代价上限与 ChunkCache 半径（三者必须一致，否则剪断路径或穿墙）。 */
 	private static final double SPAN_PER_BLOCK = 2.5;
 	private static final int SPAN_MARGIN = 32;
 	private static final int SPAN_MIN = 48;
@@ -93,15 +68,7 @@ public final class PathPlanner {
 	private PathPlanner() {
 	}
 
-	/**
-	 * 断开静态引用。退出世界、断开连接、停止引擎时调用。
-	 *
-	 * <p>下面几个字段是 {@code static}，而 {@code ClientWorld} 持着区块、实体、方块实体
-	 * 一大堆数据；静态字段属于类加载器级别，只要模组不卸载，旧世界就等不到 GC。
-	 * 单人反复换存档时，最多会多留住一整个世界的区块缓存。</p>
-	 *
-	 * <p>调用时机必须在移动会话 {@code abort} 之后：先断开再 abort，收尾代码会读到 null。</p>
-	 */
+	/** 断开静态 ClientWorld 引用（避免旧世界无法 GC）；必须在会话 abort 之后调用，否则收尾会读到 null。 */
 	public static void reset() {
 		if (phantom != null) {
 			phantom.discard();
@@ -113,14 +80,7 @@ public final class PathPlanner {
 		navigatorBudget = -1;
 	}
 
-	/**
-	 * 一次规划的结果。
-	 *
-	 * <p>{@code reached=false} 表示 A\* 只给出了半截路（预算或代价上限剪断、或目标暂时不可达）。
-	 * 这种路径<b>可以走</b>：走到它的终点后以那里为新起点再算下一段，比一次算完整条路更省——
-	 * 每段的搜索半径按剩余距离缩放，A\* 的探索量是分段累加而不是一次性铺开。
-	 * 但调用方必须知道它不是终点，否则会把「走到半截的最后一格」误判成到达。</p>
-	 */
+	/** 一次规划结果：reached=false 表示半截路（可走，走到终点后以新起点续算），调用方不可误判为到达。 */
 	public record Plan(List<BlockPos> nodes, boolean reached) {
 	}
 
@@ -283,14 +243,7 @@ public final class PathPlanner {
 		return phantom;
 	}
 
-	/**
-	 * 目标格明显不是"能站的地方"时给一条日志。
-	 *
-	 * <p>路线 B 直接调 {@link PathNodeNavigator}，<b>没有</b> {@code MobNavigation.retargetToSolidBlock}
-	 * 那一步"目标在空中时向下吸附"。但到达判定用的是曼哈顿距离（配置项 {@code pathAccuracy}，默认 0），
-	 * 所以 y 偏 1 格时相邻格仍算命中，偏 2 格以上才真的够不着。
-	 * 这里刻意<b>不改目标</b>（y 由脚本作者给定，静默改掉更难查），只在日志里点明位置。</p>
-	 */
+	/** 目标格明显不适合站立时只记日志不改目标（PathNodeNavigator 无向下吸附；pathAccuracy 默认 0，y 偏 1 格仍可能算命中）。 */
 	private static void explainTarget(World world, BlockPos target) {
 		// 挖矿时目标常是矿块本身（不可站立），这条几乎是每段规划都会命中；
 		// 默认级别下不必为此付三次碰撞形状查询的代价。

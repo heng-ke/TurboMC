@@ -30,14 +30,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import xyz.turbomc.TurboLog;
 
-/**
- * 脚本包仓库：管理 {@code config/turbomc/packages/} 下的 sb3 文件。
- *
- * <p>一个包就是一份 sb3 工程。启用状态是<b>互斥</b>的——同时只有一个包参与运行，
- * 因此不需要合并多个工程的 targets，也就不会出现舞台变量冲突这类静默问题。</p>
- *
- * <p>导入入口仍是 {@code config/turbomc/imports/}：把 sb3 丢进去，游戏内点「导入」即可。</p>
- */
+/** 脚本包仓库：管理 config/turbomc/packages/ 下的 sb3；启用状态互斥（同时只运行一个包）。 */
 public final class PackStore {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
@@ -280,14 +273,7 @@ public final class PackStore {
 		return new SyncResult(added, updated, activeUpdated, List.copyOf(failures));
 	}
 
-	/**
-	 * 热重载检查：{@code imports/} 的指纹变化时执行一次同步。
-	 *
-	 * <p>节流由调用方负责（见 {@code ScriptEngine#tick}），本方法只做「变了就同步」。
-	 * 指纹没变时直接返回 {@code null}，不碰磁盘上的包文件。</p>
-	 *
-	 * @return 本次同步结果；无变化时为 {@code null}
-	 */
+	/** 热重载检查：imports/ 指纹变化时同步一次；节流由调用方负责，无变化返回 null。 */
 	public SyncResult pollImports() {
 		load();
 		String current = importsFingerprint();
@@ -528,17 +514,7 @@ public final class PackStore {
 		}
 	}
 
-	/**
-	 * 写入索引：先写临时文件再原子替换。
-	 *
-	 * <p>双开共享同一 {@code index.json} 时，直接截断写会让另一端读到半截 JSON——
-	 * {@link #readActiveName()} 解析失败后按「无启用」处理，{@code reload()} 随即自动接管
-	 * 第一个包并再写一次盘，启用状态就此漂移。原子替换保证读者要么看到旧内容、要么看到
-	 * 新内容，不会看到中间态。与 {@link #copyInto} 同一套写法。</p>
-	 *
-	 * <p><b>只解决「写坏」，不解决「覆盖」</b>：两个进程仍可能以各自的过期状态互相覆盖
-	 * {@code active}；那需要写前重读/显式意图标记，属于后续议题。</p>
-	 */
+	/** 写索引：先写临时文件再原子替换，避免双开时读到半截 JSON；不解决多进程互相覆盖 active。 */
 	private void writeIndex() {
 		JsonObject root = new JsonObject();
 		ScriptPack active = null;

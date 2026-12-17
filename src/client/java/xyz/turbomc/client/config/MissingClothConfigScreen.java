@@ -27,7 +27,7 @@ public class MissingClothConfigScreen extends Screen {
 	public void render(DrawContext context, int mouseX, int mouseY, float deltaTicks) {
 		super.render(context, mouseX, mouseY, deltaTicks);
 		// 颜色按 ARGB 解释，alpha 必须显式给出：写成 0xFFFFFF 时 alpha=0，
-		// 文字全透明，玩家只能看到一个「完成」按钮（DEF-09）
+		// 文字全透明，玩家只能看到一个「完成」按钮
 		context.drawCenteredTextWithShadow(this.textRenderer, this.title,
 				this.width / 2, this.height / 2 - 40, 0xFFFFFFFF);
 		context.drawCenteredTextWithShadow(this.textRenderer,

@@ -1,15 +1,5 @@
 #!/usr/bin/env node
-/*
- * JSON 积木唯一实现的行为对拍（V8 侧）。
- *
- * 用法：
- *   node tools/check-json-parity.js             # 用 tools/json-parity-cases.json 跑一遍，与 golden 比对
- *   node tools/check-json-parity.js --write     # 有意调整语义后，重新生成 golden
- *
- * golden 的来历：迁移前由 Java 实现产出，是「删掉 Java 副本后行为不变」的权威基线；
- * 现在 JS 是唯一实现，所以只有明确要改语义时才用 --write。
- * Rhino 侧的同一批用例由 JsonCoreParityTest 在 JUnit 里跑。
- */
+/* JSON 积木唯一实现的行为对拍：node tools/check-json-parity.js 与 golden 比对，--write 重新生成 golden；Rhino 侧由 JsonCoreParityTest 跑同一批用例。 */
 
 const fs = require('fs');
 const path = require('path');

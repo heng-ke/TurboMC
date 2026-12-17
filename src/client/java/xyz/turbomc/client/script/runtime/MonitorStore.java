@@ -5,15 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * HUD 监视器登记表：脚本执行「显示 / 隐藏 变量、列表」后记录在这里。
- *
- * <p>scratch-vm 的监视器属于舞台 GUI，游戏内没有那一层，因此改由 HUD 承担：
- * 本表只记「哪些名字要显示」与「是变量还是列表」，值在渲染时现读 VM。</p>
- *
- * <p>用 {@link LinkedHashMap} 而不是 {@code HashMap}：显示顺序应当稳定，
- * 否则每帧重排会让画面抖动。</p>
- */
+/** HUD 监视器登记表：记录要显示的变量/列表名（值渲染时现读 VM）；用 LinkedHashMap 保持显示顺序稳定。 */
 public final class MonitorStore {
 	public enum Kind {
 		VARIABLE, LIST

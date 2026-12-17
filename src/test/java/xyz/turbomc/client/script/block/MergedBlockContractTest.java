@@ -8,17 +8,7 @@ import xyz.turbomc.client.script.sb3.Sb3Mapping;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-/**
- * 合并积木的契约：面板用「一块 + 下拉」替代若干细粒度积木，三处登记必须齐全。
- *
- * <p>守的是扩展声明、{@link Sb3Mapping}、{@link BlockRegistry} 的一致性。
- * 少任何一处都不会报错：删映射是 {@code argsSelfTest} 报「未映射」，
- * 删登记是老工程在查看器里显示成原始 opcode，而运行路径仍然正常。</p>
- *
- * <p>被合并的旧 opcode 已按 2026-11-19 的决定删除（见 ARCHITECTURE §6.2），
- * 所以这里不再断言它们的别名可用——如果将来又要兼容旧工程，
- * 正确做法是加载入期迁移层，而不是恢复这些条目。</p>
- */
+/** 合并积木契约：扩展声明/Sb3Mapping/BlockRegistry 三处登记须齐；旧 opcode 已删除（ARCHITECTURE §6.2），不再断言别名。 */
 class MergedBlockContractTest {
 
 	@BeforeAll

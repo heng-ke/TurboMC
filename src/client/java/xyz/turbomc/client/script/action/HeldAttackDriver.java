@@ -9,26 +9,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 
-/**
- * 脚本按住攻击键时的后台挖掘驱动：失焦、限帧、渲染停帧时替原版把挖掘推下去。
- *
- * <p>原版的持续挖掘在 {@code handleInputEvents} 末尾要求三条同时成立：没有界面打开、
- * 攻击键按住、{@code mouse.isCursorLocked()}。第三条在窗口失焦时无解——
- * {@code Mouse.lockCursor()} 第一句就是 {@code if (!isWindowFocused()) return}。
- * 所以后台只能绕过输入层，直接驱动 {@link net.minecraft.client.network.ClientPlayerInteractionManager}。</p>
- *
- * <p><b>目标从哪来</b>：后台分支不读 {@code MinecraftClient.crosshairTarget}——那个值只在
- * {@code GameRenderer.renderWorld} 里更新，后台限帧时可能一秒才刷新一次。
- * 这里每 tick 主动调用 {@code player.getCrosshairTarget(1.0f, camera)}，与本 tick 的视角同步。</p>
- *
- * <p><b>锁定目标</b>：射线打空（视角短暂偏过、渲染抖动、方块刚破）时，若上一块仍在、
- * 距离不超过 6 格、且连续打空不到 {@link #MAX_STALE_TICKS} tick，就继续推进它。
- * 40 tick（2 秒）是止损上限，防止玩家早已转头、脚本还在原地挖空气。</p>
- *
- * <p><b>前台不接管</b>：光标已锁定时原版路径在跑，这里只清掉「关闭界面后遗留的
- * {@code attackCooldown}」——GUI 期间它每 tick 被压到 10000，而脚本「一直按住」绕开了
- * 松手清零那条路径。重复推进会让挖掘速度翻倍，因此前台只清冷却并清空锁定状态，不做任何主动推进。</p>
- */
+/** 后台挖掘驱动：失焦/限帧时绕过输入层直接驱动交互管理器，每 tick 自取准星目标（打空时短暂保留锁定）；前台不接管，只清残留攻击冷却。 */
 public final class HeldAttackDriver {
 	/** 射线连续打空后，还允许继续推进锁定方块的 tick 数（2 秒）。 */
 	static final int MAX_STALE_TICKS = 40;
@@ -121,16 +102,7 @@ public final class HeldAttackDriver {
 		staleTicks = 0;
 	}
 
-	/**
-	 * 射线打空时是否保留锁定目标。
-	 *
-	 * <p>抽成纯基本类型入参是为了能在普通 JVM 单测里覆盖——目标是否越界、是否超时
-	 * 这类判断一旦写错，表现是「隔墙挖空气」，很难在游戏里定位。</p>
-	 *
-	 * @param blockStillThere 锁定方块是否还在世界里（不是空气）
-	 * @param distanceSq 眼睛到方块中心的距离平方
-	 * @param stale 已经连续打空的 tick 数
-	 */
+	/** 射线打空时是否保留锁定目标（仍在、距离不超限、连续打空未超时）；纯基本类型入参以便单测。 */
 	static boolean keepLock(boolean blockStillThere, double distanceSq, int stale) {
 		return blockStillThere && distanceSq <= MAX_LOCK_DISTANCE_SQ && stale < MAX_STALE_TICKS;
 	}

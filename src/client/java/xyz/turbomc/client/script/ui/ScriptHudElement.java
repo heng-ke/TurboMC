@@ -25,19 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/**
- * 脚本 HUD：引擎状态行 + 脚本「说 / 思考」的气泡。
- *
- * <p>之所以要显示气泡，是因为 {@code looks_say} / {@code looks_think} 是 scratch-vm 的原生积木，
- * 游戏内没有任何渲染出口——不在这里补，脚本就没法对外说话。</p>
- *
- * <p>气泡状态从 VM 的每个 target 上读取，用 {@code usageId} 判定是否是新的一句；
- * 每句停留 {@value #HOLD_MS} 毫秒后自动消失，避免一句「你好」永久挡住画面。</p>
- *
- * <p>同时显示几条由配置 {@code hudMaxBubbles} 决定（默认 3，范围 1～6）：气泡是叠在
- * 画面上的，条数必须封顶。被挤掉的不静默丢弃——末尾补一行「…还有 N 条」，
- * 否则四五个角色同时说话时，玩家会以为某个角色根本没开口。</p>
- */
+/** 脚本 HUD：引擎状态行与「说/思考」气泡（补 scratch-vm 的 looks_say/think 渲染出口）；每句停留 HOLD_MS，条数受 hudMaxBubbles 限制，超出显示「…还有 N 条」。 */
 public final class ScriptHudElement implements HudElement {
 	/** 一句气泡停留时长。 */
 	private static final long HOLD_MS = 5000L;
@@ -47,7 +35,7 @@ public final class ScriptHudElement implements HudElement {
 	private static final int PADDING = 3;
 	private static final int MARGIN = 4;
 
-	/** 气泡簿记：到期删除并记住 usageId，避免「删掉即复活」（DEF-06）。 */
+	/** 气泡簿记：到期删除并记住 usageId，避免「删掉即复活」。 */
 	private final SpeechBubbleBook bubbles = new SpeechBubbleBook(HOLD_MS);
 
 	/**
@@ -81,19 +69,7 @@ public final class ScriptHudElement implements HudElement {
 	/** 列表监视器的解析缓存：名字 → 上一次的原始 JSON 与解析结果。 */
 	private final Map<String, ListCache> listCache = new java.util.HashMap<>();
 
-	/**
-	 * 行缓存：内容 key → 已经裁剪好、量好宽度的 {@link Row}。
-	 *
-	 * <p><b>只覆盖两类</b>：监视器行（变量/列表）与气泡行。它们的文本来自 VM（纯字面量），
-	 * 不经 {@code Text.translatable}，所以**不存在语言切换后缓存不更新**的问题；
-	 * 状态行/寻路行已有各自的 key 缓存，AI 行的秒数每 100 ms 变、命中率低且涉及翻译，暂不纳入。</p>
-	 *
-	 * <p><b>为什么值得</b>：这些行每帧都要「拼字符串 → {@code trimToWidth} → {@code Text.literal}
-	 * → 量宽度」，而值 100 ms 才变一次（气泡 5 秒）。缓存命中时整条 Row 直接复用。</p>
-	 *
-	 * <p>{@code accessOrder=true} + 手动逐出：命中会刷新顺序，逐出的是最久未访问的那条。
-	 * 容量按「20 个监视器 + 20 个列表 + 6 个气泡 + 值变化的残留」留了余量。</p>
-	 */
+	/** 行缓存（内容 key → 裁剪好的 Row）：只覆盖监视器行与气泡行（纯字面量、不涉及翻译）；LinkedHashMap accessOrder=true 手动逐出，容量含余量。 */
 	private static final int ROW_CACHE_MAX = 128;
 	private final Map<String, Row> rowCache = new java.util.LinkedHashMap<>(64, 0.75f, true);
 
@@ -102,7 +78,7 @@ public final class ScriptHudElement implements HudElement {
 	}
 
 	/**
-	 * 监视器 VM 读数缓存（PERF-03）：每 {@link #MONITOR_READ_INTERVAL_NANOS} 才进一次 Rhino。
+	 * 监视器 VM 读数缓存：每 {@link #MONITOR_READ_INTERVAL_NANOS} 才进一次 Rhino。
 	 * 变量显示延迟最多 100 ms——监视器是「看趋势」用的，不是逐帧同步；气泡轮询不在这里，
 	 * 仍保持每帧（它有 usageId 去重，延迟会漏掉短暂发言）。
 	 */
@@ -313,7 +289,7 @@ public final class ScriptHudElement implements HudElement {
 		}
 		RhinoVm vm = RhinoVm.get();
 		int limit = TurboMCConfig.get().monitorListItems();
-		// PERF-03：VM 往返（getVariable / getList）节流到 100ms 一次。
+		// VM 往返（getVariable / getList）节流到 100ms 一次。
 		// 渲染仍每帧跑，只是从缓存读文本；气泡不在本方法里，保持每帧。
 		long now = System.nanoTime();
 		if (cachedMonitorVars.isEmpty() && cachedMonitorLists.isEmpty()
@@ -361,15 +337,7 @@ public final class ScriptHudElement implements HudElement {
 		}
 	}
 
-	/**
-	 * AI 会话状态。
-	 *
-	 * <p>三条原则：<b>有活动才出现</b>（空闲时不留一行「AI 空闲」占位）、
-	 * <b>回复只给开头若干字</b>（可配，聊天原文可能很长，也可能涉及别人的话，完整内容留给面板）、
-	 * <b>失败必须给原因</b>——这是「为什么没回话」在游戏内唯一能自查的出口。</p>
-	 *
-	 * <p>未配置时只在「用过」之后提示一次，避免从没用过 AI 的人被一行红字长期打扰。</p>
-	 */
+	/** AI 会话状态：有活动才显示；回复只给开头若干字（可配），完整内容看面板；失败必须给原因。未配置时仅在「用过」后提示一次。 */
 	private void addAiRows(List<Row> rows, TextRenderer textRenderer) {
 		AiService.Snapshot snapshot = aiSnapshot();
 		if (!snapshot.configured()) {
@@ -463,7 +431,7 @@ public final class ScriptHudElement implements HudElement {
 	 * 列表监视器一行：总数必须留在屏上。
 	 *
 	 * <p>先前把「…(共 N 项)」接在项目后面，再由 {@code trimToWidth} 整体裁剪——被裁掉的
-	 * 永远是结尾，也就是总数那一截，玩家只看得到前几项、不知道列表到底多长（DEF-07）。
+	 * 永远是结尾，也就是总数那一截，玩家只看得到前几项、不知道列表到底多长。
 	 * 这里反过来：先给头（名字）与尾（总数）留出宽度，中间的项目用剩余宽度截断。</p>
 	 */
 	private Text listRow(TextRenderer textRenderer, String name, ListSnapshot snapshot) {
@@ -601,16 +569,7 @@ public final class ScriptHudElement implements HudElement {
 		}
 	}
 
-	/**
-	 * 百分比 → 该轴上的像素坐标。
-	 *
-	 * <p>映射的是「可放置区间」而不是裸屏幕坐标：0% 贴住边距，100% 贴住另一侧边距，
-	 * 50% 居中。这样任意百分比都天然落在屏幕内，不需要事后裁剪；代价是面板越宽，
-	 * 同一个百分比对应的左边界越靠左——刻意取舍，换来的是「永远不会有一半跑出屏幕」。</p>
-	 *
-	 * <p>面板比可用区域还宽时（小窗口 + 长监视器名），区间取 0 并贴住起始边距：
-	 * 右侧溢出至少保证开头可读，居中会让两侧都被裁掉。</p>
-	 */
+	/** 百分比 → 轴像素坐标（映射「可放置区间」，0% 贴起始边距、100% 贴另一侧）；面板宽于可用区时区间取 0 并贴起始边距保证开头可读。 */
 	private static int axisOffset(int screenSize, int boxSize, double percent) {
 		int range = screenSize - boxSize - MARGIN * 2;
 		if (range <= 0) {
@@ -651,7 +610,7 @@ public final class ScriptHudElement implements HudElement {
 			JsonObject item = element.getAsJsonObject();
 			boolean think = item.has("think") && item.get("think").getAsBoolean();
 			// usageId 每次说话都会变，比比对文本可靠：同一句话连说两次也能识别。
-			// 是否该显示、是否已经播完，交给簿记判断（DEF-06 的复活就在那里拦住）
+			// 是否该显示、是否已经播完，交给簿记判断（「删掉即复活」在那里拦住）
 			bubbles.poll(string(item, "name"), string(item, "text"), think, string(item, "id"), now);
 		}
 	}

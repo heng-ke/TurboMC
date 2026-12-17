@@ -10,16 +10,7 @@ import xyz.turbomc.client.script.runtime.FoldedLog;
 import java.util.Locale;
 import xyz.turbomc.TurboLog;
 
-/**
- * 物品 id 的解析与校验。
- *
- * <p>积木上的物品参数在编辑器里是下拉菜单（扩展的 {@code itemId} 菜单，1.21.11 全部 1505 个物品），
- * 但用户仍可能手填：这里统一收口，允许省略命名空间（{@code iron_ore} = {@code minecraft:iron_ore}）、
- * 忽略大小写与首尾空格。</p>
- *
- * <p><b>两种失败都要留痕</b>：语法不认识、注册表里没有。改动前这两类错误都表现为
- * 「积木永远返回 0 / -1」，没有异常也没有日志，只能靠猜。</p>
- */
+/** 物品 id 解析与校验：允许省略命名空间、忽略大小写与首尾空格；语法错误与注册表缺失均留痕。 */
 final class ItemIds {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
 

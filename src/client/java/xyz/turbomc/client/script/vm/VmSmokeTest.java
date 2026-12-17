@@ -10,15 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/**
- * 冒烟测试：在纯 JVM（不启动客户端）里验证 VM 后端。
- *
- * <p>覆盖链路：资源加载 → VM 实例化 → 扩展注册 → loadProject → greenFlag → step
- * → JS 积木经 {@link ScriptBridge} 调用 Java 动作。</p>
- *
- * <p>仅手动运行：{@code ./gradlew vmSmoke}。tick 传 null 是因为所选动作（debug.log）
- * 不接触 Minecraft 客户端；换成涉及世界的动作时必须传真实实例。</p>
- */
+/** 冒烟测试（纯 JVM）：资源加载→VM 实例化→扩展注册→loadProject→greenFlag→step→JS 经 ScriptBridge 调 Java；仅手动：./gradlew vmSmoke。 */
 public final class VmSmokeTest {
 	private VmSmokeTest() {
 	}
@@ -59,15 +51,8 @@ public final class VmSmokeTest {
 		boolean userOk = vm.userHooked();
 		boolean askOk = vm.askHooked();
 		boolean monitorOk = vm.monitorHooked();
-		// 全量覆盖：扩展侧每个 opcode 都要有「类型登记 + 动作层实现」。
-		//
-		// 这条是全量断言，不依赖手工维护的 id 名单。漏实现时的现象是：积木在面板里正常，
-		// 拖下来也对，点下去没反应——桥记一次 miss 后返回 null，积木看起来「永远是空/假」。
-		// 那种缺口靠夹具端到端跑不出来（要么读世界状态、纯 JVM 必 NPE，要么没人写进夹具），
-		// 所以在这里一次查完，缺哪个就直接打印哪个。
-		//
-		// JSON 那 29 块反过来断言「不许有原生实现」：它们只在 JS 侧求值。谁把 JSON 实现
-		// 加回 Java 侧，桥调用就不再是 0，两个引擎立刻开始分叉（§23）。
+		// 全量覆盖：每个扩展 opcode 都要有类型登记 + 动作层实现，缺了积木会静默返回空/假；
+		// JSON 29 块反过来不许有原生实现（只在 JS 侧求值，见 §23）。
 		Coverage coverage = checkCoverage();
 		boolean coverageOk = coverage.ok();
 		boolean boolOk = vm.booleanNormalizeOk();
@@ -225,20 +210,7 @@ public final class VmSmokeTest {
 		}
 	}
 
-	/**
-	 * 扩展声明的每个 opcode 都要有「类型登记 + 动作层实现」。
-	 *
-	 * <p>基线口径：{@link xyz.turbomc.client.script.sb3.Sb3Mapping#extensionOpcodes()} 是权威清单
-	 * （它与扩展产物的一致性由 `tools/build-mapping-report.js --check` 和启动期
-	 * {@code ExtensionHealth} 两处守着），这里顺着它往实现层查一层。</p>
-	 *
-	 * <p>三类分开判，因为「该由谁实现」不同：</p>
-	 * <ol>
-	 *   <li><b>JSON</b>：只在 JS 侧求值，<b>不许</b>有原生实现——有就说明双实现回来了；</li>
-	 *   <li><b>帽子</b>：由宿主事件派发（{@code ScriptEngine.fire*}），不走 NativeRegistry；</li>
-	 *   <li><b>其余</b>：必须有 {@code Action} 或 {@code Function}，缺了就是「拖得出来、点下去没反应」。</li>
-	 * </ol>
-	 */
+	/** 校验扩展声明的每个 opcode：JSON 只在 JS 侧求值（不许原生实现）、帽子由宿主事件派发、其余必须有 Action/Function 实现。 */
 	private static Coverage checkCoverage() {
 		xyz.turbomc.client.script.block.BlockRegistry.bootstrapOnce();
 		java.util.List<String> problems = new java.util.ArrayList<>();

@@ -22,30 +22,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * 原版 HUD 文字读取：标题 / 副标题 / 动作栏 / Boss 栏 / Tab 页眉页脚。
- *
- * <p>与 {@link WorldQueries} 的分工：那边读「世界与界面状态」，这里读「叠在画面上的那层字」。
- * 两者失败语义不同——世界随时在，HUD 上的字是**播完就没**的，所以这里每个分块都自带
- * 「此刻是否真的在屏幕上」的判定，而不只是「数据存不存在」。</p>
- *
- * <p><b>可见性三层，缺一不可</b>：</p>
- * <ol>
- *   <li>{@code client.options.hudHidden}（F1）：为真时原版 {@code InGameHud.render} 直接跳过
- *       标题、动作栏、Boss 栏、Tab、侧边记分板与聊天；</li>
- *   <li>分块自身条件：标题 {@code title != null && titleRemainTicks > 0}、动作栏
- *       {@code overlayMessage != null && overlayRemaining > 0}；</li>
- *   <li>Tab 列表另有 {@code PlayerListHud.visible}（按住 Tab 或服务端常显）。</li>
- * </ol>
- *
- * <p><b>单点积木给「屏幕上的字」，不是「内存里的字」</b>：不可见时文本返回空串。
- * 这与 {@code 控件 [i] 的 [可用]} 缺省 false 是同一条取舍——宁可让脚本读到空、
- * 由它判「没显示」，也不要读到一串屏幕上根本没有的文字然后据此点错。
- * 需要原始值时读 {@code HUD 快照}，那里是数据原貌加 {@code visible} 标记。</p>
- *
- * <p><b>不覆盖什么</b>：客户端模组自绘的 HUD 没有统一数据源，读不到；资源包私有区字符
- * 拼出的「字符画」能拿到码点但拿不到语义。这两类需要别的机制（拦截文本绘制或 OCR）。</p>
- */
+/** 原版 HUD 文字读取（标题/动作栏/Boss 栏/Tab 页眉页脚）：可见性需同时满足 F1 隐藏、分块状态、Tab visible；不可见时文本返回空串（要原始值读快照）。 */
 public final class HudQueries {
 	/** 标题/动作栏的 tick 换算：原版 20 tick = 1 秒。 */
 	private static final double TICKS_PER_SECOND = 20.0;
@@ -75,7 +52,7 @@ public final class HudQueries {
 		InGameHud hud = client == null ? null : client.inGameHud;
 		InGameHudAccessor access = (InGameHudAccessor) hud;
 
-		// ---- 标题 / 副标题 ----
+		// 标题 / 副标题
 		Text title = access == null ? null : access.turbomc$title();
 		Text subtitle = access == null ? null : access.turbomc$subtitle();
 		int titleTicks = access == null ? 0 : access.turbomc$titleRemainTicks();
@@ -90,7 +67,7 @@ public final class HudQueries {
 		titleObject.addProperty("visible", titleShown);
 		out.add("title", titleObject);
 
-		// ---- 动作栏 ----
+		// 动作栏
 		Text overlay = access == null ? null : access.turbomc$overlayMessage();
 		int overlayTicks = access == null ? 0 : access.turbomc$overlayRemaining();
 		boolean actionbarShown = visible && overlay != null && overlayTicks > 0;
@@ -101,7 +78,7 @@ public final class HudQueries {
 		actionbarObject.addProperty("visible", actionbarShown);
 		out.add("actionbar", actionbarObject);
 
-		// ---- Boss 栏：多条，顺序即屏幕自上而下 ----
+		// Boss 栏：多条，顺序即屏幕自上而下
 		JsonArray bars = new JsonArray();
 		if (visible) {
 			for (ClientBossBar bar : bossBars(hud)) {
@@ -115,7 +92,7 @@ public final class HudQueries {
 		}
 		out.add("bossbars", bars);
 
-		// ---- Tab 页眉页脚：原版是单个 Text，多行靠换行符分段 ----
+		// Tab 页眉页脚：原版是单个 Text，多行靠换行符分段
 		PlayerListHudAccessor list = hud == null ? null : (PlayerListHudAccessor) hud.getPlayerListHud();
 		boolean tabShown = visible && list != null && list.turbomc$visible();
 		JsonObject tabObject = new JsonObject();

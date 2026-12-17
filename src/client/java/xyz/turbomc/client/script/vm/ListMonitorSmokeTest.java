@@ -8,16 +8,7 @@ import xyz.turbomc.client.script.runtime.MonitorStore;
 import xyz.turbomc.client.script.sb3.Sb3Importer;
 import xyz.turbomc.client.script.store.ScriptDefinition;
 
-/**
- * 两件事：列表能被 HUD 读到，以及算术积木的参数名映射正确。
- *
- * <p><b>列表</b>：这套 scratch-vm 把变量与列表统一存在 {@code target.variables} 里、用
- * {@code type} 区分。早先 {@code __tmcGetList} 只遍历旧的 {@code target.lists}，于是
- * HUD 上的「显示列表」永远是空的——列表里其实早有数据。这里跑真实工程把它钉住。</p>
- *
- * <p><b>算术参数</b>：Scratch 的加/减/乘/除/取余用 {@code NUM1/NUM2}，查看器模板用
- * {@code {A}/{B}}；映射漏了这两个，摘要就会显示成 {@code ? × ?}。</p>
- */
+/** 列表监视器与算术参数冒烟：列表与变量统一存于 target.variables（用 type 区分），以及 NUM1/NUM2 → A/B 的参数名映射。 */
 public final class ListMonitorSmokeTest {
 	private static final String FIXTURE = "list-project.json";
 	private static final String LIST_NAME = "数据";

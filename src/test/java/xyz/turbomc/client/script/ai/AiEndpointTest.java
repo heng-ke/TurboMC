@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@link AiService#endpoint} 的单元测试。
  *
  * <p>这个函数决定请求打到哪。它的输入来自配置文件、可被外部编辑，所以「写错了会怎样」
- * 必须明确：要么在发请求之前抛出可读原因，要么根本不接受。真机上区分不了
+ * 必须明确：要么在发请求之前抛出可读原因，要么根本不接受。游戏内区分不了
  * 「地址写错」与「网络不通」——两者都只是「请求失败」。</p>
  */
 class AiEndpointTest {

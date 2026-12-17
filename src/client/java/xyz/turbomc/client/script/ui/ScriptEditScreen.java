@@ -15,14 +15,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/**
- * 脚本树查看器（只读）。
- *
- * <p>脚本的编写与修改由 TurboWarp 完成，游戏内只保留「看一眼」的能力，因此这里没有任何
- * 写操作：不能添加、删除、移动或修改积木。保留的操作只有选中、滚动、折叠与返回。</p>
- *
- * <p>整棵树一次性展开（C 形块内联缩进），行由本类直接绘制，折叠只触发重绘、不重建界面。</p>
- */
+/** 脚本树只读查看器：无任何写操作，仅选中/滚动/折叠/返回；整棵树一次性展开，C 形块内联缩进，折叠只重绘。 */
 public class ScriptEditScreen extends Screen {
 	private static final int LIST_TOP = 42;
 	private static final int ROW_HEIGHT = 14;
@@ -76,7 +69,7 @@ public class ScriptEditScreen extends Screen {
 		).dimensions(left + 360, row, 60, 18).build());
 	}
 
-	// ---- 树构建 ----
+	// 树构建
 
 	private void buildTree() {
 		rows.clear();
@@ -136,7 +129,7 @@ public class ScriptEditScreen extends Screen {
 				&& (node.branchOrNull("SUBSTACK") != null || node.branchOrNull("SUBSTACK2") != null);
 	}
 
-	// ---- 渲染 ----
+	// 渲染
 
 	@Override
 	public void render(DrawContext context, int mouseX, int mouseY, float deltaTicks) {
@@ -187,7 +180,7 @@ public class ScriptEditScreen extends Screen {
 		}
 	}
 
-	// ---- 交互 ----
+	// 交互
 
 	@Override
 	public boolean mouseClicked(Click click, boolean doubled) {

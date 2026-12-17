@@ -9,23 +9,7 @@ import java.util.List;
 import java.util.function.IntSupplier;
 import xyz.turbomc.TurboLog;
 
-/**
- * 聊天发送队列。
- *
- * <p>存在的理由有两个，都不在「立刻发」这一侧：</p>
- * <ol>
- *   <li><b>超长文本要分段</b>：单条上限 256 字符 / 768 字节，模型回复常常超。切开的段落
- *       必须拉开间隔发，连着两条会被服务端当成刷屏。</li>
- *   <li><b>同一帧的多次调用要排队</b>：改成只放行一条的话，连调两次 `在聊天栏说`
- *       的第二条会无声消失。</li>
- * </ol>
- *
- * <p>间隔由配置决定（默认 3 tick = 150 ms，约 6.7 条/秒）。原版 1.19+ 的
- * {@code ChatSpamTracker} 阈值是每秒 20 条，每 tick 一条正好贴着上限，所以默认不取 1。</p>
- *
- * <p><b>线程</b>：只在客户端主线程使用——入队来自脚本执行（VM 的 tick），出队来自
- * {@code ScriptEngine.tick}，两者同线程，因此不做同步。</p>
- */
+/** 聊天发送队列：分段按配置间隔发送，同帧多次调用排队；只在客户端主线程访问，无需同步。 */
 public final class ChatQueue {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/script");
 

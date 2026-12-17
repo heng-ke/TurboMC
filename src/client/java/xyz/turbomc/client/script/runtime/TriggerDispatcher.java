@@ -14,16 +14,7 @@ import xyz.turbomc.client.script.action.InputKeys;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * 事件源分发器：把每 tick 可检测的触发条件转成引擎事件。
- *
- * <p>按键用边沿检测（上一 tick 未按下 → 本 tick 按下）；受伤用血量下降判断。
- * 聊天事件由 {@code TurboMCClient} 直接注册回调，不经过本类。</p>
- *
- * <p>界面打开、或引擎没在跑时，只更新边沿与血量基线、不派发：否则关掉界面那一下会把
- * 仍按着的键当成「新按下」，死亡那一 tick 会把「受伤 + 死亡」叠在一起，
- * 引擎停着还会往一个不再推进的 VM 里塞线程。</p>
- */
+/** 每 tick 可检测触发条件的事件分发：按键边沿检测、受伤按血量下降；界面打开或引擎未运行时只更新基线不派发。 */
 public final class TriggerDispatcher {
 	private final Map<String, Boolean> keyStates = new HashMap<>();
 	/** 上一 tick 的界面实例，用于「打开界面」的边沿判定。 */

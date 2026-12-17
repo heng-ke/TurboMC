@@ -10,15 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * {@link ScratchCast} 的单元测试。
- *
- * <p>Scratch 的弱类型转换规则很反直觉：非数字字符串转数字得 0 而不是报错、
- * {@code " false "} 是<b>真</b>、数字转字符串按 ECMAScript 的规则（整数不带小数点）。
- * 这些规则是脚本作者依赖的语义，改错一条就会让一批脚本行为漂移，而且不会有任何报错。</p>
- *
- * <p>这里逐条对齐上游 {@code src/util/cast.js}。</p>
- */
+/** ScratchCast 单测：逐条对齐上游 cast.js（非数字转 0、toBoolean 不 trim、ECMAScript 数字格式化）。 */
 class ScratchCastTest {
 
 	@Test

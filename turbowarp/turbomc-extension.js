@@ -4293,7 +4293,7 @@ const BLOCK_TABLE = [
 			};
 		}
 
-		// ---- 浏览器占位实现：只打印，不做任何事；游戏内会被整体替换 ----
+		// 浏览器占位实现：只打印，不做任何事；游戏内会被整体替换
 		whenDamaged() { return true; }
 		whenDeath() { return true; }
 		whenScreenOpen() { return true; }
@@ -4418,23 +4418,7 @@ const BLOCK_TABLE = [
 		}
 	}
 
-/*
- * JSON 积木的唯一实现（浏览器编辑器与游戏内 Rhino 共用同一份源码）。
- *
- * <p><b>为什么是 ES5</b>：这份文件有两个宿主——TurboWarp 浏览器（V8，什么语法都吃）
- * 与内嵌 Rhino 1.7.15（{@code optimizationLevel=-1} 纯解释执行）。Rhino 1.7.15 不支持
- * {@code class}，{@code const} 在同一函数内重复声明还会直接报错，所以这里只写 ES5：
- * 浏览器跑 ES5 没有任何问题，反过来 Rhino 跑 ES6 会直接起不来。</p>
- *
- * <p><b>为什么不再有 Java 副本</b>：reporter 在 Scratch 里是同步求值，浏览器不可能为了一次读数
- * 去等 RPC，所以这批纯计算积木只能在 JS 里实现；两处各写一份就是两份实现、两份维护。
- * 现在只保留这一份：编辑器直接调用，游戏内由 vm-bootstrap 装到扩展对象上。
- * 与 Java 的历史基线仍可用 tools/json-parity-cases.json 逐条核对（{@code build/json-parity-java.json}
- * 是迁移前生成的 golden，用来证明改写没有改变行为）。</p>
- *
- * <p>由 tools/build-extension.js 拼进编辑器产物，并原样复制为运行时副本
- * {@code assets/turbomc/vm/json-core.es5.js}。</p>
- */
+/* JSON 积木唯一实现（浏览器编辑器与游戏内 Rhino 共用）：必须 ES5（Rhino 1.7.15 不支持 class/const 重复声明）；由 build-extension 拼进编辑器产物并复制为 json-core.es5.js。 */
 function createJsonLite() {
 	'use strict';
 
@@ -4460,7 +4444,7 @@ function createJsonLite() {
 		return value < 0 ? Math.ceil(value) : Math.floor(value);
 	}
 
-	// ---- Scratch 值转换（对齐 ScratchCast） ----
+	// Scratch 值转换（对齐 ScratchCast）
 
 	function toStr(value) {
 		if (value === null || value === undefined) {
@@ -4540,7 +4524,7 @@ function createJsonLite() {
 		return diff < 0 ? -1 : (diff > 0 ? 1 : 0);
 	}
 
-	// ---- 严格 JSON 解析（逐条对齐原 JsonText.Parser 的行为） ----
+	// 严格 JSON 解析（逐条对齐原 JsonText.Parser 的行为）
 	//
 	// 不用 JSON.parse 的原因只有一个：错误信息要逐字一致。
 	// 「是不是合法 JSON」这块积木的返回值是给人看的，报错文案必须固定。
@@ -4948,7 +4932,7 @@ function createJsonLite() {
 		return parsed.ok && Array.isArray(parsed.value) ? parsed.value : null;
 	}
 
-	// ---- 积木实现 ----
+	// 积木实现
 
 	var BLOCKS = {};
 
@@ -5499,16 +5483,7 @@ function createJsonLite() {
 	};
 }
 
-	/*
-	 * 纯计算积木（JSON 一族）的本地入口：构建期为这 27 块生成直调，
-	 * 运行期完全不经过 __tmc，因此与「是否已连接游戏」无关。
-	 *
-	 * <p>这些积木不进 __tmc：__tmc 的第一句就是「未连接 → 返回 fallback」，共用入口会让
-	 * 「导入扩展后、连接游戏前」的 JSON 全部变成占位假值（长度恒 0、取键恒空串、
-	 * 新建数组得到 {}）。因此它们必须在连接判断之外执行。</p>
-	 *
-	 * <p>查表只做一次：createJsonLite() 每次调用都会重建整张积木表，热路径上不能重复付这个代价。</p>
-	 */
+	/* JSON 纯计算积木的本地入口：构建期为 27 块生成直调，不进 __tmc（避免未连接时被短路成占位假值）；查表只做一次。 */
 	let __tmcJsonBlocks = null;
 	function __tmcJson(opcode, argv, isBoolean) {
 		if (!__tmcJsonBlocks) {
@@ -5527,15 +5502,7 @@ function createJsonLite() {
 		}
 	}
 
-/*
- * 远程调试的「画面」：浏览器原生屏幕/窗口捕获，覆盖在 TurboWarp 舞台上方。
- *
- * 为什么不用游戏端推流（FBO → JPEG → WebSocket）：同机开发时游戏窗口就在旁边，
- * 推流是把眼前的东西搬进浏览器，却要付掉帧、带宽与一整套 1.21.11 渲染 API 的风险。
- * `getDisplayMedia` 由系统合成器直接交给浏览器，游戏端零代码、零带宽（原方案见 ARCHITECTURE.md §7.8）。
- *
- * 由 tools/build-extension.js 拼进编辑器产物；运行时副本（游戏内）不包含本文件。
- */
+/* 远程调试画面：浏览器原生屏幕/窗口捕获（getDisplayMedia）覆盖在舞台上方，避免游戏端推流；由 build-extension 拼进编辑器产物。 */
 function createStageView(Scratch) {
 	'use strict';
 
@@ -5584,7 +5551,7 @@ function createStageView(Scratch) {
 		}
 	}
 
-	// ---- 舞台定位 ----
+	// 舞台定位
 	// 与探针同一套：优先 runtime.renderer.canvas，拿不到再退回「页面最大画布」。
 	// 实测自建站与官方站都能拿到真实 DOM（renderer 不在 worker 里）。
 
@@ -5701,7 +5668,7 @@ function createStageView(Scratch) {
 		}
 	}
 
-	// ---- 捕获 ----
+	// 捕获
 
 	function describeError(error) {
 		if (!error) {
@@ -5800,18 +5767,7 @@ function createStageView(Scratch) {
 		state.source = null;
 	}
 
-	/**
-	 * 显示一帧远程画面。
-	 *
-	 * <p>收到的是一段裸 JPEG（没有帧头），所以尺寸、内容全由图片自己决定，
-	 * 这里只负责把它贴到舞台上——用与本地捕获相同的 `object-fit: contain`，
-	 * 两条路切换时观感不会跳变。</p>
-	 *
-	 * <p>换帧顺序刻意是「先解码、后替换」：直接改 `src` 会在解码完成前保留旧内容
-	 * 或闪空白；连续推流时这种闪烁比画质更刺眼。</p>
-	 *
-	 * @param {ArrayBuffer} buffer 裸 JPEG 字节
-	 */
+	/** 显示一帧裸 JPEG：按 object-fit: contain 贴到舞台，与本地捕获观感一致；先解码后替换避免闪烁。 */
 	async function showFrame(buffer) {
 		if (!buffer || !buffer.byteLength) {
 			return {ok: false, error: '空帧'};
@@ -5905,20 +5861,7 @@ function createStageView(Scratch) {
 	};
 }
 
-/*
- * TurboMC 远程开发桥 —— 浏览器端实现。
- *
- * 本文件由 tools/build-extension.js 拼进编辑器产物（与积木声明同处一个 IIFE 内），
- * 不在游戏内运行，也不进入运行时副本。
- *
- * 职责：
- *   1. 连接面板：地址 / 端口 / 连接 / 断开 / 自动重连
- *   2. __tmc：所有积木的统一入口（未连接时执行 fallback，连接后走 RPC 或快照）
- *   3. 快照缓存与 tick 时钟：wait 与 poll 都由快照驱动（见 ARCHITECTURE.md §7.3）
- *   4. 帽子派发：按服务端下发的 hats 表，实现三种通用匹配器（ARCHITECTURE.md §7.5）
- *
- * 只做这三件事之外的事都是错的方向——积木语义留在 Java，这里不做第二份判断。
- */
+/* TurboMC 远程开发桥浏览器端：连接面板、__tmc 统一入口、快照缓存/tick 时钟、帽子派发；由 build-extension 拼进编辑器产物，积木语义留在 Java。 */
 function installRemote(Scratch, ext, meta) {
 	'use strict';
 
@@ -6015,7 +5958,7 @@ function installRemote(Scratch, ext, meta) {
 	 */
 	S.expanded = !S.config.key;
 
-	// ---- 配置 ----
+	// 配置
 
 	function loadConfig() {
 		const fallback = {
@@ -6061,7 +6004,7 @@ function installRemote(Scratch, ext, meta) {
 		}
 	}
 
-	// ---- 控制会话（mode=control） ----
+	// 控制会话（mode=control）
 
 	/**
 	 * 拼连接地址。
@@ -6615,7 +6558,7 @@ function installRemote(Scratch, ext, meta) {
 		}, 'number'));
 	}
 
-	// ---- 面板 ----
+	// 面板
 
 	function ensurePanel() {
 		if (S.panel) {
@@ -6708,16 +6651,7 @@ function installRemote(Scratch, ext, meta) {
 		return root;
 	}
 
-	/**
-	 * 让面板可拖动。
-	 *
-	 * <p>面板固定 304px 宽、压在编辑器左下角，遮住积木区时没有任何办法挪开——这是
-	 * 「远程调试按下去就挡住工作区」的直接原因。改成拖标题栏移动，位置记进 localStorage，
-	 * 下次打开还在原处；双击标题栏回到默认位置。</p>
-	 *
-	 * <p>用 Pointer Events：鼠标 / 触屏 / 触控笔一套逻辑，不需要分别监听 mouse 与 touch。
-	 * 坐标一律钳在视口内——标题栏是唯一的抓手，它跑到屏幕外就等于面板丢了。</p>
-	 */
+	/** 面板可拖动：拖标题栏移动并记入 localStorage，双击回默认位置；Pointer Events 统一鼠标/触屏，坐标钳在视口内。 */
 	function makeDraggable(root, head) {
 		head.style.cursor = 'move';
 		head.style.userSelect = 'none';
@@ -7157,7 +7091,7 @@ function installRemote(Scratch, ext, meta) {
 		}
 	}
 
-	// ---- 连接 ----
+	// 连接
 
 	function connect() {
 		disconnect(false);
@@ -7258,17 +7192,9 @@ function installRemote(Scratch, ext, meta) {
 		refreshStatus();
 	}
 
-	// ---- 停止链路 ----
+	// 停止链路
 
-	/**
-	 * 订阅 VM 的「停止全部」。
-	 *
-	 * <p>点红方块后，线程在浏览器侧清空；但游戏侧按住的键、寻路会话、待发聊天没人收，
-	 * 人物会继续往前走。必须主动通知服务端收手（ARCHITECTURE.md §7.1）。</p>
-	 *
-	 * <p>绿旗启动前 VM 自己也会 `stopAll`，这里同样上送——语义上没错：上一次运行的
-	 * 动作不该留到新一次运行里。</p>
-	 */
+	/** 订阅 VM 停止全部并通知服务端收手（清按键/寻路/待发聊天）；绿旗前的 stopAll 同样上送。 */
 	function hookStopAll() {
 		const runtime = Scratch.vm && Scratch.vm.runtime;
 		if (!runtime || typeof runtime.on !== 'function' || runtime.__tmcStopHooked) {
@@ -7302,7 +7228,7 @@ function installRemote(Scratch, ext, meta) {
 		}, RECONNECT_MS);
 	}
 
-	// ---- 画面 ----
+	// 画面
 
 	/**
 	 * 发一条推流控制消息。
@@ -7387,7 +7313,7 @@ function installRemote(Scratch, ext, meta) {
 		});
 	}
 
-	// ---- 消息 ----
+	// 消息
 
 	function handleMessage(message) {
 		// 任何一帧服务端消息都是活性证据：只认 snap 会把 control（降频快照）
@@ -7585,7 +7511,7 @@ function installRemote(Scratch, ext, meta) {
 		S.pending.clear();
 	}
 
-	// ---- 帽子派发 ----
+	// 帽子派发
 
 	/** 帽子字段名 → 事件里的数据字段。名字不同，必须显式映射，不能靠大小写猜。 */
 	const FIELD_SOURCE = {SCREEN: 'screen', KEY_OPTION: 'key', MATCH: 'text'};
@@ -7626,19 +7552,7 @@ function installRemote(Scratch, ext, meta) {
 		return fields;
 	}
 
-	/**
-	 * 按字段匹配启动帽子。
-	 *
-	 * <p><b>为什么不直接用 {@code runtime.startHats}</b>：它会先 {@code stepThread} 再
-	 * {@code goToNextBlock}，而第一步就把帽子块当作普通积木执行了一次。扩展帽子没有实现体，
-	 * 返回 {@code undefined}，于是走 {@code n || retireThread(t)} 分支——线程当场退役。
-	 * 症状是「帽子亮了，后面的积木一块都不跑」，而且内置键帽（{@code event_whenkeypressed}
-	 * 是 edge-activated）不受影响，更加让人以为是自己的脚本写错了。</p>
-	 *
-	 * <p>所以这里自己遍历顶层块、匹配字段、{@code _pushThread} 之后立刻
-	 * {@code goToNextBlock()}，让线程第一步就落在帽子的下一块上。与游戏内
-	 * {@code __tmcStartHatField} 同一套做法。</p>
-	 */
+	/** 按字段匹配启动帽子：自建遍历并跳过帽子块本身（runtime.startHats 会把无实现体的扩展帽子当普通积木执行而退役线程）。 */
 	function pushHatsMatching(runtime, opcode, fields) {
 		const started = [];
 		let matched = 0;
@@ -7706,16 +7620,7 @@ function installRemote(Scratch, ext, meta) {
 		return null;
 	}
 
-	/**
-	 * 起一个帽子线程，**直接把栈顶放在帽子的下一块**。
-	 *
-	 * <p>踩过两次的坑：用 {@code runtime.startHats} 或在帽子块上 {@code _pushThread}
-	 * 再 {@code goToNextBlock}，这份 VM 里都会先把帽子当普通积木执行一次。扩展帽子没有实现体，
-	 * 返回 {@code undefined}，于是 {@code retireThread}——现象是「帽子高亮了，后面的积木不动」。</p>
-	 *
-	 * <p>所以这里绕过帽子本身：找到它的 {@code next}，从那一块起线程。空帽子（只有帽子、
-	 * 下面没有积木）本来就没有可执行的东西，直接跳过。</p>
-	 */
+	/** 从帽子的 next 块直接起线程（绕过帽子块，避免被当普通积木执行而 retireThread）；空帽子跳过。 */
 	function pushHatThread(runtime, target, blockId, out, chatText) {
 		const nextId = nextBlockId(target, blockId);
 		if (!nextId) {
@@ -7792,14 +7697,7 @@ function installRemote(Scratch, ext, meta) {
 			+ ' · 当前线程 ' + (Array.isArray(runtime.threads) ? runtime.threads.length : '?'));
 	}
 
-	/**
-	 * 读输入槽的字面量：读不出（接了变量/表达式）返回 {@code null}，空槽返回空串。
-	 *
-	 * <p><b>这是踩过的坑</b>：sb3 的字面量是嵌套形态 {@code [1, [10, "文字"]]}，
-	 * 只看 {@code input[1]} 是不是字符串，会把**所有字面量都判成"读不出来"**，
-	 * 于是关键词过滤形同虚设——「当聊天包含 你好」在任何一条聊天上都会触发。
-	 * 这里的三种形态与游戏内 {@code __tmcReadInput} 一一对应。</p>
-	 */
+	/** 读输入槽字面量：读不出返回 null，空槽返回空串；兼顾嵌套 [1,[10,"文字"]] 等形态，读法与游戏内 __tmcReadInput 一致。 */
 	function readInput(blocks, block, name) {
 		const direct = fieldText(block, name);
 		if (direct !== null) {
@@ -7932,7 +7830,7 @@ function installRemote(Scratch, ext, meta) {
 		return false;
 	}
 
-	// ---- 积木入口 ----
+	// 积木入口
 
 	/**
 	 * 快照读数表：由 tools/build-extension.js 从 blocks.data.js 的 read 声明生成，勿手改。
@@ -8383,14 +8281,7 @@ function installRemote(Scratch, ext, meta) {
 		return text.indexOf(':') >= 0 ? text : 'minecraft:' + text;
 	}
 
-	/**
-	 * 「[范围] 中名为 X 的槽位 / 数量」的浏览器侧投影。
-	 *
-	 * <p>背包读 {@code s.inv}、界面读 {@code s.ui.items}——两套槽位号本来就不通用，
-	 * 与游戏内 {@code ContainerActions.namedScan} 的两个分支一一对应。名称比较与
-	 * {@code ItemNames.matches} 同一套：去首尾空白后精确相等；条件为空一律查不到，
-	 * 因为空名会命中所有未命名物品，当成「没填」比当成「匹配全部」安全。</p>
-	 */
+	/** 「范围中名为 X 的槽位/数量」浏览器投影：背包读 s.inv、界面读 s.ui.items；名称去空白后精确相等，空条件查不到。 */
 	function namedScan(s, a, firstSlot) {
 		const range = (a && a[0]) === 'screen' ? 'screen' : 'backpack';
 		const raw = a && a[1];
@@ -8425,14 +8316,7 @@ function installRemote(Scratch, ext, meta) {
 		return undefined;
 	}
 
-	/**
-	 * 所有积木的统一入口。
-	 *
-	 * @param {string} opcode 完整 opcode（{@code turbomc_xxx}）
-	 * @param {Array} argv 有序参数
-	 * @param {string} kind command / reporter / boolean
-	 * @param {Function} fallback 未连接时的占位行为（原来的预览）
-	 */
+	/** 所有积木的统一入口：opcode 为完整 turbomc_xxx，argv 有序参数，kind 为 command/reporter/boolean，未连接时执行 fallback。 */
 	ext.__tmc = function (opcode, argv, kind, fallback, util) {
 		// 读写当前 VM 列表的两块：碰的是浏览器自己的列表对象，与连接状态无关。
 		//
@@ -8478,15 +8362,7 @@ function installRemote(Scratch, ext, meta) {
 		return callRemote(opcode, argv);
 	};
 
-	/**
-	 * 「查询落变量」类积木：先取值，再写入 VM 变量。
-	 *
-	 * <p>写变量必须在 JS 层：变量存在浏览器 VM 的 target 里，游戏侧宿主根本碰不到。
-	 * 所以这类积木不走 {@code __tmc} 的返回值通道，而是拿到值（远程为 Promise）后自己写。</p>
-	 *
-	 * <p><b>只写已存在的变量</b>：与「把列表设为数组」一致，找不到同名变量直接放弃，
-	 * 不自动创建——变量名打错时静默多出一个变量，比查不到更难排查。</p>
-	 */
+	/** 「查询落变量」类积木：先取值再写入 VM 变量（变量在浏览器 target 里），只写已存在的变量，找不到不自动创建。 */
 	ext.__tmcIntoVar = function (opcode, argv, varName, util) {
 		if (!S.connected) {
 			return undefined;
@@ -8556,16 +8432,7 @@ function installRemote(Scratch, ext, meta) {
 		return null;
 	}
 
-	/**
-	 * 用 JSON 数组覆盖列表。
-	 *
-	 * <p>列表项只能是标量：对象/数组转成 JSON 文本、{@code null} 变空串。不这么转，
-	 * 塞进去的对象只会变成 {@code [object Object]}，一进一出结构就没了。</p>
-	 *
-	 * <p>读写两块（{@code jsonVmGetList} / {@code jsonVmSetList}）都在本地做：它们操作的是
-	 * 当前 VM 自己的列表，发到对面写没有意义。所以游戏内与浏览器走同一条路径，
-	 * 转换规则只此一份（见 {@code json-lite.js}）。</p>
-	 */
+	/** 用 JSON 数组覆盖列表：列表项只留标量（对象/数组转 JSON 文本，null 变空串）；jsonVmGetList/SetJsonList 在本地执行，与 json-lite 共用转换规则。 */
 	function writeVmList(name, json) {
 		const found = findVmList(name);
 		if (!found) {

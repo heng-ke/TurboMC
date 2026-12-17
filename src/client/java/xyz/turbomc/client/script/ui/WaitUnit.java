@@ -5,20 +5,7 @@ import xyz.turbomc.client.config.TurboMCConfig;
 
 import java.math.BigDecimal;
 
-/**
- * 等待时长的显示单位换算：内部一律存 tick，显示时可按配置换算成秒。
- *
- * <p>脚本里 {@code control.wait} 的 {@code TICKS} 是 tick 数（Scratch 的「等待 1 秒」导入后是 20）。
- * 直接显示 {@code 20 tick} 会让照着 Scratch 写脚本的人以为换算错了，所以默认按秒显示。</p>
- *
- * <p>单位由配置项 {@code waitInSeconds} 决定，入口在模组菜单的「脚本引擎」分类
- * （「等待积木按秒显示」）。{@link TurboMCConfig#get()} 返回的是活实例，开关改完
- * 立即影响后续绘制，不需要重启。</p>
- *
- * <p><b>换算用 {@link BigDecimal} 而不是 {@code double}</b>：除以 20 在十进制下总是有限小数
- * （20 = 2² × 5），所以「tick → 秒」可以做到完全无损，不会出现
- * {@code 0.05 × 20 = 1.0000000000000002} 这类尾巴。</p>
- */
+/** 等待时长显示换算：内部存 tick，按配置 waitInSeconds 决定显示秒或 tick（默认秒，热改立即生效）；用 BigDecimal 保证除以 20 无损。 */
 public final class WaitUnit {
 	/** 20 tick = 1 秒，Minecraft 的固定换算，不随服务器 TPS 变化。 */
 	private static final BigDecimal TICKS_PER_SECOND = BigDecimal.valueOf(20);

@@ -1,12 +1,4 @@
-/*
- * 远程调试的「画面」：浏览器原生屏幕/窗口捕获，覆盖在 TurboWarp 舞台上方。
- *
- * 为什么不用游戏端推流（FBO → JPEG → WebSocket）：同机开发时游戏窗口就在旁边，
- * 推流是把眼前的东西搬进浏览器，却要付掉帧、带宽与一整套 1.21.11 渲染 API 的风险。
- * `getDisplayMedia` 由系统合成器直接交给浏览器，游戏端零代码、零带宽（原方案见 ARCHITECTURE.md §7.8）。
- *
- * 由 tools/build-extension.js 拼进编辑器产物；运行时副本（游戏内）不包含本文件。
- */
+/* 远程调试画面：浏览器原生屏幕/窗口捕获（getDisplayMedia）覆盖在舞台上方，避免游戏端推流；由 build-extension 拼进编辑器产物。 */
 function createStageView(Scratch) {
 	'use strict';
 
@@ -55,7 +47,7 @@ function createStageView(Scratch) {
 		}
 	}
 
-	// ---- 舞台定位 ----
+	// 舞台定位
 	// 与探针同一套：优先 runtime.renderer.canvas，拿不到再退回「页面最大画布」。
 	// 实测自建站与官方站都能拿到真实 DOM（renderer 不在 worker 里）。
 
@@ -172,7 +164,7 @@ function createStageView(Scratch) {
 		}
 	}
 
-	// ---- 捕获 ----
+	// 捕获
 
 	function describeError(error) {
 		if (!error) {
@@ -271,18 +263,7 @@ function createStageView(Scratch) {
 		state.source = null;
 	}
 
-	/**
-	 * 显示一帧远程画面。
-	 *
-	 * <p>收到的是一段裸 JPEG（没有帧头），所以尺寸、内容全由图片自己决定，
-	 * 这里只负责把它贴到舞台上——用与本地捕获相同的 `object-fit: contain`，
-	 * 两条路切换时观感不会跳变。</p>
-	 *
-	 * <p>换帧顺序刻意是「先解码、后替换」：直接改 `src` 会在解码完成前保留旧内容
-	 * 或闪空白；连续推流时这种闪烁比画质更刺眼。</p>
-	 *
-	 * @param {ArrayBuffer} buffer 裸 JPEG 字节
-	 */
+	/** 显示一帧裸 JPEG：按 object-fit: contain 贴到舞台，与本地捕获观感一致；先解码后替换避免闪烁。 */
 	async function showFrame(buffer) {
 		if (!buffer || !buffer.byteLength) {
 			return {ok: false, error: '空帧'};

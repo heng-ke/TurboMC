@@ -29,22 +29,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import xyz.turbomc.TurboLog;
 
-/**
- * 大模型请求与会话管理。
- *
- * <p><b>为什么网络只能在 Java 侧</b>：游戏内跑的是 Rhino 里的 scratch-vm，没有
- * {@code fetch} / {@code XMLHttpRequest}，也没有 {@code Worker}——混合 TurboWarp 扩展时
- * 已经验证过，扩展加载器的第一句 {@code new Worker} 就会 {@code ReferenceError}。
- * 顺带的好处是 API Key 留在本地配置文件，导出给别人玩的 sb3 里不会带出密钥。</p>
- *
- * <p><b>响应式而不是阻塞</b>：{@code HttpClient.sendAsync} 提交后立刻返回，脚本线程由
- * {@code ScriptContext.requestWaitUntil} 挂起，每帧 {@code ScriptBridge.poll} 查一次
- * {@link #isDone(String)}。主线程上没有 {@code get} / {@code join}，单帧预算不受影响。</p>
- *
- * <p>本类刻意不引用任何 Minecraft 类型，也不引用 {@code TurboMCConfig}：配置由调用方
- * 通过 {@link #settingsProvider} 注入。这样纯 JVM 冒烟测试可以直接给它一份假配置，
- * 打本地桩，不必启动客户端。</p>
- */
+/** 大模型请求与会话管理：网络在 Java 侧异步提交（Rhino 无 fetch/Worker，密钥不进 sb3），脚本线程由 requestWaitUntil+poll 挂起；不引用 Minecraft 类型，配置经 provider 注入以便纯 JVM 测试。 */
 public final class AiService {
 	private static final Logger LOG = LoggerFactory.getLogger("turbomc/ai");
 	private static final AiService INSTANCE = new AiService();
@@ -67,18 +52,7 @@ public final class AiService {
 	/** 并发上限的硬顶：配置里再大也按这个算，避免脚本写错时开出几十个线程。 */
 	private static final int MAX_CONCURRENT_LIMIT = 16;
 
-	/**
-	 * 一次请求的配置快照。
-	 *
-	 * @param baseUrl     不含 {@code /chat/completions}；宿主自己拼（填全了也认）
-	 * @param apiKey      可为空（本地 Ollama / LM Studio 通常不需要）
-	 * @param model       模型名，空则视为未配置
-	 * @param temperature 采样温度
-	 * @param maxTokens   回复长度上限
-	 * @param timeoutMs   HTTP 超时；脚本侧等待上限由它换算
-	 * @param historyTurns 带多少轮历史；{@code <= 0} 表示不带
-	 * @param maxConcurrent 全局并发上限
-	 */
+	/** 单次请求配置快照：baseUrl 不含 /chat/completions，apiKey 可为空，model 空视为未配置；historyTurns <= 0 不带历史。 */
 	public record Settings(String baseUrl, String apiKey, String model, double temperature,
 						   int maxTokens, int timeoutMs, int historyTurns, int maxConcurrent) {
 
@@ -121,29 +95,13 @@ public final class AiService {
 		IDLE, WAITING, OK, FAILED
 	}
 
-	/**
-	 * 会话的只读展示状态。
-	 *
-	 * <p>{@code prompt} / {@code reply} / {@code error} 都是**截断后**的文本：这份数据会直接
-	 * 画到 HUD 和面板上，长度不设上限只会把屏幕撑爆。要完整内容请读日志。</p>
-	 *
-	 * @param pendingMs 仅 {@code WAITING} 时有意义：从提交到现在过了多久，用于「卡住了吗」的判断
-	 * @param costMs    最近一次请求的往返耗时
-	 * @param updatedAt 最近一次有结论的时刻；{@code 0} 表示还没结论
-	 */
+	/** 会话只读展示状态：prompt/reply/error 均为截断后文本（完整内容看日志）；pendingMs 仅 WAITING 有效，costMs 为最近往返耗时。 */
 	public record SessionStatus(String name, Phase phase, int historyTurns, boolean hasSystem,
 								long pendingMs, long costMs, String prompt, String reply,
 								String error, long updatedAt) {
 	}
 
-	/**
-	 * 全量快照，供 HUD 与运行面板读取。
-	 *
-	 * @param configured 是否配好了 {@code baseUrl} + {@code model}
-	 * @param attempted  是否调用过请求；用来区分「从没用过」和「用了但没配」
-	 * @param model      当前模型名；未配置时为空串，供面板显示
-	 * @param inFlight   在途请求数
-	 */
+	/** 全量只读快照：configured 表示 baseUrl+model 已配，attempted 区分从没用过与用了但没配；model 未配置为空串。 */
 	public record Snapshot(boolean configured, boolean attempted, String model, int inFlight,
 						   int maxConcurrent, List<SessionStatus> sessions) {
 	}
@@ -157,8 +115,8 @@ public final class AiService {
 		/** 只存 user / assistant，system 单独存，不参与裁剪。 */
 		final Deque<Message> history = new ArrayDeque<>();
 
-		// ---- 对外可观测状态（HUD / 面板用），只影响展示，不参与请求逻辑 ----
-		/** 本轮请求提交时刻；{@code 0} 表示没有在途请求。 */
+		// 对外可观测状态（HUD / 面板用），只影响展示，不参与请求逻辑
+		/** 本次请求提交时刻；{@code 0} 表示没有在途请求。 */
 		long pendingSince;
 		/** 最近一次请求从提交到有结论的耗时。 */
 		long lastCostMs;
@@ -174,16 +132,7 @@ public final class AiService {
 	/** key 为请求 id；完成或取消后移除。{@link #isDone(String)} 就是查这里。 */
 	private final Map<String, CompletableFuture<HttpResponse<InputStream>>> inFlight = new ConcurrentHashMap<>();
 
-	/**
-	 * 会话状态版本：{@link #replies()} 的内容每变一次就自增，只增不减。
-	 *
-	 * <p>唯一用途是给快照当「变了才重建」的判据——{@code SnapshotPublisher} 每 tick 都要
-	 * 一份 ai 回复表，而它绝大多数帧不变。</p>
-	 *
-	 * <p><b>维护约束</b>：任何改写 {@code session.last} 的地方都必须调 {@link #touch()}，
-	 * 否则快照会停在旧值。目前只有 {@code ask / complete / reset / system / cancelAll /
-	 * invalidate} 六处，改动那几个方法时别漏。</p>
-	 */
+	/** 会话状态版本（只增不减）：用于快照「变了才重建」；任何改写 session.last 的地方都必须调 {@link #touch()}。 */
 	private final AtomicLong stateVersion = new AtomicLong();
 
 	private volatile Supplier<Settings> settingsProvider = () -> Settings.DISABLED;
@@ -195,7 +144,7 @@ public final class AiService {
 	 * 当前 client 的线程池大小与连接超时，用于判断配置变了要不要重建。
 	 *
 	 * <p>必须在锁外读（快速路径），所以要和 {@code http} 一起 {@code volatile}：
-	 * 否则一个线程看到新 client、另一个看到旧参数，双重检查就失效了（B14）。</p>
+	 * 否则一个线程看到新 client、另一个看到旧参数，双重检查就失效了。</p>
 	 */
 	private volatile int poolSize;
 	private volatile int connectTimeoutMs;
@@ -224,22 +173,7 @@ public final class AiService {
 		this.settingsProvider = provider == null ? () -> Settings.DISABLED : provider;
 	}
 
-	/**
-	 * 提交一次请求。
-	 *
-	 * <p><b>只允许在客户端主线程调用</b>（也就是构造本类的那条线程）。原因：「并发上限」
-	 * 读的是全局 {@code inFlight.size()}，而检查与 {@code inFlight.put} 之间隔着请求构造
-	 * 与 {@code sendAsync}，不是原子操作；它现在成立，靠的是唯一的生产调用点
-	 * {@code AiActions.ask} 在 {@code vm.tick} 里同步执行、两次调用天然串行。</p>
-	 *
-	 * <p><b>刻意不加锁</b>：lock 方案要在「未配置 / 会话忙 / 并发满 / 构造失败 / 提交失败」
-	 * 五个返回分支上各释放一次占位，漏一个就是「AI 永久报并发已满」——那比现在这个
-	 * 不可达的竞态更难查。改为在入口做一次便宜的线程自检：将来若有人从 AI 回调或网络线程
-	 * 调进来，日志会先露头。</p>
-	 *
-	 * @return 请求 id，供脚本侧 {@code requestWaitUntil("ai:" + id)} 挂起；<b>失败返回 null</b>
-	 *         （未配置、会话忙、并发满、文本为空）
-	 */
+	/** 提交一次请求：仅允许客户端主线程调用（并发上限检查与 put 非原子，靠同步 vm.tick 串行保证）；刻意不加锁，入口做线程自检。返回请求 id，失败返回 null。 */
 	public String ask(String sessionKey, String text) {
 		if (Thread.currentThread() != ownerThread && warnedOffThread.compareAndSet(false, true)) {
 			LOG.warn(TurboLog.TAG + "[ai] ask() 被非主线程调用（{}）：并发上限的「检查 + 占位」不是原子操作，"
@@ -445,14 +379,7 @@ public final class AiService {
 		return Math.max(40, timeout / 50 + 40);
 	}
 
-	/**
-	 * 只读快照：HUD 与运行面板靠它回答「触发了没有、回没回、为什么没回」。
-	 *
-	 * <p><b>刻意无锁聚合</b>：调用方是渲染线程（每帧一次），这里逐会话加锁只保护单条记录的
-	 * 拷贝，不会与 HTTP 回调线程形成长临界区。会话数量是个位数，代价可忽略。</p>
-	 *
-	 * <p>文本一律截断：这份数据直接画到屏幕上，完整内容留给日志。</p>
-	 */
+	/** 只读快照聚合（HUD/面板用）：逐会话短锁拷单条记录，不在渲染线程形成长临界区；文本一律截断。 */
 	public Snapshot snapshot() {
 		Settings settings = settingsProvider.get();
 		boolean configured = settings != null && settings.configured();
@@ -485,7 +412,7 @@ public final class AiService {
 				inFlight.size(), settings == null ? 0 : settings.maxConcurrent(), list);
 	}
 
-	// ---- 内部 ----
+	// 内部
 
 	/** 记一次「请求根本没发出去」的失败原因，供 HUD / 面板显示。 */
 	private void recordError(String key, String message) {
@@ -756,17 +683,7 @@ public final class AiService {
 		return content.getAsString();
 	}
 
-	/**
-	 * 取（必要时重建）HTTP 客户端。
-	 *
-	 * <p><b>为什么按配置重建</b>：{@code HttpClient} 的线程池与连接超时都只在 build 时生效，
-	 * 不在配置变化时重建就会出现「配了 8、实际还是 2」——骗人的配置比没有配置更糟。
-	 * 所以把「池大小 + 连接超时」作为重建条件：改了配置，下一次请求就换新的 client，
-	 * 不必重启客户端。</p>
-	 *
-	 * <p>旧 client 的线程池走 {@code shutdown()} 而不是 {@code shutdownNow()}：
-	 * 在途请求还挂在旧池上，硬砍会让脚本拿到「已取消」而不是它本来能拿到的回复。</p>
-	 */
+	/** 取（必要时重建）HTTP 客户端：按线程池大小与连接超时重建（两者只在 build 时生效）；旧客户端走 shutdown() 不中断在途请求。 */
 	private HttpClient client(Settings settings) {
 		int wantedPool = Math.max(1, Math.min(MAX_CONCURRENT_LIMIT, settings.maxConcurrent()));
 		int wantedConnect = Math.max(1000, settings.timeoutMs());

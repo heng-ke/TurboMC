@@ -16,18 +16,7 @@ import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-/**
- * 导入冒烟：sb3 → 可查看的积木树，以及 sb3 → VM 执行。
- *
- * <p>新架构下脚本由 TurboWarp 产出，游戏只做两件事：把工程交给 VM、把积木树画出来。
- * 因此验证也拆成两条：</p>
- * <ol>
- *   <li><b>可查看</b>——解析后每块积木都能在积木定义表里找到，否则界面会显示成未知块；</li>
- *   <li><b>可执行</b>——原始 project.json 直接交给 VM 能跑到动作层。</li>
- * </ol>
- *
- * <p>仅手动运行：{@code ./gradlew vmImport -Psb3=路径}。</p>
- */
+/** 导入冒烟：sb3 → 积木树（每块都能在积木表找到）与 sb3 → VM 执行两条链路。仅手动：./gradlew vmImport -Psb3=路径。 */
 public final class ImportSmokeTest {
 	private ImportSmokeTest() {
 	}

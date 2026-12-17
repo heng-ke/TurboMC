@@ -5,17 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/**
- * 视角归属的转移规则。
- *
- * <p>守的是一条容易回归、且症状很隐蔽的规则：<b>「走向」必须能从 MANUAL 手里拿回视角，
- * 但不能抢走「平滑转向」的</b>。之前 {@code setWalkTarget} 把 MANUAL 一起排除在外，
- * 结果是「走向途中执行『看向』→ 帧层再也不写 yaw → PathFollower 每 tick 判定角度差
- * 超过 standTurnDeg 就松开前进键 → 角色站在原地直到走向会话超时」。</p>
- *
- * <p>只测状态，不碰客户端实例：写角度那半需要 {@code MinecraftClient}，
- * 由 {@code ViewSmootherTest} 这种纯 JVM 用例照不到，交给冒烟/真机。</p>
- */
+/** 视角归属转移规则：走向须能从 MANUAL 拿回视角，但不能抢走平滑转向的；只测状态，不碰客户端实例。 */
 class ViewSmootherTest {
 	@BeforeEach
 	void reset() {

@@ -10,17 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * {@link RemoteAuth} 的单元测试。
- *
- * <p>这是远程桥真正的准入边界：绑定地址一放开，Origin 就只是「减少误连」，
- * 能不能连进来全看这里的比较逻辑。比较写错的方向只有两种——</p>
- * <ul>
- *   <li><b>过宽</b>：空期望值放行、大小写/分隔符处理不一致导致「另一个值也能通过」；</li>
- *   <li><b>过窄</b>：用户抄对了却连不上，且看不出是抄错还是服务端有 bug。</li>
- * </ul>
- * <p>两种错误在真机上都难以区分，所以逐条钉住。</p>
- */
+/** RemoteAuth 单测：令牌比较过宽（空值放行/大小写不一致）或过窄都难在游戏内区分，逐条钉住。 */
 class RemoteAuthTest {
 
 	@Test

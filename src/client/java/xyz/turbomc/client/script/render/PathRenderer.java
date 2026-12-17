@@ -15,21 +15,7 @@ import static xyz.turbomc.client.script.render.LineBox.PATH_LINE_WIDTH;
 import static xyz.turbomc.client.script.render.LineBox.edge;
 import xyz.turbomc.TurboLog;
 
-/**
- * 把「走向」的路线画到世界里：折线 + 当前节点框 + 终点框。
- *
- * <p>参考项目是逐节点画 1×1×1 的框（{@code RegionRenderer.renderPath}）。能看清节点，
- * 但 30 个节点就是 30 个方框，密的路径会糊成一片；这里改成折线为主、框为辅。</p>
- *
- * <p>折线按「是否走过」分色：已走过的段是金黄，未走的是青色；当前节点白框、终点黄框。
- * 走过与否读的是 {@link PathFollower#viewIndex()}，即脚本线程每 tick 推进入快照的下标，
- * 渲染线程只读，不反推。</p>
- *
- * <p>线层带深度测试，被墙挡住的段落看不见——这是有意的，能直接暴露"路径穿墙"。</p>
- *
- * <p>渲染线程只读 {@link PathFollower#nodeView()} 的不可变快照，不遍历可变的 Path，
- * 也不在这里分配集合。</p>
- */
+/** 「走向」路径渲染：折线 + 当前节点/终点框（已走段金黄、未走青色），带深度测试以暴露穿墙；渲染线程只读不可变 NodeView，不分配集合。 */
 public final class PathRenderer {
 	private static final int LINE_COLOR = 0xFF55FFFF;
 	/**
@@ -144,7 +130,7 @@ public final class PathRenderer {
 		if (index < 0 || base + 2 >= points.length) {
 			return;
 		}
-		// PERF-02：不用 VertexRendering.drawOutline——它要把范围包成 VoxelShape，
+		// 不用 VertexRendering.drawOutline——它要把范围包成 VoxelShape，
 		// 每帧每节点一次装箱分配。照搬 FrameOverlay.drawEdges 直接写 12 条棱，零分配。
 		// points 存的是格中心与脚部高度，框要覆盖整格。
 		double x0 = points[base] - 0.5, y0 = points[base + 1], z0 = points[base + 2] - 0.5;

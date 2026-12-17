@@ -1,25 +1,11 @@
 package xyz.turbomc.client.script.action.path;
 
-/**
- * 「走向」里可以脱离客户端验算的四段算术：到达判定、会话超时、卡住窗口、氧气余量。
- *
- * <p>抽出来的理由不是好看，而是这四段错了都<b>不会抛异常</b>：找到达容差判反只是「永远到不了」，
- * 超时公式算错只是「远距离目标半路被判超时」，卡住窗口判错只是「明明在走却被重算」，
- * 氧气余量算小只是「水下提前中止」。真机上要复现得跑几十秒并盯日志，而它们全是纯算术——
- * 放这里用单测钉住，比在 {@link PathFollower} 里靠肉眼读快一个数量级。</p>
- *
- * <p><b>本类不许引用任何 Minecraft 类型</b>（含 {@code Vec3d} / {@code BlockPos} /
- * {@code MathHelper}）：一旦引用，单测就得起客户端，这层隔离立刻失效。所以坐标一律拆成
- * 裸 {@code double}，{@code clamp} 也自己写一份（语义与 {@code MathHelper.clamp} 一致）。</p>
- *
- * <p>这里只放「怎么判」，不放「判完做什么」——按键、重算、收尾仍在 {@link PathFollower} 里，
- * 因为它们要碰客户端状态。</p>
- */
+/** 「走向」纯算术（到达判定/会话超时/卡住窗口/氧气余量）：不引用任何 Minecraft 类型以便纯 JVM 单测；只判怎么做，不碰客户端状态。 */
 public final class PathMath {
 	private PathMath() {
 	}
 
-	// ---- 会话超时 ----
+	// 会话超时
 
 	/**
 	 * 每格给多少 tick。128 格 × 0.216 格/tick ≈ 592 tick，绕路按 1.6 倍算 ≈ 950，
@@ -47,16 +33,9 @@ public final class PathMath {
 		return sessionTicks(distance) + WAIT_SLACK;
 	}
 
-	// ---- 到达判定 ----
+	// 到达判定
 
-	/**
-	 * 是否已经站在 {@code (endX, endY, endZ)} 这一格上。
-	 *
-	 * <p>水平与垂直分开判，<b>不能用 3D 距离</b>：目标正上方 4 格的同一 (x,z) 水平距离是 0，
-	 * 只判水平会立刻宣布到达。垂直容差要容得下半砖的 0.5、容不下整整一格。</p>
-	 *
-	 * <p>判的是路径终点而不是用户给的 target：A\* 会把终点吸到它认为可站的相邻格。</p>
-	 */
+	/** 是否站在终点格：水平、垂直分开判（不能用 3D 距离）；判的是路径终点而非用户给的 target（A* 会把终点吸到相邻可站格）。 */
 	public static boolean arrived(double x, double y, double z,
 			int endX, int endY, int endZ,
 			double toleranceHorizontal, double toleranceVertical) {
@@ -66,7 +45,7 @@ public final class PathMath {
 				&& Math.abs(y - endY) <= toleranceVertical;
 	}
 
-	// ---- 卡住窗口 ----
+	// 卡住窗口
 
 	/** 真卡住多少 tick 后重算。 */
 	public static final int STUCK_TICKS = 10;
@@ -88,20 +67,7 @@ public final class PathMath {
 	public record Window(boolean progressed, int stuckTicks) {
 	}
 
-	/**
-	 * 窗口式卡住判定的一步。
-	 *
-	 * <p><b>两个阈值管的是不同的事</b>，改动前先看清这一点：</p>
-	 * <ul>
-	 *   <li>{@link #STUCK_MIN_MOVE}（0.02）决定「这一 tick 算不算动过」——动过就不累加。
-	 *       判的是<b>三维</b>位移：从台阶上掉下去只有 y 在变，那是真的在动，不该算卡住；</li>
-	 *   <li>{@link #ANCHOR_PROGRESS}（0.5）决定「相对锚点走出半格就重置」——只看<b>水平</b>。
-	 *       用三维的话，垂直下坠会被当成前进，人就绕着原地往下掉。</li>
-	 * </ul>
-	 *
-	 * <p>结论：每 tick 位移 ≥ 0.02 格才不会被误判卡住。低于这个值，10 tick 也攒不到
-	 * {@link #ANCHOR_PROGRESS} 的半格，锚点分支救不回来。</p>
-	 */
+	/** 卡住判定一步：STUCK_MIN_MOVE(0.02) 按三维位移判「动过」，ANCHOR_PROGRESS(0.5) 按水平位移判重置（避免垂直下坠被当成前进）。 */
 	public static Window stuckWindow(double anchorX, double anchorZ,
 			double lastX, double lastY, double lastZ,
 			double nowX, double nowY, double nowZ, int stuckTicks) {
@@ -116,7 +82,7 @@ public final class PathMath {
 	public enum Replan {
 		/** 重算次数用尽，本次会话放弃。 */
 		GIVE_UP,
-		/** 距上次重算不足节流间隔，本轮先跳过（计数已清零，下个窗口再试）。 */
+		/** 距上次重算不足节流间隔，本次先跳过（计数已清零，下个窗口再试）。 */
 		WAIT,
 		/** 允许重算。 */
 		REPLAN
@@ -136,7 +102,7 @@ public final class PathMath {
 		return Replan.REPLAN;
 	}
 
-	// ---- 氧气余量 ----
+	// 氧气余量
 
 	/** 每格深度给多少 tick（水下上浮约 0.1 格/tick，保守取值）。 */
 	public static final int AIR_PER_BLOCK = 10;
@@ -155,7 +121,7 @@ public final class PathMath {
 		return clamp(Math.max(1, depth) * AIR_PER_BLOCK + AIR_BASE, AIR_MIN, AIR_MAX);
 	}
 
-	// ---- 内部 ----
+	// 内部
 
 	/** 语义与 {@code MathHelper.clamp(int,int,int)} 一致；自己写一份是为了不引 MC 类型。 */
 	public static int clamp(int value, int min, int max) {

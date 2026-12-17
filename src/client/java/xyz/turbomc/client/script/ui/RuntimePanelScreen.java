@@ -16,18 +16,7 @@ import xyz.turbomc.client.script.vm.ScriptBridge;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 运行状态面板：引擎状态、VM 聚合数据、AI 会话与变量快照。
- *
- * <p>执行内核换成 scratch-vm 之后，不再有「实例 / 程序计数器」这类概念——
- * VM 内部以字节码线程运行，所以这里只呈现可观测的聚合状态。数据每帧现读，无需刷新。</p>
- *
- * <p><b>按行滚动</b>：内容长度取决于变量与 AI 会话数量。先构建成行、只画完整落在可视区
- * 内的行，避免会话变多后溢出到屏幕外却没有任何提示。</p>
- *
- * <p>底部提供「重新载入」：工程载入失败或脚本跑崩后 {@code healthy} 会一直是 false，
- * 这里可一键复位，不必重启客户端。</p>
- */
+/** 运行状态面板：展示引擎/VM 聚合状态、AI 会话与变量快照（每帧现读）；内容按行滚动，只画完整落在可视区内的行；底部「重新载入」可一键复位。 */
 public class RuntimePanelScreen extends Screen {
 	private static final int LINE_HEIGHT = 11;
 	private static final int LIST_TOP = 44;
@@ -133,7 +122,7 @@ public class RuntimePanelScreen extends Screen {
 		context.fill(x, barY, x + 2, barY + barHeight, 0xC0FFFFFF);
 	}
 
-	// ---- 内容构建 ----
+	// 内容构建
 
 	/**
 	 * 把异常全文拆成面板可绘制的行：按换行拆分，超长行按 72 个码点折行。
@@ -203,16 +192,7 @@ public class RuntimePanelScreen extends Screen {
 		return lines;
 	}
 
-	/**
-	 * 远程桥区块。
-	 *
-	 * <p>令牌放在<b>这里</b>而不是 HUD：HUD 是常驻可见的（直播、录屏、旁边的人都看得到），
-	 * 而这个面板要主动按 F7 才打开，暴露的时间窗小得多。代价是游戏内文本无法复制，
-	 * 所以令牌按 4 字符分段显示，配合去掉了 I/L/O/U 的字符表，手抄不容易错。</p>
-	 *
-	 * <p>这也是「日志只在生成时写一次」之后唯一的长期查看渠道：错过那次日志不会导致
-	 * 令牌永久不可见。</p>
-	 */
+	/** 远程桥区块：令牌在 F7 面板显示而非 HUD（暴露窗口小），按 4 字符分段配合无 I/L/O/U 字符表便于手抄；也是日志只写一次后唯一的长期查看渠道。 */
 	private void addRemoteLines(List<Line> lines) {
 		lines.add(new Line(Text.translatable("screen.turbomc.runtime.remote").getString(), 0xFF80D8FF, 0));
 

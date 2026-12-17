@@ -5,19 +5,7 @@ import xyz.turbomc.client.script.action.NativeRegistry;
 import xyz.turbomc.client.script.runtime.ScriptContext;
 import xyz.turbomc.client.script.runtime.ScratchCast;
 
-/**
- * AI 对话积木的动作层。
- *
- * <p>四个动作对应扩展里的 {@code aiAsk / aiReply / aiReset / aiSystem}，桥按
- * {@code Sb3Mapping} 把 opcode 翻成这里的 id，所以这张表里不需要再写一遍 opcode。</p>
- *
- * <p><b>挂起而不是阻塞</b>：{@code ask} 提交请求后调 {@link ScriptContext#requestWaitUntil}，
- * 由 JS 侧包装成 Promise 让线程进入 {@code PROMISE_WAIT}；每帧 {@code ScriptBridge.poll}
- * 查一次结果。这一层没有 {@code join} / {@code get}，主线程不会被网络拖住。</p>
- *
- * <p>失败一律不抛异常，也不挂起：脚本继续往下走，{@code aiReply} 得到空串。
- * 抛异常会被桥吞成 null，脚本静默乱走，比返回空串更难查。</p>
- */
+/** AI 对话动作层：提交请求后用 requestWaitUntil 挂起脚本线程，不阻塞主线程；失败不抛异常也不挂起，aiReply 返回空串。 */
 public final class AiActions {
 	private AiActions() {
 	}

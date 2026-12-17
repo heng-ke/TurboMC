@@ -8,18 +8,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import xyz.turbomc.TurboLog;
 
-/**
- * 动作调用的只读统计。
- *
- * <p>只观察、不干预：不改变任何动作的执行顺序、结果或频率，也不参与限速决策。目的只有一个——
- * 把「本地模式与远程模式的发包密度差异」从推断变成数据。两条动作入口
- * （{@code ScriptBridge.call} 与 {@code RemoteExecutor.execute}）各记一次来源，
- * tick 边界由 {@code ScriptEngine.tick} 每帧开头推进。</p>
- *
- * <p>结算放在「下一 tick 的开头」而不是每个 return 之前：{@code ScriptEngine.tick} 有七八个
- * 提前返回分支，逐个补 flush 迟早会漏一个；而下一 tick 一定会来，汇总自然完整。代价是最后
- * 一个 tick 的数据要等下一帧才结算，对统计结论没有影响。</p>
- */
+/** 动作调用只读统计：不改变执行顺序/结果/频率；两入口各记一次，tick 开头结算，避免漏掉提前返回分支。 */
 public final class ActionStats {
 	/** 动作来自哪条入口。两条路径最终都进 {@link NativeRegistry}，这是分辨它们的最小信息。 */
 	public enum Source {

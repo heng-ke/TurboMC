@@ -10,14 +10,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * {@link ChatQueue} 的单元测试。
- *
- * <p>守两件事：**同帧多次调用不再丢消息**，以及**分段之间有间隔**（间隔为 1 时
- * 每秒 20 条，正好触发原版刷屏判定，默认值是 3）。</p>
- *
- * <p>发送出口是注入的，所以这里不碰网络也不碰客户端。</p>
- */
+/** ChatQueue 单测：同帧多次调用不丢消息，分段间按配置间隔（间隔 1 恰触发刷屏判定）；发送出口注入，不碰网络/客户端。 */
 class ChatQueueTest {
 	private final List<String> sent = new ArrayList<>();
 

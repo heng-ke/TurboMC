@@ -2,18 +2,7 @@ package xyz.turbomc.client.script.runtime;
 
 import java.math.BigDecimal;
 
-/**
- * Scratch 的类型转换规则，逐条对齐上游 {@code src/util/cast.js}。
- *
- * <p>与 Java 默认行为的三处关键差异：</p>
- * <ol>
- *   <li>非数字字符串转数字得到 <b>0</b> 而不是抛异常；但"原始解析"（{@link #rawNumber}）
- *       保留 NaN，供比较运算区分"数字"与"文本"。</li>
- *   <li>{@code toBoolean} <b>不 trim</b>：{@code " false "} 在 Scratch 里是<b>真</b>，
- *       只有空串、{@code "0"}、{@code "false"}（忽略大小写）为假。</li>
- *   <li>数字转字符串按 ECMAScript 的规则：整数不带小数点，{@code 1e-7} 级别才用科学计数法。</li>
- * </ol>
- */
+/** Scratch 类型转换（对齐上游 cast.js）：非数字转数字得 0（rawNumber 保留 NaN）、toBoolean 不 trim、数字转字符串按 ECMAScript 规则。 */
 public final class ScratchCast {
 	private ScratchCast() {
 	}
@@ -58,17 +47,7 @@ public final class ScratchCast {
 		}
 	}
 
-	/**
-	 * 对应上游 {@code Cast.compare}：两边都能当数字时比数值，否则按<b>不分大小写</b>的字典序。
-	 *
-	 * <p>两个细节照搬：</p>
-	 * <ol>
-	 *   <li>{@code " "} 这类纯空白串 {@code Number()} 得 0，但上游会把它改成 NaN，
-	 *       于是「1 和空格」走字符串比较而不是数值比较。</li>
-	 *   <li>同号无穷相减会得 NaN，上游单独判成相等，这里必须同样处理，
-	 *       否则排序结果不稳定（比较器不满足自反性）。</li>
-	 * </ol>
-	 */
+	/** 对应 Cast.compare：都能当数字时比数值，否则按不分大小写字典序；纯空白串按 NaN 走字符串比较，同号无穷相减判相等。 */
 	public static int compare(Object left, Object right) {
 		double a = rawNumber(left);
 		double b = rawNumber(right);

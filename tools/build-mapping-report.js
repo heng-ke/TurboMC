@@ -1,18 +1,5 @@
 #!/usr/bin/env node
-/*
- * 生成 turbowarp/mapping-report.md。
- *
- * 数据来源只有两处，都是真正的事实源：
- *   - src/client/java/xyz/turbomc/client/script/sb3/Sb3Mapping.java  （opcode ↔ 内部类型）
- *   - turbowarp/src/blocks.data.js                                   （面板顺序、分组标题、外形）
- *
- * 用法：
- *   node tools/build-mapping-report.js          写入文件
- *   node tools/build-mapping-report.js --check  只比对，不一致时退出非零（CI 用）
- *
- * 顺带做一项一致性校验：扩展的数据源里有哪块积木，映射表里就必须有对应条目，反之亦然。
- * 这两边漂移的症状是「面板里有积木但游戏里没反应」，比文档过期严重得多。
- */
+/* 生成 turbowarp/mapping-report.md（事实源：Sb3Mapping.java 与 blocks.data.js），并校验两边 opcode 一致；用法：node tools/build-mapping-report.js [--check]。 */
 'use strict';
 
 const fs = require('fs');
@@ -53,14 +40,7 @@ const MAINTENANCE = `## 四、维护提示
 - 不提供攻击积木：自动选目标会打掉落物/经验球，服务端判定无效实体直接断开连接。
   攻击用「点击左键」，走原版射线。`;
 
-/**
- * 查看器侧的已知改名：sb3 字段名 → 模板占位符名。
- *
- * <p>目前只有一处：{@code action.key} 的状态字段在 sb3 里叫 {@code STATE}，
- * 导入时由 {@code Sb3Mapping.fieldName} 改成 {@code PRESSED}，查看器模板用后者。
- * 这张表只用于把校验的两边对齐；**真正的改名规则仍在 Sb3Mapping**，
- * 那边新增映射时这里要同步，否则校验会报错提醒（这正是想要的效果）。</p>
- */
+/** 查看器侧已知改名（sb3 字段名 → 模板占位符名）：目前仅 STATE→PRESSED；真正改名规则在 Sb3Mapping，新增时需同步。 */
 const VIEWER_RENAMES = {STATE: 'PRESSED', ONOFF: 'PRESSED'};
 
 /** 按出现顺序读出 Sb3Mapping 里的 Map.entry("a", "b")。 */
