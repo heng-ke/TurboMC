@@ -248,26 +248,41 @@ function createJsonLite() {
 
 	Parser.prototype.readString = function () {
 		this.pos++;
+		var text = this.text;
+		var len = text.length;
 		var out = '';
 		while (true) {
-			if (this.atEnd()) {
+			// 快路径：普通字符（不是 "、\ 或控制字符）整段 slice 一次追加。
+			// 原来逐字符 charAt + 拼接，Rhino 下每个字符一次字符串分配，长文本解析很吃亏。
+			var start = this.pos;
+			var scan = start;
+			while (scan < len) {
+				var code = text.charCodeAt(scan);
+				if (code === 0x22 || code === 0x5c || code < 0x20) {
+					break;
+				}
+				scan++;
+			}
+			if (scan > start) {
+				out += text.slice(start, scan);
+			}
+			this.pos = scan;
+			if (scan >= len) {
 				throw this.error('字符串未闭合');
 			}
-			var c = this.text.charAt(this.pos++);
+			var c = text.charAt(scan);
+			this.pos++;
 			if (c === '"') {
 				return out;
 			}
-			if (c.charCodeAt(0) < 0x20) {
-				throw this.error('字符串里有未转义的控制字符');
-			}
+			// 扫描只会停在 "、\ 或控制字符处；这里剩下的只可能是未转义的控制字符
 			if (c !== '\\') {
-				out += c;
-				continue;
+				throw this.error('字符串里有未转义的控制字符');
 			}
 			if (this.atEnd()) {
 				throw this.error('转义未完成');
 			}
-			var escape = this.text.charAt(this.pos++);
+			var escape = text.charAt(this.pos++);
 			switch (escape) {
 				case '"':
 					out += '"';
@@ -294,10 +309,10 @@ function createJsonLite() {
 					out += '\t';
 					break;
 				case 'u':
-					if (this.pos + 4 > this.text.length) {
+					if (this.pos + 4 > text.length) {
 						throw this.error('\\u 转义不完整');
 					}
-					var hex = this.text.substr(this.pos, 4);
+					var hex = text.substr(this.pos, 4);
 					this.pos += 4;
 					if (!/^[0-9a-fA-F]{4}$/.test(hex)) {
 						throw this.error('\\u 转义非法');

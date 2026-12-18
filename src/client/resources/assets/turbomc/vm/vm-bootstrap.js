@@ -228,20 +228,26 @@ for (var __j = 0; __j < __tmcInfo.blocks.length; __j++) {
 		// （只写已存在的变量；找不到就什么也不做）。VAR 不是源积木的参数，下发前剔掉。
 		var intoVarSource = __tmcIntoVarSources[block.opcode];
 		if (intoVarSource) {
-			Scratch.__instance[block.opcode] = function (args) {
-				var all = __tmcOrder[block.opcode] || [];
-				var valueNames = [];
-				for (var n = 0; n < all.length; n++) {
-					if (all[n] !== 'VAR') {
-						valueNames.push(all[n]);
-					}
+			// 桥只认 CSV 字符串：参数名在安装期拼好，运行期不再每块建数组、join
+			var intoVarAll = __tmcOrder[block.opcode] || [];
+			var valueNames = [];
+			for (var n = 0; n < intoVarAll.length; n++) {
+				if (intoVarAll[n] !== 'VAR') {
+					valueNames.push(intoVarAll[n]);
 				}
-				var value = __tmcApi().call(intoVarSource, valueNames, args);
+			}
+			var intoVarNames = valueNames.join(',');
+			Scratch.__instance[block.opcode] = function (args) {
+				var value = __tmcApi().call(intoVarSource, intoVarNames, args);
 				__tmcSetVariable(__tmcNameArg(args ? args.VAR : undefined), value);
 				return undefined;
 			};
 			return;
 		}
+		// 桥的入参是 CSV 字符串：opcode 与参数名都在安装期算好，避免运行期每块都做
+		// 字符串拼接和「JS 数组 → 字符串」转换（Rhino 每块各一次，密集循环下很显眼）
+		var bridgeOpcode = 'turbomc_' + block.opcode;
+		var bridgeNames = names.join ? names.join(',') : String(names || '');
 		Scratch.__instance[block.opcode] = function (args, util) {
 			// 「聊天 [来源]」优先读「线程自带的副本」，理由见 __tmcThreadChat。
 			// 两种来源的差别：trigger 只认副本（没有就返回空串，刻意不回落全局，
@@ -255,7 +261,7 @@ for (var __j = 0; __j < __tmcInfo.blocks.length; __j++) {
 					return tagged;
 				}
 			}
-			var result = __tmcApi().call('turbomc_' + block.opcode, names, args);
+			var result = __tmcApi().call(bridgeOpcode, bridgeNames, args);
 			// 条件型等待优先：它表达的是「等到某事发生」，不能用固定帧数代替
 			var check = __tmcApi().takeWaitCheck();
 			if (check) {

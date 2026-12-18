@@ -4,6 +4,13 @@
    必须在 shim-globals.js 之后、vm.es5.js 之前 load。 */
 
 var __micro = [];
+/**
+ * 队头游标：已出队的槽位置 null，整表清空时再复位。
+ *
+ * <p>原来用 {@code Array.shift()} 出队，Rhino 下每取一个任务都要把后面所有元素整体前移，
+ * 单帧微任务多起来就是 O(n²)；这里改成游标前移，出队 O(1)。</p>
+ */
+var __microHead = 0;
 
 function __enqueueMicro(fn) {
 	__micro.push(fn);
@@ -12,14 +19,21 @@ function __enqueueMicro(fn) {
 /** 清空微任务队列；返回本次执行的任务数。 */
 function __flushMicro() {
 	var count = 0;
-	while (__micro.length > 0 && count < 1000000) {
-		var fn = __micro.shift();
+	while (__microHead < __micro.length && count < 1000000) {
+		var fn = __micro[__microHead];
+		__micro[__microHead] = null;
+		__microHead++;
 		count++;
 		try {
 			fn();
 		} catch (e) {
 			print('[micro] error: ' + e);
 		}
+	}
+	// 队列已空（含任务执行中重入清空的情况）：复位游标并放掉已处理槽位的引用
+	if (__microHead >= __micro.length) {
+		__micro.length = 0;
+		__microHead = 0;
 	}
 	return count;
 }

@@ -35,6 +35,16 @@ public final class ScriptBridge {
 	private static final long WARN_WINDOW_MS = 30_000L;
 	private static final String[] NO_ARGS = new String[0];
 
+	/**
+	 * 参数名 CSV → 已去空白的参数名数组缓存。
+	 *
+	 * <p>JS 侧每块调用都会把同一串 {@code names} 送进来（安装期算好的 argOrder），
+	 * 原来每块都 {@code split(",")} 一次——密集循环下每秒上千次，纯属重复劳动。
+	 * 键的种类等于积木定义表里的参数形态数，封顶只是防异常输入撑爆内存。</p>
+	 */
+	private static final java.util.Map<String, String[]> PARAM_NAMES = new java.util.concurrent.ConcurrentHashMap<>();
+	private static final int PARAM_CACHE_MAX = 1024;
+
 	/** 当前 tick 的宿主上下文；动作在 tick 内同步执行，故用静态字段即可。 */
 	private static ScriptContext current;
 
@@ -361,12 +371,33 @@ public final class ScriptBridge {
 		if (names == null || names.isEmpty() || args == null) {
 			return NO_ARGS;
 		}
-		String[] keys = names.split(",");
+		String[] keys = paramNames(names);
+		if (keys.length == 0) {
+			return NO_ARGS;
+		}
 		Object[] values = new Object[keys.length];
 		for (int i = 0; i < keys.length; i++) {
-			values[i] = toJava(ScriptableObject.getProperty(args, keys[i].trim()));
+			values[i] = toJava(ScriptableObject.getProperty(args, keys[i]));
 		}
 		return values;
+	}
+
+	/** 参数名 CSV → 去空白后的参数名数组；同一串只解析一次（见 {@link #PARAM_NAMES}）。 */
+	private static String[] paramNames(String names) {
+		String[] cached = PARAM_NAMES.get(names);
+		if (cached != null) {
+			return cached;
+		}
+		String[] parts = names.split(",");
+		String[] keys = new String[parts.length];
+		for (int i = 0; i < parts.length; i++) {
+			keys[i] = parts[i].trim();
+		}
+		// 并发下最多重复解析一两次，结果等价，不为此加锁
+		if (PARAM_NAMES.size() < PARAM_CACHE_MAX) {
+			PARAM_NAMES.put(names, keys);
+		}
+		return keys;
 	}
 
 	private static Object toJava(Object raw) {
