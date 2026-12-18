@@ -176,6 +176,18 @@ class SnapshotJsonTest {
 	}
 
 	@Test
+	@DisplayName("附魔对象：id → 等级，数字保持数字；空表与 null 给 {}")
+	void enchantmentsObjectShape() {
+		JsonObject object = Snapshots.enchantmentsObject(
+				Map.of("minecraft:sharpness", 5, "minecraft:unbreaking", 3));
+		assertEquals(5, object.get("minecraft:sharpness").getAsInt());
+		assertEquals(3, object.get("minecraft:unbreaking").getAsInt());
+		assertTrue(object.get("minecraft:sharpness").isJsonPrimitive());
+		assertTrue(Snapshots.enchantmentsObject(null).isEmpty());
+		assertTrue(Snapshots.enchantmentsObject(Map.of()).isEmpty());
+	}
+
+	@Test
 	@DisplayName("界面快照：带 type/slots，玩家格有 player_slot 标记")
 	void screenShape() {
 		JsonObject json = parseObject(JsonText.stringify(Snapshots.screenObject("minecraft:generic_9x3", 63, List.of(

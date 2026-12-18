@@ -2974,6 +2974,11 @@ const BLOCK_TABLE = [
 						text: T('screen class', '界面类名')
 					},
 					{
+						opcode: 'widgetResult',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('last widget result', '上次控件操作结果')
+					},
+					{
 						opcode: 'clickWidget',
 						blockType: Scratch.BlockType.COMMAND,
 						text: T('click widget [INDEX]', '点击控件 [INDEX]'),
@@ -3040,11 +3045,6 @@ const BLOCK_TABLE = [
 							KEY: {type: Scratch.ArgumentType.STRING, defaultValue: 'enter', menu: 'guiKeyName'}
 						}
 					},
-					{
-						opcode: 'widgetResult',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('last widget result', '上次控件操作结果')
-					},
 					{blockType: Scratch.BlockType.LABEL, text: T('Player', '玩家状态')},
 					{
 						opcode: 'playerField',
@@ -3070,6 +3070,17 @@ const BLOCK_TABLE = [
 						blockType: Scratch.BlockType.BOOLEAN,
 						text: T('in lava?', '在岩浆中?')
 					},
+					{
+						opcode: 'playerJson',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('player snapshot', '玩家快照')
+					},
+					{
+						opcode: 'respawn',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('respawn', '重生')
+					},
+					{blockType: Scratch.BlockType.LABEL, text: T('Inventory & hand', '背包与手持')},
 					{
 						opcode: 'inventoryQuery',
 						blockType: Scratch.BlockType.REPORTER,
@@ -3120,17 +3131,16 @@ const BLOCK_TABLE = [
 							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'id', menu: 'heldField'}
 						}
 					},
-					{
-						opcode: 'playerJson',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('player snapshot', '玩家快照')
-					},
-					{
-						opcode: 'respawn',
-						blockType: Scratch.BlockType.COMMAND,
-						text: T('respawn', '重生')
-					},
 					{blockType: Scratch.BlockType.LABEL, text: T('World', '世界查询')},
+					{
+						opcode: 'snapshotKeys',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('fields of [KIND]', '[KIND] 的字段'),
+						argOrder: ['KIND'],
+						arguments: {
+							KIND: {type: Scratch.ArgumentType.STRING, defaultValue: 'player', menu: 'snapshotKind'}
+						}
+					},
 					{
 						opcode: 'isDay',
 						blockType: Scratch.BlockType.BOOLEAN,
@@ -3140,6 +3150,11 @@ const BLOCK_TABLE = [
 						opcode: 'biome',
 						blockType: Scratch.BlockType.REPORTER,
 						text: T('biome', '当前生物群系')
+					},
+					{
+						opcode: 'worldJson',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('world snapshot', '世界快照')
 					},
 					{
 						opcode: 'blockBelow',
@@ -3193,45 +3208,6 @@ const BLOCK_TABLE = [
 						text: T('online players snapshot', '在线玩家快照')
 					},
 					{
-						opcode: 'scoreboardTitle',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('scoreboard title', '记分板标题')
-					},
-					{
-						opcode: 'scoreboardCount',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('scoreboard line count', '记分板行数')
-					},
-					{
-						opcode: 'scoreboardLine',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('scoreboard line [N] [FIELD]', '记分板第 [N] 行的 [FIELD]'),
-						argOrder: ['N', 'FIELD'],
-						arguments: {
-							N: {type: Scratch.ArgumentType.NUMBER, defaultValue: 1},
-							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'text', menu: 'scoreboardField'}
-						}
-					},
-					{
-						opcode: 'scoreboardMatch',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('scoreboard line containing [KEYWORD]', '记分板含 [KEYWORD] 的行'),
-						argOrder: ['KEYWORD'],
-						arguments: {
-							KEYWORD: {type: Scratch.ArgumentType.STRING, defaultValue: '金币'}
-						}
-					},
-					{
-						opcode: 'scoreboardJson',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('scoreboard snapshot', '记分板快照')
-					},
-					{
-						opcode: 'worldJson',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('world snapshot', '世界快照')
-					},
-					{
 						opcode: 'scanJson',
 						blockType: Scratch.BlockType.REPORTER,
 						text: T('scan x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] max [LIMIT]', '扫描 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] 限 [LIMIT]'),
@@ -3244,6 +3220,22 @@ const BLOCK_TABLE = [
 							Y2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 79},
 							Z2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15},
 							LIMIT: {type: Scratch.ArgumentType.NUMBER, defaultValue: 4096}
+						}
+					},
+					{
+						opcode: 'nearestBlockField',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('nearest [BLOCK] [FIELD] x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2]', '最近 [BLOCK] 的 [FIELD] 在 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2]'),
+						argOrder: ['BLOCK', 'FIELD', 'X1', 'Y1', 'Z1', 'X2', 'Y2', 'Z2'],
+						arguments: {
+							BLOCK: {type: Scratch.ArgumentType.STRING, defaultValue: 'any', menu: 'blockId'},
+							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'x', menu: 'blockField'},
+							X1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							Y1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 64},
+							Z1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							X2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15},
+							Y2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 79},
+							Z2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15}
 						}
 					},
 					{
@@ -3303,30 +3295,40 @@ const BLOCK_TABLE = [
 							VAR: {type: Scratch.ArgumentType.STRING, defaultValue: '最近方块'}
 						}
 					},
+					{blockType: Scratch.BlockType.LABEL, text: T('Scoreboard', '记分板')},
 					{
-						opcode: 'nearestBlockField',
+						opcode: 'scoreboardTitle',
 						blockType: Scratch.BlockType.REPORTER,
-						text: T('nearest [BLOCK] [FIELD] x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2]', '最近 [BLOCK] 的 [FIELD] 在 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2]'),
-						argOrder: ['BLOCK', 'FIELD', 'X1', 'Y1', 'Z1', 'X2', 'Y2', 'Z2'],
+						text: T('scoreboard title', '记分板标题')
+					},
+					{
+						opcode: 'scoreboardCount',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('scoreboard line count', '记分板行数')
+					},
+					{
+						opcode: 'scoreboardLine',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('scoreboard line [N] [FIELD]', '记分板第 [N] 行的 [FIELD]'),
+						argOrder: ['N', 'FIELD'],
 						arguments: {
-							BLOCK: {type: Scratch.ArgumentType.STRING, defaultValue: 'any', menu: 'blockId'},
-							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'x', menu: 'blockField'},
-							X1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
-							Y1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 64},
-							Z1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
-							X2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15},
-							Y2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 79},
-							Z2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15}
+							N: {type: Scratch.ArgumentType.NUMBER, defaultValue: 1},
+							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'text', menu: 'scoreboardField'}
 						}
 					},
 					{
-						opcode: 'snapshotKeys',
+						opcode: 'scoreboardMatch',
 						blockType: Scratch.BlockType.REPORTER,
-						text: T('fields of [KIND]', '[KIND] 的字段'),
-						argOrder: ['KIND'],
+						text: T('scoreboard line containing [KEYWORD]', '记分板含 [KEYWORD] 的行'),
+						argOrder: ['KEYWORD'],
 						arguments: {
-							KIND: {type: Scratch.ArgumentType.STRING, defaultValue: 'player', menu: 'snapshotKind'}
+							KEYWORD: {type: Scratch.ArgumentType.STRING, defaultValue: '金币'}
 						}
+					},
+					{
+						opcode: 'scoreboardJson',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('scoreboard snapshot', '记分板快照')
 					},
 					{blockType: Scratch.BlockType.LABEL, text: T('Screen HUD', '屏幕 HUD')},
 					{
@@ -3469,6 +3471,16 @@ const BLOCK_TABLE = [
 						}
 					},
 					{
+						opcode: 'aiSystem',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('set system prompt of session [SESSION] to [TEXT]', '设置会话 [SESSION] 的系统提示为 [TEXT]'),
+						argOrder: ['SESSION', 'TEXT'],
+						arguments: {
+							SESSION: {type: Scratch.ArgumentType.STRING, defaultValue: 'main'},
+							TEXT: {type: Scratch.ArgumentType.STRING, defaultValue: 'you are a Minecraft helper'}
+						}
+					},
+					{
 						opcode: 'aiAsk',
 						blockType: Scratch.BlockType.COMMAND,
 						text: T('ask session [SESSION] to reply to [TEXT]', '让会话 [SESSION] 回应 [TEXT]'),
@@ -3488,16 +3500,6 @@ const BLOCK_TABLE = [
 						}
 					},
 					{
-						opcode: 'aiSystem',
-						blockType: Scratch.BlockType.COMMAND,
-						text: T('set system prompt of session [SESSION] to [TEXT]', '设置会话 [SESSION] 的系统提示为 [TEXT]'),
-						argOrder: ['SESSION', 'TEXT'],
-						arguments: {
-							SESSION: {type: Scratch.ArgumentType.STRING, defaultValue: 'main'},
-							TEXT: {type: Scratch.ArgumentType.STRING, defaultValue: 'you are a Minecraft helper'}
-						}
-					},
-					{
 						opcode: 'aiReset',
 						blockType: Scratch.BlockType.COMMAND,
 						text: T('clear conversation of session [SESSION]', '清空会话 [SESSION] 的对话记录'),
@@ -3508,6 +3510,15 @@ const BLOCK_TABLE = [
 					},
 					{blockType: Scratch.BlockType.LABEL, text: T('JSON · Check & create', 'JSON · 校验与新建')},
 					{
+						opcode: 'jsonNew',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('new [json]', '新建 [json]'),
+						argOrder: ['json'],
+						arguments: {
+							json: {type: Scratch.ArgumentType.STRING, defaultValue: 'Object', menu: 'jsonKind'}
+						}
+					},
+					{
 						opcode: 'jsonIs',
 						blockType: Scratch.BlockType.BOOLEAN,
 						text: T('is [json] [check]?', '[json] 是 [check] 吗?'),
@@ -3515,15 +3526,6 @@ const BLOCK_TABLE = [
 						arguments: {
 							json: {type: Scratch.ArgumentType.STRING, defaultValue: '{"a":1}'},
 							check: {type: Scratch.ArgumentType.STRING, defaultValue: 'valid', menu: 'jsonCheck'}
-						}
-					},
-					{
-						opcode: 'jsonNew',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('new [json]', '新建 [json]'),
-						argOrder: ['json'],
-						arguments: {
-							json: {type: Scratch.ArgumentType.STRING, defaultValue: 'Object', menu: 'jsonKind'}
 						}
 					},
 					{
@@ -3628,6 +3630,27 @@ const BLOCK_TABLE = [
 					},
 					{blockType: Scratch.BlockType.LABEL, text: T('JSON · Array access', 'JSON · 数组读写')},
 					{
+						opcode: 'jsonArrayItemNum',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('item # of [item] in array [json]', '[item] 在数组 [json] 中的项号'),
+						argOrder: ['item', 'json'],
+						arguments: {
+							item: {type: Scratch.ArgumentType.STRING, defaultValue: 'a'},
+							json: {type: Scratch.ArgumentType.STRING, defaultValue: '["a","b"]'}
+						}
+					},
+					{
+						opcode: 'jsonArrayFromTo',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('items [item] to [item2] of array [json]', '数组 [json] 的第 [item] 到第 [item2] 项'),
+						argOrder: ['json', 'item', 'item2'],
+						arguments: {
+							json: {type: Scratch.ArgumentType.STRING, defaultValue: '[1,2,3]'},
+							item: {type: Scratch.ArgumentType.NUMBER, defaultValue: 2},
+							item2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 3}
+						}
+					},
+					{
 						opcode: 'jsonArrayPush',
 						blockType: Scratch.BlockType.REPORTER,
 						text: T('add [item] to array [json]', '向数组 [json] 添加 [item]'),
@@ -3635,6 +3658,17 @@ const BLOCK_TABLE = [
 						arguments: {
 							json: {type: Scratch.ArgumentType.STRING, defaultValue: '["a"]'},
 							item: {type: Scratch.ArgumentType.STRING, defaultValue: 'b'}
+						}
+					},
+					{
+						opcode: 'jsonArrayInsert',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('insert [item] at [pos] of array [json]', '在数组 [json] 的第 [pos] 项插入 [item]'),
+						argOrder: ['json', 'pos', 'item'],
+						arguments: {
+							json: {type: Scratch.ArgumentType.STRING, defaultValue: '["a","b"]'},
+							pos: {type: Scratch.ArgumentType.NUMBER, defaultValue: 2},
+							item: {type: Scratch.ArgumentType.STRING, defaultValue: 'c'}
 						}
 					},
 					{
@@ -3649,14 +3683,13 @@ const BLOCK_TABLE = [
 						}
 					},
 					{
-						opcode: 'jsonArrayInsert',
+						opcode: 'jsonArraySetLen',
 						blockType: Scratch.BlockType.REPORTER,
-						text: T('insert [item] at [pos] of array [json]', '在数组 [json] 的第 [pos] 项插入 [item]'),
-						argOrder: ['json', 'pos', 'item'],
+						text: T('set length of array [json] to [len]', '把数组 [json] 的长度设为 [len]'),
+						argOrder: ['json', 'len'],
 						arguments: {
 							json: {type: Scratch.ArgumentType.STRING, defaultValue: '["a","b"]'},
-							pos: {type: Scratch.ArgumentType.NUMBER, defaultValue: 2},
-							item: {type: Scratch.ArgumentType.STRING, defaultValue: 'c'}
+							len: {type: Scratch.ArgumentType.NUMBER, defaultValue: 1}
 						}
 					},
 					{
@@ -3679,58 +3712,7 @@ const BLOCK_TABLE = [
 							item: {type: Scratch.ArgumentType.STRING, defaultValue: 'a'}
 						}
 					},
-					{
-						opcode: 'jsonArrayItemNum',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('item # of [item] in array [json]', '[item] 在数组 [json] 中的项号'),
-						argOrder: ['item', 'json'],
-						arguments: {
-							item: {type: Scratch.ArgumentType.STRING, defaultValue: 'a'},
-							json: {type: Scratch.ArgumentType.STRING, defaultValue: '["a","b"]'}
-						}
-					},
-					{
-						opcode: 'jsonArrayFromTo',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('items [item] to [item2] of array [json]', '数组 [json] 的第 [item] 到第 [item2] 项'),
-						argOrder: ['json', 'item', 'item2'],
-						arguments: {
-							json: {type: Scratch.ArgumentType.STRING, defaultValue: '[1,2,3]'},
-							item: {type: Scratch.ArgumentType.NUMBER, defaultValue: 2},
-							item2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 3}
-						}
-					},
-					{
-						opcode: 'jsonArraySetLen',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('set length of array [json] to [len]', '把数组 [json] 的长度设为 [len]'),
-						argOrder: ['json', 'len'],
-						arguments: {
-							json: {type: Scratch.ArgumentType.STRING, defaultValue: '["a","b"]'},
-							len: {type: Scratch.ArgumentType.NUMBER, defaultValue: 1}
-						}
-					},
 					{blockType: Scratch.BlockType.LABEL, text: T('JSON · Array transform', 'JSON · 数组变换')},
-					{
-						opcode: 'jsonArrayConcat',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('concatenate array [json] [json2]', '拼接数组 [json] 和 [json2]'),
-						argOrder: ['json', 'json2'],
-						arguments: {
-							json: {type: Scratch.ArgumentType.STRING, defaultValue: '["a"]'},
-							json2: {type: Scratch.ArgumentType.STRING, defaultValue: '["b"]'}
-						}
-					},
-					{
-						opcode: 'jsonArrayMapField',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('get all values with key [key] in array [json]', '数组 [json] 中所有对象的 [key] 值'),
-						argOrder: ['json', 'key'],
-						arguments: {
-							json: {type: Scratch.ArgumentType.STRING, defaultValue: '[{"a":1},{"a":2}]'},
-							key: {type: Scratch.ArgumentType.STRING, defaultValue: 'a'}
-						}
-					},
 					{
 						opcode: 'jsonArrayCreate',
 						blockType: Scratch.BlockType.REPORTER,
@@ -3749,6 +3731,26 @@ const BLOCK_TABLE = [
 						arguments: {
 							d: {type: Scratch.ArgumentType.STRING, defaultValue: ','},
 							json: {type: Scratch.ArgumentType.STRING, defaultValue: '["a","b"]'}
+						}
+					},
+					{
+						opcode: 'jsonArrayConcat',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('concatenate array [json] [json2]', '拼接数组 [json] 和 [json2]'),
+						argOrder: ['json', 'json2'],
+						arguments: {
+							json: {type: Scratch.ArgumentType.STRING, defaultValue: '["a"]'},
+							json2: {type: Scratch.ArgumentType.STRING, defaultValue: '["b"]'}
+						}
+					},
+					{
+						opcode: 'jsonArrayMapField',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('get all values with key [key] in array [json]', '数组 [json] 中所有对象的 [key] 值'),
+						argOrder: ['json', 'key'],
+						arguments: {
+							json: {type: Scratch.ArgumentType.STRING, defaultValue: '[{"a":1},{"a":2}]'},
+							key: {type: Scratch.ArgumentType.STRING, defaultValue: 'a'}
 						}
 					},
 					{
@@ -3899,14 +3901,20 @@ const BLOCK_TABLE = [
 							{text: T('custom name', '自定义名称'), value: 'custom_name'},
 							{text: T('durability %', '耐久百分比'), value: 'durability'},
 							{text: T('count', '数量'), value: 'count'},
-							{text: T('max durability', '最大耐久'), value: 'max_durability'}
+							{text: T('max durability', '最大耐久'), value: 'max_durability'},
+							{text: T('lore', '物品描述'), value: 'lore'},
+							{text: T('custom data', '自定义数据'), value: 'custom_data'},
+							{text: T('enchantments', '附魔'), value: 'enchantments'}
 					]},
 					slotField: {acceptReporters: false, items: [
 							{text: T('item', '物品'), value: 'id'},
 							{text: T('amount', '数量'), value: 'amount'},
 							{text: T('max durability', '最大耐久'), value: 'max_durability'},
 							{text: T('damage', '已损耗'), value: 'damage'},
-							{text: T('custom name', '自定义名称'), value: 'custom_name'}
+							{text: T('custom name', '自定义名称'), value: 'custom_name'},
+							{text: T('lore', '物品描述'), value: 'lore'},
+							{text: T('custom data', '自定义数据'), value: 'custom_data'},
+							{text: T('enchantments', '附魔'), value: 'enchantments'}
 					]},
 					widgetField: {acceptReporters: false, items: [
 							{text: T('label', '名称'), value: 'label'},
@@ -4322,6 +4330,7 @@ const BLOCK_TABLE = [
 		screenWidgets(args, util) { return this.__tmc('turbomc_screenWidgets', [], 'reporter', function () { return '{}'; }, util); }
 		widgetField(args, util) { return this.__tmc('turbomc_widgetField', [args.INDEX, args.FIELD], 'reporter', function () { return ''; }, util); }
 		screenClass(args, util) { return this.__tmc('turbomc_screenClass', [], 'reporter', function () { return ''; }, util); }
+		widgetResult(args, util) { return this.__tmc('turbomc_widgetResult', [], 'reporter', function () { return 'idle'; }, util); }
 		clickWidget(args, util) { return this.__tmc('turbomc_clickWidget', [args.INDEX], 'command', function () { this.preview('clickWidget ' + args.INDEX); }, util); }
 		clickWidgetLabel(args, util) { return this.__tmc('turbomc_clickWidgetLabel', [args.LABEL], 'command', function () { this.preview('clickWidgetLabel ' + args.LABEL); }, util); }
 		clickGuiAt(args, util) { return this.__tmc('turbomc_clickGuiAt', [args.X, args.Y, args.BUTTON], 'command', function () { this.preview('clickGuiAt ' + args.X + ',' + args.Y); }, util); }
@@ -4329,21 +4338,22 @@ const BLOCK_TABLE = [
 		setSlider(args, util) { return this.__tmc('turbomc_setSlider', [args.INDEX, args.VALUE], 'command', function () { this.preview('setSlider '); }, util); }
 		setScroll(args, util) { return this.__tmc('turbomc_setScroll', [args.Y], 'command', function () { this.preview('setScroll ' + args.Y); }, util); }
 		guiKey(args, util) { return this.__tmc('turbomc_guiKey', [args.KEY], 'command', function () { this.preview('guiKey ' + args.KEY); }, util); }
-		widgetResult(args, util) { return this.__tmc('turbomc_widgetResult', [], 'reporter', function () { return 'idle'; }, util); }
 		playerField(args, util) { return this.__tmc('turbomc_playerField', [args.FIELD], 'reporter', function () { return 0; }, util); }
 		onGround(args, util) { return this.__tmc('turbomc_onGround', [], 'boolean', function () { this.preview('onGround'); return true; }, util); }
 		inWater(args, util) { return this.__tmc('turbomc_inWater', [], 'boolean', function () { return false; }, util); }
 		inLava(args, util) { return this.__tmc('turbomc_inLava', [], 'boolean', function () { return false; }, util); }
+		playerJson(args, util) { return this.__tmc('turbomc_playerJson', [], 'reporter', function () { return '{"name":"","uuid":"","health":0,"max_health":20,"absorption":0,"food":20,"saturation":5,"xp_level":0,"xp_progress":0,"armor":0,"air":300,"gamemode":"","dimension":"","x":0,"y":0,"z":0,"motion_x":0,"motion_y":0,"motion_z":0,"yaw":0,"pitch":0,"on_ground":false,"in_water":false,"in_lava":false,"selected_slot":1,"effects":[]}'; }, util); }
+		respawn(args, util) { return this.__tmc('turbomc_respawn', [], 'command', function () { this.preview('respawn'); }, util); }
 		inventoryQuery(args, util) { return this.__tmc('turbomc_inventoryQuery', [args.RANGE, args.ITEM, args.ASK], 'reporter', function () { return 0; }, util); }
 		namedSlot(args, util) { return this.__tmc('turbomc_namedSlot', [args.RANGE, args.NAME], 'reporter', function () { return -1; }, util); }
 		namedCount(args, util) { return this.__tmc('turbomc_namedCount', [args.RANGE, args.NAME], 'reporter', function () { return 0; }, util); }
 		inventoryFull(args, util) { return this.__tmc('turbomc_inventoryFull', [], 'boolean', function () { return false; }, util); }
 		inventoryJson(args, util) { return this.__tmc('turbomc_inventoryJson', [], 'reporter', function () { return '[]'; }, util); }
 		heldItemField(args, util) { return this.__tmc('turbomc_heldItemField', [args.FIELD], 'reporter', function () { return ''; }, util); }
-		playerJson(args, util) { return this.__tmc('turbomc_playerJson', [], 'reporter', function () { return '{"name":"","uuid":"","health":0,"max_health":20,"absorption":0,"food":20,"saturation":5,"xp_level":0,"xp_progress":0,"armor":0,"air":300,"gamemode":"","dimension":"","x":0,"y":0,"z":0,"motion_x":0,"motion_y":0,"motion_z":0,"yaw":0,"pitch":0,"on_ground":false,"in_water":false,"in_lava":false,"selected_slot":1,"effects":[]}'; }, util); }
-		respawn(args, util) { return this.__tmc('turbomc_respawn', [], 'command', function () { this.preview('respawn'); }, util); }
+		snapshotKeys(args, util) { return this.__tmc('turbomc_snapshotKeys', [args.KIND], 'reporter', function () { return '[]'; }, util); }
 		isDay(args, util) { return this.__tmc('turbomc_isDay', [], 'boolean', function () { return true; }, util); }
 		biome(args, util) { return this.__tmc('turbomc_biome', [], 'reporter', function () { return 'minecraft:plains'; }, util); }
+		worldJson(args, util) { return this.__tmc('turbomc_worldJson', [], 'reporter', function () { return '{"time":0,"day":1,"moon_phase":0,"raining":false,"thundering":false,"dimension":"","biome":"","light":0}'; }, util); }
 		blockBelow(args, util) { return this.__tmc('turbomc_blockBelow', [], 'reporter', function () { return 'minecraft:grass_block'; }, util); }
 		blockInFront(args, util) { return this.__tmc('turbomc_blockInFront', [], 'boolean', function () { this.preview('blockInFront'); return false; }, util); }
 		blockAt(args, util) { return this.__tmc('turbomc_blockAt', [args.X, args.Y, args.Z], 'reporter', function () { this.preview('blockAt ' + args.X + ',' + args.Y + ',' + args.Z); return 'minecraft:air'; }, util); }
@@ -4351,19 +4361,17 @@ const BLOCK_TABLE = [
 		frontBlock(args, util) { return this.__tmc('turbomc_frontBlock', [], 'reporter', function () { return 'minecraft:air'; }, util); }
 		aimPos(args, util) { return this.__tmc('turbomc_aimPos', [args.AXIS], 'reporter', function () { return 0; }, util); }
 		playersJson(args, util) { return this.__tmc('turbomc_playersJson', [], 'reporter', function () { return '[]'; }, util); }
+		scanJson(args, util) { return this.__tmc('turbomc_scanJson', [args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2, args.LIMIT], 'reporter', function () { return '{"x1":0,"y1":0,"z1":0,"x2":0,"y2":0,"z2":0,"truncated":false,"blocks":[]}'; }, util); }
+		nearestBlockField(args, util) { return this.__tmc('turbomc_nearestBlockField', [args.BLOCK, args.FIELD, args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2], 'reporter', function () { return 0; }, util); }
+		queryBlockVar(args, util) { return this.__tmcIntoVar('turbomc_blockAt', [args.X, args.Y, args.Z], args.VAR, util); }
+		queryBlockJsonVar(args, util) { return this.__tmcIntoVar('turbomc_blockJson', [args.X, args.Y, args.Z], args.VAR, util); }
+		queryScanVar(args, util) { return this.__tmcIntoVar('turbomc_scanJson', [args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2, args.LIMIT], args.VAR, util); }
+		queryNearestVar(args, util) { return this.__tmcIntoVar('turbomc_nearestBlockField', [args.BLOCK, args.FIELD, args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2], args.VAR, util); }
 		scoreboardTitle(args, util) { return this.__tmc('turbomc_scoreboardTitle', [], 'reporter', function () { return ''; }, util); }
 		scoreboardCount(args, util) { return this.__tmc('turbomc_scoreboardCount', [], 'reporter', function () { return 0; }, util); }
 		scoreboardLine(args, util) { return this.__tmc('turbomc_scoreboardLine', [args.N, args.FIELD], 'reporter', function () { return ''; }, util); }
 		scoreboardMatch(args, util) { return this.__tmc('turbomc_scoreboardMatch', [args.KEYWORD], 'reporter', function () { return ''; }, util); }
 		scoreboardJson(args, util) { return this.__tmc('turbomc_scoreboardJson', [], 'reporter', function () { return '{"title":"","lines":[],"scores":[],"visible":false}'; }, util); }
-		worldJson(args, util) { return this.__tmc('turbomc_worldJson', [], 'reporter', function () { return '{"time":0,"day":1,"moon_phase":0,"raining":false,"thundering":false,"dimension":"","biome":"","light":0}'; }, util); }
-		scanJson(args, util) { return this.__tmc('turbomc_scanJson', [args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2, args.LIMIT], 'reporter', function () { return '{"x1":0,"y1":0,"z1":0,"x2":0,"y2":0,"z2":0,"truncated":false,"blocks":[]}'; }, util); }
-		queryBlockVar(args, util) { return this.__tmcIntoVar('turbomc_blockAt', [args.X, args.Y, args.Z], args.VAR, util); }
-		queryBlockJsonVar(args, util) { return this.__tmcIntoVar('turbomc_blockJson', [args.X, args.Y, args.Z], args.VAR, util); }
-		queryScanVar(args, util) { return this.__tmcIntoVar('turbomc_scanJson', [args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2, args.LIMIT], args.VAR, util); }
-		queryNearestVar(args, util) { return this.__tmcIntoVar('turbomc_nearestBlockField', [args.BLOCK, args.FIELD, args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2], args.VAR, util); }
-		nearestBlockField(args, util) { return this.__tmc('turbomc_nearestBlockField', [args.BLOCK, args.FIELD, args.X1, args.Y1, args.Z1, args.X2, args.Y2, args.Z2], 'reporter', function () { return 0; }, util); }
-		snapshotKeys(args, util) { return this.__tmc('turbomc_snapshotKeys', [args.KIND], 'reporter', function () { return '[]'; }, util); }
 		hudJson(args, util) { return this.__tmc('turbomc_hudJson', [], 'reporter', function () { return '{"visible":false,"title":{"text":"","subtitle":"","ticks":0,"fade_in":0,"stay":0,"fade_out":0,"visible":false},"actionbar":{"text":"","ticks":0,"tinted":false,"visible":false},"bossbars":[],"tab":{"visible":false,"header":[],"footer":[]}}'; }, util); }
 		hudField(args, util) { return this.__tmc('turbomc_hudField', [args.PART, args.FIELD], 'reporter', function () { return ''; }, util); }
 		hudBossBarCount(args, util) { return this.__tmc('turbomc_hudBossBarCount', [], 'reporter', function () { return 0; }, util); }
@@ -4379,12 +4387,12 @@ const BLOCK_TABLE = [
 		command(args, util) { return this.__tmc('turbomc_command', [args.COMMAND], 'command', function () { this.preview('command ' + args.COMMAND); }, util); }
 		chatSource(args, util) { return this.__tmc('turbomc_chatSource', [args.SOURCE], 'reporter', function () { this.preview('chatSource'); return ''; }, util); }
 		chatHistory(args, util) { return this.__tmc('turbomc_chatHistory', [args.COUNT], 'reporter', function () { return '[]'; }, util); }
+		aiSystem(args, util) { return this.__tmc('turbomc_aiSystem', [args.SESSION, args.TEXT], 'command', function () { this.preview('aiSystem'); }, util); }
 		aiAsk(args, util) { return this.__tmc('turbomc_aiAsk', [args.SESSION, args.TEXT], 'command', function () { this.preview('aiAsk ' + args.SESSION + ' ' + args.TEXT); }, util); }
 		aiReply(args, util) { return this.__tmc('turbomc_aiReply', [args.SESSION], 'reporter', function () { this.preview('aiReply'); return ''; }, util); }
-		aiSystem(args, util) { return this.__tmc('turbomc_aiSystem', [args.SESSION, args.TEXT], 'command', function () { this.preview('aiSystem'); }, util); }
 		aiReset(args, util) { return this.__tmc('turbomc_aiReset', [args.SESSION], 'command', function () { this.preview('aiReset'); }, util); }
-		jsonIs(args, util) { return __tmcJson('jsonIs', [args.json, args.check], true); }
 		jsonNew(args, util) { return __tmcJson('jsonNew', [args.json], false); }
+		jsonIs(args, util) { return __tmcJson('jsonIs', [args.json, args.check], true); }
 		jsonLength(args, util) { return __tmcJson('jsonLength', [args.json], false); }
 		jsonHasKey(args, util) { return __tmcJson('jsonHasKey', [args.json, args.key], true); }
 		jsonGetAll(args, util) { return __tmcJson('jsonGetAll', [args.json, args.Stype], false); }
@@ -4395,18 +4403,18 @@ const BLOCK_TABLE = [
 		jsonDelete(args, util) { return __tmcJson('jsonDelete', [args.json, args.item], false); }
 		jsonGetPath(args, util) { return __tmcJson('jsonGetPath', [args.json, args.path], false); }
 		jsonSetPath(args, util) { return __tmcJson('jsonSetPath', [args.json, args.path, args.data], false); }
-		jsonArrayPush(args, util) { return __tmcJson('jsonArrayPush', [args.json, args.item], false); }
-		jsonArraySet(args, util) { return __tmcJson('jsonArraySet', [args.json, args.pos, args.item], false); }
-		jsonArrayInsert(args, util) { return __tmcJson('jsonArrayInsert', [args.json, args.pos, args.item], false); }
-		jsonArrayDelete(args, util) { return __tmcJson('jsonArrayDelete', [args.json, args.item], false); }
-		jsonArrayRemoveAll(args, util) { return __tmcJson('jsonArrayRemoveAll', [args.json, args.item], false); }
 		jsonArrayItemNum(args, util) { return __tmcJson('jsonArrayItemNum', [args.item, args.json], false); }
 		jsonArrayFromTo(args, util) { return __tmcJson('jsonArrayFromTo', [args.json, args.item, args.item2], false); }
+		jsonArrayPush(args, util) { return __tmcJson('jsonArrayPush', [args.json, args.item], false); }
+		jsonArrayInsert(args, util) { return __tmcJson('jsonArrayInsert', [args.json, args.pos, args.item], false); }
+		jsonArraySet(args, util) { return __tmcJson('jsonArraySet', [args.json, args.pos, args.item], false); }
 		jsonArraySetLen(args, util) { return __tmcJson('jsonArraySetLen', [args.json, args.len], false); }
-		jsonArrayConcat(args, util) { return __tmcJson('jsonArrayConcat', [args.json, args.json2], false); }
-		jsonArrayMapField(args, util) { return __tmcJson('jsonArrayMapField', [args.json, args.key], false); }
+		jsonArrayDelete(args, util) { return __tmcJson('jsonArrayDelete', [args.json, args.item], false); }
+		jsonArrayRemoveAll(args, util) { return __tmcJson('jsonArrayRemoveAll', [args.json, args.item], false); }
 		jsonArrayCreate(args, util) { return __tmcJson('jsonArrayCreate', [args.d, args.text], false); }
 		jsonArrayJoin(args, util) { return __tmcJson('jsonArrayJoin', [args.d, args.json], false); }
+		jsonArrayConcat(args, util) { return __tmcJson('jsonArrayConcat', [args.json, args.json2], false); }
+		jsonArrayMapField(args, util) { return __tmcJson('jsonArrayMapField', [args.json, args.key], false); }
 		jsonArraySort(args, util) { return __tmcJson('jsonArraySort', [args.list, args.order], false); }
 		jsonArrayTextFilter(args, util) { return __tmcJson('jsonArrayTextFilter', [args.list, args.options, args.text, args.type], false); }
 		jsonArrayAnalysis(args, util) { return __tmcJson('jsonArrayAnalysis', [args.list, args.analysis], false); }
@@ -7890,6 +7898,16 @@ function installRemote(Scratch, ext, meta) {
 				if (field === 'custom_name') {
 					return item ? item.custom_name : '';
 				}
+				// lore / custom_data：返回 JSON 文本，与游戏内读数同形（可接 JSON 积木）
+				if (field === 'lore') {
+					return JSON.stringify(item && Array.isArray(item.lore) ? item.lore : []);
+				}
+				if (field === 'custom_data') {
+					return JSON.stringify(item && item.custom_data && typeof item.custom_data === 'object' ? item.custom_data : {});
+				}
+				if (field === 'enchantments') {
+					return JSON.stringify(item && item.enchantments && typeof item.enchantments === 'object' ? item.enchantments : {});
+				}
 				return item ? item.id : '';
 			},
 		'turbomc_screenJson': (s) => (s && s.ui ? JSON.stringify(s.ui) : '{}'),
@@ -7929,6 +7947,7 @@ function installRemote(Scratch, ext, meta) {
 		'turbomc_onGround': (s) => !!(s && s.onGround),
 		'turbomc_inWater': (s) => !!(s && s.inWater),
 		'turbomc_inLava': (s) => !!(s && s.inLava),
+		'turbomc_playerJson': (s) => JSON.stringify(s && s.me ? s.me : {}),
 		'turbomc_inventoryQuery': (s, a) => {
 				const range = (a && a[0]) === 'screen' ? 'screen' : 'backpack';
 				// 与 Java 侧同一套判定：'any' 才是不限物品，空串仍是「查不到」
@@ -7975,7 +7994,7 @@ function installRemote(Scratch, ext, meta) {
 		'turbomc_inventoryJson': (s) => JSON.stringify(s && Array.isArray(s.inv) ? s.inv : []),
 		'turbomc_heldItemField': (s, a) => {
 				const field = String((a && a[0]) || 'id').trim().toLowerCase();
-				const hand = s && s.hand ? s.hand : {id: '', custom_name: '', count: 0, maxDurability: 0, durability: 0};
+				const hand = s && s.hand ? s.hand : {id: '', custom_name: '', count: 0, maxDurability: 0, durability: 0, lore: [], custom_data: {}, enchantments: {}};
 				if (field === 'count') {
 					return hand.count;
 				}
@@ -7989,11 +8008,29 @@ function installRemote(Scratch, ext, meta) {
 				if (field === 'custom_name') {
 					return hand.custom_name || '';
 				}
+				// lore / custom_data：返回 JSON 文本，与游戏内读数同形（可接 JSON 积木）
+				if (field === 'lore') {
+					return JSON.stringify(Array.isArray(hand.lore) ? hand.lore : []);
+				}
+				if (field === 'custom_data') {
+					return JSON.stringify(hand.custom_data && typeof hand.custom_data === 'object' ? hand.custom_data : {});
+				}
+				if (field === 'enchantments') {
+					return JSON.stringify(hand.enchantments && typeof hand.enchantments === 'object' ? hand.enchantments : {});
+				}
 				return hand.id;
 			},
-		'turbomc_playerJson': (s) => JSON.stringify(s && s.me ? s.me : {}),
+		'turbomc_snapshotKeys': (s, a) => {
+				const kind = String((a && a[0]) || 'player').trim().toLowerCase();
+				const table = S.welcome && S.welcome.snapshotKeys ? S.welcome.snapshotKeys : null;
+				if (!table) {
+					return '[]';
+				}
+				return JSON.stringify(Array.isArray(table[kind]) ? table[kind] : []);
+			},
 		'turbomc_isDay': (s) => !!(s && s.isDay),
 		'turbomc_biome': (s) => (s ? s.biome : ''),
+		'turbomc_worldJson': (s) => JSON.stringify(s && s.worldInfo ? s.worldInfo : {}),
 		'turbomc_blockBelow': (s) => (s ? s.below : ''),
 		'turbomc_blockInFront': (s) => !!(s && s.aim && s.aim.has),
 		'turbomc_frontBlock': (s) => (s && s.aim ? s.aim.block : ''),
@@ -8029,15 +8066,6 @@ function installRemote(Scratch, ext, meta) {
 			},
 		'turbomc_scoreboardJson': (s) => JSON.stringify(s && s.scoreboard
 				? s.scoreboard : {title: '', lines: [], scores: [], visible: false}),
-		'turbomc_worldJson': (s) => JSON.stringify(s && s.worldInfo ? s.worldInfo : {}),
-		'turbomc_snapshotKeys': (s, a) => {
-				const kind = String((a && a[0]) || 'player').trim().toLowerCase();
-				const table = S.welcome && S.welcome.snapshotKeys ? S.welcome.snapshotKeys : null;
-				if (!table) {
-					return '[]';
-				}
-				return JSON.stringify(Array.isArray(table[kind]) ? table[kind] : []);
-			},
 		'turbomc_hudJson': (s) => JSON.stringify(s && s.hud ? s.hud : {
 				visible: false,
 				title: {text: '', subtitle: '', ticks: 0, fade_in: 0, stay: 0, fade_out: 0, visible: false},

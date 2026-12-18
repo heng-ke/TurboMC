@@ -164,7 +164,7 @@ src/client/java/xyz/turbomc/client/
 
 ```
 turbowarp/src/
-├── blocks.data.js             118 块积木、32 个菜单、17 个分组标题、每块的占位方法体
+├── blocks.data.js             118 块积木、32 个菜单、19 个分组标题、每块的占位方法体
 ├── items.data.js              1505 条物品（注册名|中文名|英文名）
 ├── blockids.data.js           1168 条方块（同格式；方块表 ≠ 物品表，见 §26）
 ├── remote-client.js           远程桥客户端：连接面板、__tmc、快照缓存、帽子匹配（见 §7.7）
@@ -924,7 +924,7 @@ Rhino 没有 Worker，Promise 被拒，整个 `loadProject` 失败。玩家看�
 `assets/turbomc/vm/turbomc-extension.es5.js`（运行时副本）都由
 `node tools/build-extension.js` 渲染，数据源是：
 
-- `turbowarp/src/blocks.data.js` —— 118 块积木、32 个菜单、17 个分组标题、每块的占位方法体；
+- `turbowarp/src/blocks.data.js` —— 118 块积木、32 个菜单、19 个分组标题、每块的占位方法体；
 - `turbowarp/src/items.data.js` —— 1505 条物品（`注册名|中文名|英文名`）；
 - `turbowarp/src/blockids.data.js` —— 1168 条方块（同格式，两张表不可互相代替，见 §26）。
 
@@ -1136,6 +1136,12 @@ accessor 走编译期解析，字段改名会在构建或启动阶段被 `defaul
 **刻意跳过**，避免把整个物品树倒进每 tick 快照。上限：lore 16 行、custom_data 32 键、
 单值 256 字符（`Snapshots.LORE_LIMIT` / `NBT_LIMIT` / `ITEM_TEXT_LIMIT`）。
 `item` 与 `screen.items` 都带这两个键，`screen` 仍多一个 `player_slot`。
+**附魔读取合并两个组件**（2026-12-18）：`minecraft:enchantments`（普通附魔物品）与
+`minecraft:stored_enchantments`（附魔书）在 `WorldQueries.readEnchantments()` 合并，同 id 取较高
+等级——只读前者会让附魔书的 `enchantments` 恒为空；形状为 `{附魔id: 等级}`。
+同一形状也透出到「手中的 [字段]」与「槽位 [i] 的 [字段]」（`lore` / `custom_data` / `enchantments`
+三个选项）：本地积木返回 JSON 文本（空手/空槽分别为 `[]`、`{}`、`{}`），远程快照的 `hand`
+直接挂数组与对象，浏览器侧读数由 `blocks.data.js` 的 `heldItemField` / `slotField` 读同一形状。
 
 **熔炉进度拿不到**：1.21.11 的 NBT 键名已改为 snake_case
 （`cooking_time_spent` / `cooking_total_time` / `lit_time_remaining` / `lit_total_time`），

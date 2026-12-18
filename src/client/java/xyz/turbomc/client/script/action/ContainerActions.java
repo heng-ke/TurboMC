@@ -175,6 +175,16 @@ public final class ContainerActions {
 				}
 				return stack.getCustomName().getString();
 			}
+			// lore / custom_data / enchantments：与快照字段同形（JSON 文本），空槽给 "[]" / "{}"
+			case "lore" -> {
+				return JsonText.stringify(WorldQueries.itemLore(stack));
+			}
+			case "custom_data" -> {
+				return JsonText.stringify(WorldQueries.itemCustomData(stack));
+			}
+			case "enchantments" -> {
+				return JsonText.stringify(WorldQueries.itemEnchantments(stack));
+			}
 			default -> {
 				return empty ? "" : Registries.ITEM.getId(stack.getItem()).toString();
 			}

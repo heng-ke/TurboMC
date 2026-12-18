@@ -95,6 +95,16 @@ module.exports = {
 				if (field === 'custom_name') {
 					return item ? item.custom_name : '';
 				}
+				// lore / custom_data：返回 JSON 文本，与游戏内读数同形（可接 JSON 积木）
+				if (field === 'lore') {
+					return JSON.stringify(item && Array.isArray(item.lore) ? item.lore : []);
+				}
+				if (field === 'custom_data') {
+					return JSON.stringify(item && item.custom_data && typeof item.custom_data === 'object' ? item.custom_data : {});
+				}
+				if (field === 'enchantments') {
+					return JSON.stringify(item && item.enchantments && typeof item.enchantments === 'object' ? item.enchantments : {});
+				}
 				return item ? item.id : '';
 			}
 		},
@@ -140,6 +150,9 @@ module.exports = {
 		{opcode: 'screenClass', blockType: 'reporter', text: {en: 'screen class', zh: '界面类名'}, stub: "return '';",
 			read: (s) => (s && s.gui ? s.gui['class'] : '')
 		},
+		{opcode: 'widgetResult', blockType: 'reporter', text: {en: 'last widget result', zh: '上次控件操作结果'}, stub: "return 'idle';",
+			read: (s) => (s && s.gui && s.gui.result ? s.gui.result : 'idle')
+		},
 		// 点击一律「按下 + 松开」成对发送：滑块与滚动容器的状态收尾都在 release，
 		// 只发按下会让界面停在「按住」，随后鼠标一动值就跳。
 		{opcode: 'clickWidget', blockType: 'command', text: {en: 'click widget [INDEX]', zh: '点击控件 [INDEX]'},
@@ -172,9 +185,6 @@ module.exports = {
 			arguments: {KEY: {type: 'string', defaultValue: "enter", menu: 'guiKeyName'}},
 			stub: 'this.preview(\'guiKey \' + args.KEY);'
 		},
-		{opcode: 'widgetResult', blockType: 'reporter', text: {en: 'last widget result', zh: '上次控件操作结果'}, stub: "return 'idle';",
-			read: (s) => (s && s.gui && s.gui.result ? s.gui.result : 'idle')
-		},
 		{label: {en: 'Player', zh: '玩家状态'}},
 		// 玩家的数值/文本字段全部走这一块下拉。sb3 里存的是 opcode，被合并掉的细粒度
 		// opcode 在旧工程里表现为未知积木（迁移策略见 ARCHITECTURE §6.2）。
@@ -198,6 +208,11 @@ module.exports = {
 		{opcode: 'onGround', blockType: 'boolean', text: {en: 'on ground?', zh: '站在地面？'}, stub: 'this.preview(\'onGround\'); return true;', read: (s) => !!(s && s.onGround)},
 		{opcode: 'inWater', blockType: 'boolean', text: {en: 'in water?', zh: '在水中?'}, read: (s) => !!(s && s.inWater), stub: 'return false;'},
 		{opcode: 'inLava', blockType: 'boolean', text: {en: 'in lava?', zh: '在岩浆中?'}, read: (s) => !!(s && s.inLava), stub: 'return false;'},
+		// 快照：游戏状态 → JSON 文本，只读（ARCHITECTURE §26）。占位方法返回带真实键名的骨架，
+		// 这样作者在浏览器里也能用 json.get_path 把取值路径调通，只是数值是假的
+		{opcode: 'playerJson', blockType: 'reporter', text: {en: 'player snapshot', zh: '玩家快照'}, read: (s) => JSON.stringify(s && s.me ? s.me : {}), stub: 'return \'{"name":"","uuid":"","health":0,"max_health":20,"absorption":0,"food":20,"saturation":5,"xp_level":0,"xp_progress":0,"armor":0,"air":300,"gamemode":"","dimension":"","x":0,"y":0,"z":0,"motion_x":0,"motion_y":0,"motion_z":0,"yaw":0,"pitch":0,"on_ground":false,"in_water":false,"in_lava":false,"selected_slot":1,"effects":[]}\';'},
+		{opcode: 'respawn', blockType: 'command', text: {en: 'respawn', zh: '重生'}, stub: 'this.preview(\'respawn\');'},
+		{label: {en: 'Inventory & hand', zh: '背包与手持'}},
 		// 背包与界面是两套槽位，不能合并成一句「背包中 [ITEM] 的槽位」——那会把界面
 		// 槽位号当成背包槽位号。所以用 RANGE 显式区分，ASK 决定要数量还是首个槽位。
 		// 参数名用 ASK 而非 KIND：KIND 已被「[快照] 的字段」占用，同名会让参数标签表撞键。
@@ -274,7 +289,7 @@ module.exports = {
 		{opcode: 'heldItemField', blockType: 'reporter', text: {en: 'held [FIELD]', zh: '手中的 [FIELD]'}, arguments: {FIELD: {type: 'string', defaultValue: "id", menu: 'heldField'}}, stub: 'return \'\';',
 			read: (s, a) => {
 				const field = String((a && a[0]) || 'id').trim().toLowerCase();
-				const hand = s && s.hand ? s.hand : {id: '', custom_name: '', count: 0, maxDurability: 0, durability: 0};
+				const hand = s && s.hand ? s.hand : {id: '', custom_name: '', count: 0, maxDurability: 0, durability: 0, lore: [], custom_data: {}, enchantments: {}};
 				if (field === 'count') {
 					return hand.count;
 				}
@@ -288,16 +303,34 @@ module.exports = {
 				if (field === 'custom_name') {
 					return hand.custom_name || '';
 				}
+				// lore / custom_data：返回 JSON 文本，与游戏内读数同形（可接 JSON 积木）
+				if (field === 'lore') {
+					return JSON.stringify(Array.isArray(hand.lore) ? hand.lore : []);
+				}
+				if (field === 'custom_data') {
+					return JSON.stringify(hand.custom_data && typeof hand.custom_data === 'object' ? hand.custom_data : {});
+				}
+				if (field === 'enchantments') {
+					return JSON.stringify(hand.enchantments && typeof hand.enchantments === 'object' ? hand.enchantments : {});
+				}
 				return hand.id;
 			}
 		},
-		// 快照：游戏状态 → JSON 文本，只读（ARCHITECTURE §26）。占位方法返回带真实键名的骨架，
-		// 这样作者在浏览器里也能用 json.get_path 把取值路径调通，只是数值是假的
-		{opcode: 'playerJson', blockType: 'reporter', text: {en: 'player snapshot', zh: '玩家快照'}, read: (s) => JSON.stringify(s && s.me ? s.me : {}), stub: 'return \'{"name":"","uuid":"","health":0,"max_health":20,"absorption":0,"food":20,"saturation":5,"xp_level":0,"xp_progress":0,"armor":0,"air":300,"gamemode":"","dimension":"","x":0,"y":0,"z":0,"motion_x":0,"motion_y":0,"motion_z":0,"yaw":0,"pitch":0,"on_ground":false,"in_water":false,"in_lava":false,"selected_slot":1,"effects":[]}\';'},
-		{opcode: 'respawn', blockType: 'command', text: {en: 'respawn', zh: '重生'}, stub: 'this.preview(\'respawn\');'},
 		{label: {en: 'World', zh: '世界查询'}},
+		// 快照字段：键清单的运行时出口，接到「说」上就能看全（键盘名不必翻文档）
+		{opcode: 'snapshotKeys', blockType: 'reporter', text: {en: 'fields of [KIND]', zh: '[KIND] 的字段'}, arguments: {KIND: {type: 'string', defaultValue: "player", menu: 'snapshotKind'}}, stub: 'return \'[]\';',
+			read: (s, a) => {
+				const kind = String((a && a[0]) || 'player').trim().toLowerCase();
+				const table = S.welcome && S.welcome.snapshotKeys ? S.welcome.snapshotKeys : null;
+				if (!table) {
+					return '[]';
+				}
+				return JSON.stringify(Array.isArray(table[kind]) ? table[kind] : []);
+			}
+		},
 		{opcode: 'isDay', blockType: 'boolean', text: {en: 'is daytime?', zh: '是白天?'}, read: (s) => !!(s && s.isDay), stub: 'return true;'},
 		{opcode: 'biome', blockType: 'reporter', text: {en: 'biome', zh: '当前生物群系'}, read: (s) => (s ? s.biome : ''), stub: 'return \'minecraft:plains\';'},
+		{opcode: 'worldJson', blockType: 'reporter', text: {en: 'world snapshot', zh: '世界快照'}, read: (s) => JSON.stringify(s && s.worldInfo ? s.worldInfo : {}), stub: 'return \'{"time":0,"day":1,"moon_phase":0,"raining":false,"thundering":false,"dimension":"","biome":"","light":0}\';'},
 		{opcode: 'blockBelow', blockType: 'reporter', text: {en: 'block below', zh: '脚下方块'}, read: (s) => (s ? s.below : ''), stub: 'return \'minecraft:grass_block\';'},
 		{opcode: 'blockInFront', blockType: 'boolean', text: {en: 'block in front?', zh: '前方有方块？'}, read: (s) => !!(s && s.aim && s.aim.has), stub: 'this.preview(\'blockInFront\'); return false;'},
 		{opcode: 'blockAt', blockType: 'reporter', text: {en: 'block at x[X] y[Y] z[Z]', zh: '坐标处方块 x[X] y[Y] z[Z]'}, arguments: {X: {type: 'number', defaultValue: 0}, Y: {type: 'number', defaultValue: 64}, Z: {type: 'number', defaultValue: 0}}, stub: 'this.preview(\'blockAt \' + args.X + \',\' + args.Y + \',\' + args.Z); return \'minecraft:air\';', unsupported: true},
@@ -306,6 +339,35 @@ module.exports = {
 		{opcode: 'aimPos', blockType: 'reporter', text: {en: 'aimed block [AXIS] position', zh: '准星方块的 [AXIS] 坐标'}, arguments: {AXIS: {type: 'string', defaultValue: "x", menu: 'axis'}}, read: (s, a) => (s && s.aim ? s.aim[a[0]] : 0), stub: 'return 0;'},
 		// 在线玩家：只有 uuid/名称/延迟/游戏模式可靠，坐标血量背包服务端不下发
 		{opcode: 'playersJson', blockType: 'reporter', text: {en: 'online players snapshot', zh: '在线玩家快照'}, read: (s) => JSON.stringify(s && Array.isArray(s.players) ? s.players : []), stub: 'return \'[]\';'},
+		// 区域扫描：只给非空气方块；体积上限 8192 格、条数上限 [LIMIT]，超出置 truncated
+		{opcode: 'scanJson', blockType: 'reporter', text: {en: 'scan x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] max [LIMIT]', zh: '扫描 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] 限 [LIMIT]'}, arguments: {X1: {type: 'number', defaultValue: 0}, Y1: {type: 'number', defaultValue: 64}, Z1: {type: 'number', defaultValue: 0}, X2: {type: 'number', defaultValue: 15}, Y2: {type: 'number', defaultValue: 79}, Z2: {type: 'number', defaultValue: 15}, LIMIT: {type: 'number', defaultValue: 4096}}, stub: 'return \'{"x1":0,"y1":0,"z1":0,"x2":0,"y2":0,"z2":0,"truncated":false,"blocks":[]}\';', unsupported: true},
+		// 「最近方块」与「区域扫描」同族但语义不同：扫描给全集，这块给单目标。
+		// 参数个数压不下去（6 个数字槽 + 两个菜单 + 变量槽），这块天生比别的积木宽；
+		// 构建期已取消宽度校验，不再需要单独放宽上限。
+		// 浏览器侧无从预取任意坐标的结果，与 blockAt / blockJson / scanJson 同类：unsupported。
+		{opcode: 'nearestBlockField', blockType: 'reporter',
+			text: {en: 'nearest [BLOCK] [FIELD] x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2]', zh: '最近 [BLOCK] 的 [FIELD] 在 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2]'},
+			arguments: {
+				// 默认「任意方块」：不做过滤时取最近的非空气方块（不排除空气的话，
+				// 最近的一格永远是玩家头顶/脚下的空气，距离 0，这块就没有意义了）
+				BLOCK: {type: 'string', defaultValue: 'any', menu: 'blockId'},
+				FIELD: {type: 'string', defaultValue: 'x', menu: 'blockField'},
+				X1: {type: 'number', defaultValue: 0},
+				Y1: {type: 'number', defaultValue: 64},
+				Z1: {type: 'number', defaultValue: 0},
+				X2: {type: 'number', defaultValue: 15},
+				Y2: {type: 'number', defaultValue: 79},
+				Z2: {type: 'number', defaultValue: 15}
+			},
+			stub: 'return 0;',
+			unsupported: true},
+		// 远程调试用的「查询落变量」：宿主管不到浏览器 VM 的变量，所以这类积木由 JS 层
+		// 先取值再写变量（见 build-extension 的 intoVarSource 分支）。
+		{opcode: 'queryBlockVar', blockType: 'command', text: {en: 'block at x[X] y[Y] z[Z] → var [VAR]', zh: '查询 x[X] y[Y] z[Z] 的方块 → 变量 [VAR]'}, arguments: {X: {type: 'number', defaultValue: 0}, Y: {type: 'number', defaultValue: 64}, Z: {type: 'number', defaultValue: 0}, VAR: {type: 'string', defaultValue: "方块"}}, intoVarSource: 'blockAt'},
+		{opcode: 'queryBlockJsonVar', blockType: 'command', text: {en: 'block snapshot x[X] y[Y] z[Z] → var [VAR]', zh: '方块快照 x[X] y[Y] z[Z] → 变量 [VAR]'}, arguments: {X: {type: 'number', defaultValue: 0}, Y: {type: 'number', defaultValue: 64}, Z: {type: 'number', defaultValue: 0}, VAR: {type: 'string', defaultValue: "方块数据"}}, intoVarSource: 'blockJson'},
+		{opcode: 'queryScanVar', blockType: 'command', text: {en: 'scan x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] max [LIMIT] → var [VAR]', zh: '扫描 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] 限 [LIMIT] → 变量 [VAR]'}, arguments: {X1: {type: 'number', defaultValue: 0}, Y1: {type: 'number', defaultValue: 64}, Z1: {type: 'number', defaultValue: 0}, X2: {type: 'number', defaultValue: 15}, Y2: {type: 'number', defaultValue: 79}, Z2: {type: 'number', defaultValue: 15}, LIMIT: {type: 'number', defaultValue: 4096}, VAR: {type: 'string', defaultValue: "扫描结果"}}, intoVarSource: 'scanJson'},
+		{opcode: 'queryNearestVar', blockType: 'command', text: {en: 'nearest [BLOCK] [FIELD] x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] → var [VAR]', zh: '最近 [BLOCK] 的 [FIELD] 在 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] → 变量 [VAR]'}, arguments: {BLOCK: {type: 'string', defaultValue: 'any', menu: 'blockId'}, FIELD: {type: 'string', defaultValue: 'x', menu: 'blockField'}, X1: {type: 'number', defaultValue: 0}, Y1: {type: 'number', defaultValue: 64}, Z1: {type: 'number', defaultValue: 0}, X2: {type: 'number', defaultValue: 15}, Y2: {type: 'number', defaultValue: 79}, Z2: {type: 'number', defaultValue: 15}, VAR: {type: 'string', defaultValue: "最近方块"}}, intoVarSource: 'nearestBlockField'},
+		{label: {en: 'Scoreboard', zh: '记分板'}},
 		// 侧边记分板：服务器把倒计时/金币/阶段写在 sidebar 上，客户端本就能读到。
 		// 行序会随服务端刷新而变化，所以除了「第 N 行」还提供「含关键字的行」——
 		// 后者不依赖行号，是脚本里的主力取法。
@@ -350,46 +412,6 @@ module.exports = {
 			read: (s) => JSON.stringify(s && s.scoreboard
 				? s.scoreboard : {title: '', lines: [], scores: [], visible: false}),
 			stub: 'return \'{"title":"","lines":[],"scores":[],"visible":false}\';'},
-		{opcode: 'worldJson', blockType: 'reporter', text: {en: 'world snapshot', zh: '世界快照'}, read: (s) => JSON.stringify(s && s.worldInfo ? s.worldInfo : {}), stub: 'return \'{"time":0,"day":1,"moon_phase":0,"raining":false,"thundering":false,"dimension":"","biome":"","light":0}\';'},
-		// 区域扫描：只给非空气方块；体积上限 8192 格、条数上限 [LIMIT]，超出置 truncated
-		{opcode: 'scanJson', blockType: 'reporter', text: {en: 'scan x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] max [LIMIT]', zh: '扫描 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] 限 [LIMIT]'}, arguments: {X1: {type: 'number', defaultValue: 0}, Y1: {type: 'number', defaultValue: 64}, Z1: {type: 'number', defaultValue: 0}, X2: {type: 'number', defaultValue: 15}, Y2: {type: 'number', defaultValue: 79}, Z2: {type: 'number', defaultValue: 15}, LIMIT: {type: 'number', defaultValue: 4096}}, stub: 'return \'{"x1":0,"y1":0,"z1":0,"x2":0,"y2":0,"z2":0,"truncated":false,"blocks":[]}\';', unsupported: true},
-		// 远程调试用的「查询落变量」：宿主管不到浏览器 VM 的变量，所以这类积木由 JS 层
-		// 先取值再写变量（见 build-extension 的 intoVarSource 分支）。
-		{opcode: 'queryBlockVar', blockType: 'command', text: {en: 'block at x[X] y[Y] z[Z] → var [VAR]', zh: '查询 x[X] y[Y] z[Z] 的方块 → 变量 [VAR]'}, arguments: {X: {type: 'number', defaultValue: 0}, Y: {type: 'number', defaultValue: 64}, Z: {type: 'number', defaultValue: 0}, VAR: {type: 'string', defaultValue: "方块"}}, intoVarSource: 'blockAt'},
-		{opcode: 'queryBlockJsonVar', blockType: 'command', text: {en: 'block snapshot x[X] y[Y] z[Z] → var [VAR]', zh: '方块快照 x[X] y[Y] z[Z] → 变量 [VAR]'}, arguments: {X: {type: 'number', defaultValue: 0}, Y: {type: 'number', defaultValue: 64}, Z: {type: 'number', defaultValue: 0}, VAR: {type: 'string', defaultValue: "方块数据"}}, intoVarSource: 'blockJson'},
-		{opcode: 'queryScanVar', blockType: 'command', text: {en: 'scan x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] max [LIMIT] → var [VAR]', zh: '扫描 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] 限 [LIMIT] → 变量 [VAR]'}, arguments: {X1: {type: 'number', defaultValue: 0}, Y1: {type: 'number', defaultValue: 64}, Z1: {type: 'number', defaultValue: 0}, X2: {type: 'number', defaultValue: 15}, Y2: {type: 'number', defaultValue: 79}, Z2: {type: 'number', defaultValue: 15}, LIMIT: {type: 'number', defaultValue: 4096}, VAR: {type: 'string', defaultValue: "扫描结果"}}, intoVarSource: 'scanJson'},
-		{opcode: 'queryNearestVar', blockType: 'command', text: {en: 'nearest [BLOCK] [FIELD] x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] → var [VAR]', zh: '最近 [BLOCK] 的 [FIELD] 在 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] → 变量 [VAR]'}, arguments: {BLOCK: {type: 'string', defaultValue: 'any', menu: 'blockId'}, FIELD: {type: 'string', defaultValue: 'x', menu: 'blockField'}, X1: {type: 'number', defaultValue: 0}, Y1: {type: 'number', defaultValue: 64}, Z1: {type: 'number', defaultValue: 0}, X2: {type: 'number', defaultValue: 15}, Y2: {type: 'number', defaultValue: 79}, Z2: {type: 'number', defaultValue: 15}, VAR: {type: 'string', defaultValue: "最近方块"}}, intoVarSource: 'nearestBlockField'},
-		// 「最近方块」与「区域扫描」同族但语义不同：扫描给全集，这块给单目标。
-		// 参数个数压不下去（6 个数字槽 + 两个菜单 + 变量槽），这块天生比别的积木宽；
-		// 构建期已取消宽度校验，不再需要单独放宽上限。
-		// 浏览器侧无从预取任意坐标的结果，与 blockAt / blockJson / scanJson 同类：unsupported。
-		{opcode: 'nearestBlockField', blockType: 'reporter',
-			text: {en: 'nearest [BLOCK] [FIELD] x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2]', zh: '最近 [BLOCK] 的 [FIELD] 在 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2]'},
-			arguments: {
-				// 默认「任意方块」：不做过滤时取最近的非空气方块（不排除空气的话，
-				// 最近的一格永远是玩家头顶/脚下的空气，距离 0，这块就没有意义了）
-				BLOCK: {type: 'string', defaultValue: 'any', menu: 'blockId'},
-				FIELD: {type: 'string', defaultValue: 'x', menu: 'blockField'},
-				X1: {type: 'number', defaultValue: 0},
-				Y1: {type: 'number', defaultValue: 64},
-				Z1: {type: 'number', defaultValue: 0},
-				X2: {type: 'number', defaultValue: 15},
-				Y2: {type: 'number', defaultValue: 79},
-				Z2: {type: 'number', defaultValue: 15}
-			},
-			stub: 'return 0;',
-			unsupported: true},
-		// 快照字段：键清单的运行时出口，接到「说」上就能看全（键盘名不必翻文档）
-		{opcode: 'snapshotKeys', blockType: 'reporter', text: {en: 'fields of [KIND]', zh: '[KIND] 的字段'}, arguments: {KIND: {type: 'string', defaultValue: "player", menu: 'snapshotKind'}}, stub: 'return \'[]\';',
-			read: (s, a) => {
-				const kind = String((a && a[0]) || 'player').trim().toLowerCase();
-				const table = S.welcome && S.welcome.snapshotKeys ? S.welcome.snapshotKeys : null;
-				if (!table) {
-					return '[]';
-				}
-				return JSON.stringify(Array.isArray(table[kind]) ? table[kind] : []);
-			}
-		},
 		{label: {en: 'Screen HUD', zh: '屏幕 HUD'}},
 		// 原版 HUD 的文字层：标题 / 副标题 / 动作栏 / Boss 栏 / Tab 页眉页脚。
 		// 与上面「世界查询」不同源——那些是常驻数据，HUD 上的字播完就没，
@@ -538,6 +560,7 @@ module.exports = {
 				return JSON.stringify(history.slice(Math.max(0, history.length - count)));
 			}
 		},
+		{opcode: 'aiSystem', blockType: 'command', text: {en: 'set system prompt of session [SESSION] to [TEXT]', zh: '设置会话 [SESSION] 的系统提示为 [TEXT]'}, arguments: {SESSION: {type: 'string', defaultValue: "main"}, TEXT: {type: 'string', defaultValue: "you are a Minecraft helper"}}, stub: 'this.preview(\'aiSystem\');'},
 		{opcode: 'aiAsk', blockType: 'command', text: {en: 'ask session [SESSION] to reply to [TEXT]', zh: '让会话 [SESSION] 回应 [TEXT]'}, arguments: {SESSION: {type: 'string', defaultValue: "main"}, TEXT: {type: 'string', defaultValue: "hello"}}, stub: 'this.preview(\'aiAsk \' + args.SESSION + \' \' + args.TEXT);'},
 		{opcode: 'aiReply', blockType: 'reporter', text: {en: 'last reply of session [SESSION]', zh: '会话 [SESSION] 的最后回复'}, arguments: {SESSION: {type: 'string', defaultValue: "main"}}, stub: 'this.preview(\'aiReply\'); return \'\';',
 			read: (s, a) => {
@@ -550,11 +573,10 @@ module.exports = {
 				return table[key] === undefined || table[key] === null ? '' : String(table[key]);
 			}
 		},
-		{opcode: 'aiSystem', blockType: 'command', text: {en: 'set system prompt of session [SESSION] to [TEXT]', zh: '设置会话 [SESSION] 的系统提示为 [TEXT]'}, arguments: {SESSION: {type: 'string', defaultValue: "main"}, TEXT: {type: 'string', defaultValue: "you are a Minecraft helper"}}, stub: 'this.preview(\'aiSystem\');'},
 		{opcode: 'aiReset', blockType: 'command', text: {en: 'clear conversation of session [SESSION]', zh: '清空会话 [SESSION] 的对话记录'}, arguments: {SESSION: {type: 'string', defaultValue: "main"}}, stub: 'this.preview(\'aiReset\');'},
 		{label: {en: 'JSON · Check & create', zh: 'JSON · 校验与新建'}},
-		{opcode: 'jsonIs', blockType: 'boolean', text: {en: 'is [json] [check]?', zh: '[json] 是 [check] 吗?'}, arguments: {json: {type: 'string', defaultValue: "{\"a\":1}"}, check: {type: 'string', defaultValue: "valid", menu: 'jsonCheck'}}},
 		{opcode: 'jsonNew', blockType: 'reporter', text: {en: 'new [json]', zh: '新建 [json]'}, arguments: {json: {type: 'string', defaultValue: "Object", menu: 'jsonKind'}}},
+		{opcode: 'jsonIs', blockType: 'boolean', text: {en: 'is [json] [check]?', zh: '[json] 是 [check] 吗?'}, arguments: {json: {type: 'string', defaultValue: "{\"a\":1}"}, check: {type: 'string', defaultValue: "valid", menu: 'jsonCheck'}}},
 		{opcode: 'jsonLength', blockType: 'reporter', text: {en: 'length of [json]', zh: '[json] 的长度'}, arguments: {json: {type: 'string', defaultValue: "{\"a\":1,\"b\":2}"}}},
 		{opcode: 'jsonHasKey', blockType: 'boolean', text: {en: '[json] contains key [key]?', zh: '[json] 包含键 [key] 吗?'}, arguments: {json: {type: 'string', defaultValue: "{\"a\":1}"}, key: {type: 'string', defaultValue: "a"}}},
 		{opcode: 'jsonGetAll', blockType: 'reporter', text: {en: 'all [Stype] of [json]', zh: '[json] 的全部 [Stype]'}, arguments: {json: {type: 'string', defaultValue: "{\"a\":1,\"b\":2}"}, Stype: {type: 'string', menu: 'jsonAll'}}},
@@ -567,19 +589,19 @@ module.exports = {
 		{opcode: 'jsonGetPath', blockType: 'reporter', text: {en: 'value by path [path] in [json]', zh: '[json] 中路径 [path] 的值'}, arguments: {json: {type: 'string', defaultValue: "{\"a\":{\"b\":[1,0]}}"}, path: {type: 'string', defaultValue: "[\"a\",\"b\",1]"}}},
 		{opcode: 'jsonSetPath', blockType: 'reporter', text: {en: 'set value by path [path] in [json] to [data]', zh: '把 [json] 中路径 [path] 的值设为 [data]'}, arguments: {json: {type: 'string', defaultValue: "{\"a\":{\"b\":[1,0]}}"}, path: {type: 'string', defaultValue: "[\"a\",\"b\",1]"}, data: {type: 'string', defaultValue: "2"}}},
 		{label: {en: 'JSON · Array access', zh: 'JSON · 数组读写'}},
-		{opcode: 'jsonArrayPush', blockType: 'reporter', text: {en: 'add [item] to array [json]', zh: '向数组 [json] 添加 [item]'}, arguments: {json: {type: 'string', defaultValue: "[\"a\"]"}, item: {type: 'string', defaultValue: "b"}}},
-		{opcode: 'jsonArraySet', blockType: 'reporter', text: {en: 'replace item [pos] of [json] with [item]', zh: '把数组 [json] 的第 [pos] 项换成 [item]'}, arguments: {json: {type: 'string', defaultValue: "[\"a\",\"b\"]"}, pos: {type: 'number', defaultValue: 2}, item: {type: 'string', defaultValue: "c"}}},
-		{opcode: 'jsonArrayInsert', blockType: 'reporter', text: {en: 'insert [item] at [pos] of array [json]', zh: '在数组 [json] 的第 [pos] 项插入 [item]'}, arguments: {json: {type: 'string', defaultValue: "[\"a\",\"b\"]"}, pos: {type: 'number', defaultValue: 2}, item: {type: 'string', defaultValue: "c"}}},
-		{opcode: 'jsonArrayDelete', blockType: 'reporter', text: {en: 'delete item [item] of array [json]', zh: '删除数组 [json] 的第 [item] 项'}, arguments: {json: {type: 'string', defaultValue: "[\"a\",\"b\"]"}, item: {type: 'number', defaultValue: 2}}},
-		{opcode: 'jsonArrayRemoveAll', blockType: 'reporter', text: {en: 'delete all [item] in array [json]', zh: '删除数组 [json] 中所有 [item]'}, arguments: {json: {type: 'string', defaultValue: "[\"a\",\"b\",\"a\"]"}, item: {type: 'string', defaultValue: "a"}}},
 		{opcode: 'jsonArrayItemNum', blockType: 'reporter', text: {en: 'item # of [item] in array [json]', zh: '[item] 在数组 [json] 中的项号'}, arguments: {item: {type: 'string', defaultValue: "a"}, json: {type: 'string', defaultValue: "[\"a\",\"b\"]"}}},
 		{opcode: 'jsonArrayFromTo', blockType: 'reporter', text: {en: 'items [item] to [item2] of array [json]', zh: '数组 [json] 的第 [item] 到第 [item2] 项'}, arguments: {json: {type: 'string', defaultValue: "[1,2,3]"}, item: {type: 'number', defaultValue: 2}, item2: {type: 'number', defaultValue: 3}}},
+		{opcode: 'jsonArrayPush', blockType: 'reporter', text: {en: 'add [item] to array [json]', zh: '向数组 [json] 添加 [item]'}, arguments: {json: {type: 'string', defaultValue: "[\"a\"]"}, item: {type: 'string', defaultValue: "b"}}},
+		{opcode: 'jsonArrayInsert', blockType: 'reporter', text: {en: 'insert [item] at [pos] of array [json]', zh: '在数组 [json] 的第 [pos] 项插入 [item]'}, arguments: {json: {type: 'string', defaultValue: "[\"a\",\"b\"]"}, pos: {type: 'number', defaultValue: 2}, item: {type: 'string', defaultValue: "c"}}},
+		{opcode: 'jsonArraySet', blockType: 'reporter', text: {en: 'replace item [pos] of [json] with [item]', zh: '把数组 [json] 的第 [pos] 项换成 [item]'}, arguments: {json: {type: 'string', defaultValue: "[\"a\",\"b\"]"}, pos: {type: 'number', defaultValue: 2}, item: {type: 'string', defaultValue: "c"}}},
 		{opcode: 'jsonArraySetLen', blockType: 'reporter', text: {en: 'set length of array [json] to [len]', zh: '把数组 [json] 的长度设为 [len]'}, arguments: {json: {type: 'string', defaultValue: "[\"a\",\"b\"]"}, len: {type: 'number', defaultValue: 1}}},
+		{opcode: 'jsonArrayDelete', blockType: 'reporter', text: {en: 'delete item [item] of array [json]', zh: '删除数组 [json] 的第 [item] 项'}, arguments: {json: {type: 'string', defaultValue: "[\"a\",\"b\"]"}, item: {type: 'number', defaultValue: 2}}},
+		{opcode: 'jsonArrayRemoveAll', blockType: 'reporter', text: {en: 'delete all [item] in array [json]', zh: '删除数组 [json] 中所有 [item]'}, arguments: {json: {type: 'string', defaultValue: "[\"a\",\"b\",\"a\"]"}, item: {type: 'string', defaultValue: "a"}}},
 		{label: {en: 'JSON · Array transform', zh: 'JSON · 数组变换'}},
-		{opcode: 'jsonArrayConcat', blockType: 'reporter', text: {en: 'concatenate array [json] [json2]', zh: '拼接数组 [json] 和 [json2]'}, arguments: {json: {type: 'string', defaultValue: "[\"a\"]"}, json2: {type: 'string', defaultValue: "[\"b\"]"}}},
-		{opcode: 'jsonArrayMapField', blockType: 'reporter', text: {en: 'get all values with key [key] in array [json]', zh: '数组 [json] 中所有对象的 [key] 值'}, arguments: {json: {type: 'string', defaultValue: "[{\"a\":1},{\"a\":2}]"}, key: {type: 'string', defaultValue: "a"}}},
 		{opcode: 'jsonArrayCreate', blockType: 'reporter', text: {en: 'create array by [text] with delimiter [d]', zh: '按分隔符 [d] 把文本 [text] 拆成数组'}, arguments: {d: {type: 'string', defaultValue: ","}, text: {type: 'string', defaultValue: "a,b"}}},
 		{opcode: 'jsonArrayJoin', blockType: 'reporter', text: {en: 'join string by array [json] with delimiter [d]', zh: '用分隔符 [d] 把数组 [json] 拼成文本'}, arguments: {d: {type: 'string', defaultValue: ","}, json: {type: 'string', defaultValue: "[\"a\",\"b\"]"}}},
+		{opcode: 'jsonArrayConcat', blockType: 'reporter', text: {en: 'concatenate array [json] [json2]', zh: '拼接数组 [json] 和 [json2]'}, arguments: {json: {type: 'string', defaultValue: "[\"a\"]"}, json2: {type: 'string', defaultValue: "[\"b\"]"}}},
+		{opcode: 'jsonArrayMapField', blockType: 'reporter', text: {en: 'get all values with key [key] in array [json]', zh: '数组 [json] 中所有对象的 [key] 值'}, arguments: {json: {type: 'string', defaultValue: "[{\"a\":1},{\"a\":2}]"}, key: {type: 'string', defaultValue: "a"}}},
 		{opcode: 'jsonArraySort', blockType: 'reporter', text: {en: 'sort array [list] in [order] order', zh: '数组 [list] 按 [order] 排序'}, arguments: {list: {type: 'string', defaultValue: "[3,1,2]"}, order: {type: 'string', menu: 'jsonSort'}}},
 		{opcode: 'jsonArrayTextFilter', blockType: 'reporter', text: {en: 'filter [list] text [options] [text] return [type]', zh: '筛选 [list] 文本 [options] [text] 返回 [type]'}, arguments: {list: {type: 'string', defaultValue: "[\"a\",\"b\"]"}, options: {type: 'string', menu: 'jsonFilter'}, text: {type: 'string', defaultValue: "a"}, type: {type: 'string', menu: 'jsonKind'}}},
 		{opcode: 'jsonArrayAnalysis', blockType: 'reporter', text: {en: '[analysis] of array [list]', zh: '数组 [list] 的 [analysis]'}, arguments: {list: {type: 'string', defaultValue: "[1,2,3]"}, analysis: {type: 'string', menu: 'jsonAnalysis'}}},
@@ -699,14 +721,20 @@ module.exports = {
 			{text: {en: 'custom name', zh: '自定义名称'}, value: 'custom_name'},
 			{text: {en: 'durability %', zh: '耐久百分比'}, value: 'durability'},
 			{text: {en: 'count', zh: '数量'}, value: 'count'},
-			{text: {en: 'max durability', zh: '最大耐久'}, value: 'max_durability'}
+			{text: {en: 'max durability', zh: '最大耐久'}, value: 'max_durability'},
+			{text: {en: 'lore', zh: '物品描述'}, value: 'lore'},
+			{text: {en: 'custom data', zh: '自定义数据'}, value: 'custom_data'},
+			{text: {en: 'enchantments', zh: '附魔'}, value: 'enchantments'}
 		]},
 		slotField: {acceptReporters: false, items: [
 			{text: {en: 'item', zh: '物品'}, value: 'id'},
 			{text: {en: 'amount', zh: '数量'}, value: 'amount'},
 			{text: {en: 'max durability', zh: '最大耐久'}, value: 'max_durability'},
 			{text: {en: 'damage', zh: '已损耗'}, value: 'damage'},
-			{text: {en: 'custom name', zh: '自定义名称'}, value: 'custom_name'}
+			{text: {en: 'custom name', zh: '自定义名称'}, value: 'custom_name'},
+			{text: {en: 'lore', zh: '物品描述'}, value: 'lore'},
+			{text: {en: 'custom data', zh: '自定义数据'}, value: 'custom_data'},
+			{text: {en: 'enchantments', zh: '附魔'}, value: 'enchantments'}
 		]},
 		// 控件字段：菜单不接受报告器。拼错的字段名过去会静默退回「类型」，
 		// 那会让作者以为「名称读出来怎么是 button」而查很久。

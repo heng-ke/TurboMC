@@ -391,32 +391,59 @@ public final class Snapshots {
 		i.addProperty("damage", item.damage());
 		i.addProperty("max_damage", item.maxDamage());
 		i.addProperty("custom_name", item.customName());
-		JsonObject enchantments = new JsonObject();
-		if (item.enchantments() != null) {
-			for (Map.Entry<String, Integer> entry : item.enchantments().entrySet()) {
-				enchantments.addProperty(entry.getKey(), entry.getValue());
+		i.add("enchantments", enchantmentsObject(item.enchantments()));
+		i.add("lore", loreArray(item.lore()));
+		i.add("custom_data", customDataObject(item.customData()));
+		return i;
+	}
+
+	/**
+	 * 附魔的 JSON 对象形态：附魔 id → 等级；{@code null} 与空表都输出 {@code {}}。
+	 *
+	 * <p>公开给「手中的 [字段]」「槽位 [i] 的 [字段]」的 {@code enchantments} 选项，与快照条目同形。</p>
+	 */
+	public static JsonObject enchantmentsObject(Map<String, Integer> enchantments) {
+		JsonObject object = new JsonObject();
+		if (enchantments != null) {
+			for (Map.Entry<String, Integer> entry : enchantments.entrySet()) {
+				object.addProperty(entry.getKey(), entry.getValue());
 			}
 		}
-		i.add("enchantments", enchantments);
-		JsonArray lore = new JsonArray();
-		if (item.lore() != null) {
-			for (String line : item.lore()) {
-				lore.add(line == null ? "" : line);
+		return object;
+	}
+
+	/**
+	 * lore 的 JSON 数组形态：{@code null} 与空表都输出 {@code []}。
+	 *
+	 * <p>公开给「手持物品的字段」「槽位字段」积木，与快照条目共用同一形状，脚本取法只学一次。</p>
+	 */
+	public static JsonArray loreArray(List<String> lore) {
+		JsonArray array = new JsonArray();
+		if (lore != null) {
+			for (String line : lore) {
+				array.add(line == null ? "" : line);
 			}
 		}
-		i.add("lore", lore);
-		JsonObject customData = new JsonObject();
-		if (item.customData() != null) {
-			for (Map.Entry<String, Object> entry : item.customData().entrySet()) {
+		return array;
+	}
+
+	/**
+	 * custom_data 的 JSON 对象形态：数字保持数字，其余转字符串；{@code null} 与空表都输出 {@code {}}。
+	 *
+	 * <p>与 {@link #loreArray(List)} 一样公开给手持/槽位字段积木，策略与 {@code block_entity.nbt} 一致。</p>
+	 */
+	public static JsonObject customDataObject(Map<String, Object> customData) {
+		JsonObject object = new JsonObject();
+		if (customData != null) {
+			for (Map.Entry<String, Object> entry : customData.entrySet()) {
 				if (entry.getValue() instanceof Number number) {
-					customData.addProperty(entry.getKey(), number.doubleValue());
+					object.addProperty(entry.getKey(), number.doubleValue());
 				} else {
-					customData.addProperty(entry.getKey(), String.valueOf(entry.getValue()));
+					object.addProperty(entry.getKey(), String.valueOf(entry.getValue()));
 				}
 			}
 		}
-		i.add("custom_data", customData);
-		return i;
+		return object;
 	}
 
 	// 在线玩家 / 聊天

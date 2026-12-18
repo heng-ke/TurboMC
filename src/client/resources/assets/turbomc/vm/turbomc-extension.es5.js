@@ -2960,6 +2960,11 @@ var BLOCK_TABLE = [
 						text: T('screen class', '界面类名')
 					},
 					{
+						opcode: 'widgetResult',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('last widget result', '上次控件操作结果')
+					},
+					{
 						opcode: 'clickWidget',
 						blockType: Scratch.BlockType.COMMAND,
 						text: T('click widget [INDEX]', '点击控件 [INDEX]'),
@@ -3027,11 +3032,6 @@ var BLOCK_TABLE = [
 						}
 					},
 					{
-						opcode: 'widgetResult',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('last widget result', '上次控件操作结果')
-					},
-					{
 						opcode: 'playerField',
 						blockType: Scratch.BlockType.REPORTER,
 						text: T('player [FIELD]', '玩家的 [FIELD]'),
@@ -3054,6 +3054,16 @@ var BLOCK_TABLE = [
 						opcode: 'inLava',
 						blockType: Scratch.BlockType.BOOLEAN,
 						text: T('in lava?', '在岩浆中?')
+					},
+					{
+						opcode: 'playerJson',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('player snapshot', '玩家快照')
+					},
+					{
+						opcode: 'respawn',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('respawn', '重生')
 					},
 					{
 						opcode: 'inventoryQuery',
@@ -3106,14 +3116,13 @@ var BLOCK_TABLE = [
 						}
 					},
 					{
-						opcode: 'playerJson',
+						opcode: 'snapshotKeys',
 						blockType: Scratch.BlockType.REPORTER,
-						text: T('player snapshot', '玩家快照')
-					},
-					{
-						opcode: 'respawn',
-						blockType: Scratch.BlockType.COMMAND,
-						text: T('respawn', '重生')
+						text: T('fields of [KIND]', '[KIND] 的字段'),
+						argOrder: ['KIND'],
+						arguments: {
+							KIND: {type: Scratch.ArgumentType.STRING, defaultValue: 'player', menu: 'snapshotKind'}
+						}
 					},
 					{
 						opcode: 'isDay',
@@ -3124,6 +3133,11 @@ var BLOCK_TABLE = [
 						opcode: 'biome',
 						blockType: Scratch.BlockType.REPORTER,
 						text: T('biome', '当前生物群系')
+					},
+					{
+						opcode: 'worldJson',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('world snapshot', '世界快照')
 					},
 					{
 						opcode: 'blockBelow',
@@ -3177,45 +3191,6 @@ var BLOCK_TABLE = [
 						text: T('online players snapshot', '在线玩家快照')
 					},
 					{
-						opcode: 'scoreboardTitle',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('scoreboard title', '记分板标题')
-					},
-					{
-						opcode: 'scoreboardCount',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('scoreboard line count', '记分板行数')
-					},
-					{
-						opcode: 'scoreboardLine',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('scoreboard line [N] [FIELD]', '记分板第 [N] 行的 [FIELD]'),
-						argOrder: ['N', 'FIELD'],
-						arguments: {
-							N: {type: Scratch.ArgumentType.NUMBER, defaultValue: 1},
-							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'text', menu: 'scoreboardField'}
-						}
-					},
-					{
-						opcode: 'scoreboardMatch',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('scoreboard line containing [KEYWORD]', '记分板含 [KEYWORD] 的行'),
-						argOrder: ['KEYWORD'],
-						arguments: {
-							KEYWORD: {type: Scratch.ArgumentType.STRING, defaultValue: '金币'}
-						}
-					},
-					{
-						opcode: 'scoreboardJson',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('scoreboard snapshot', '记分板快照')
-					},
-					{
-						opcode: 'worldJson',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('world snapshot', '世界快照')
-					},
-					{
 						opcode: 'scanJson',
 						blockType: Scratch.BlockType.REPORTER,
 						text: T('scan x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2] max [LIMIT]', '扫描 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2] 限 [LIMIT]'),
@@ -3228,6 +3203,22 @@ var BLOCK_TABLE = [
 							Y2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 79},
 							Z2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15},
 							LIMIT: {type: Scratch.ArgumentType.NUMBER, defaultValue: 4096}
+						}
+					},
+					{
+						opcode: 'nearestBlockField',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('nearest [BLOCK] [FIELD] x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2]', '最近 [BLOCK] 的 [FIELD] 在 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2]'),
+						argOrder: ['BLOCK', 'FIELD', 'X1', 'Y1', 'Z1', 'X2', 'Y2', 'Z2'],
+						arguments: {
+							BLOCK: {type: Scratch.ArgumentType.STRING, defaultValue: 'any', menu: 'blockId'},
+							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'x', menu: 'blockField'},
+							X1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							Y1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 64},
+							Z1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+							X2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15},
+							Y2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 79},
+							Z2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15}
 						}
 					},
 					{
@@ -3288,29 +3279,38 @@ var BLOCK_TABLE = [
 						}
 					},
 					{
-						opcode: 'nearestBlockField',
+						opcode: 'scoreboardTitle',
 						blockType: Scratch.BlockType.REPORTER,
-						text: T('nearest [BLOCK] [FIELD] x[X1] y[Y1] z[Z1] to x[X2] y[Y2] z[Z2]', '最近 [BLOCK] 的 [FIELD] 在 x[X1] y[Y1] z[Z1] 到 x[X2] y[Y2] z[Z2]'),
-						argOrder: ['BLOCK', 'FIELD', 'X1', 'Y1', 'Z1', 'X2', 'Y2', 'Z2'],
+						text: T('scoreboard title', '记分板标题')
+					},
+					{
+						opcode: 'scoreboardCount',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('scoreboard line count', '记分板行数')
+					},
+					{
+						opcode: 'scoreboardLine',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('scoreboard line [N] [FIELD]', '记分板第 [N] 行的 [FIELD]'),
+						argOrder: ['N', 'FIELD'],
 						arguments: {
-							BLOCK: {type: Scratch.ArgumentType.STRING, defaultValue: 'any', menu: 'blockId'},
-							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'x', menu: 'blockField'},
-							X1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
-							Y1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 64},
-							Z1: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
-							X2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15},
-							Y2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 79},
-							Z2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 15}
+							N: {type: Scratch.ArgumentType.NUMBER, defaultValue: 1},
+							FIELD: {type: Scratch.ArgumentType.STRING, defaultValue: 'text', menu: 'scoreboardField'}
 						}
 					},
 					{
-						opcode: 'snapshotKeys',
+						opcode: 'scoreboardMatch',
 						blockType: Scratch.BlockType.REPORTER,
-						text: T('fields of [KIND]', '[KIND] 的字段'),
-						argOrder: ['KIND'],
+						text: T('scoreboard line containing [KEYWORD]', '记分板含 [KEYWORD] 的行'),
+						argOrder: ['KEYWORD'],
 						arguments: {
-							KIND: {type: Scratch.ArgumentType.STRING, defaultValue: 'player', menu: 'snapshotKind'}
+							KEYWORD: {type: Scratch.ArgumentType.STRING, defaultValue: '金币'}
 						}
+					},
+					{
+						opcode: 'scoreboardJson',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('scoreboard snapshot', '记分板快照')
 					},
 					{
 						opcode: 'hudJson',
@@ -3449,6 +3449,16 @@ var BLOCK_TABLE = [
 						}
 					},
 					{
+						opcode: 'aiSystem',
+						blockType: Scratch.BlockType.COMMAND,
+						text: T('set system prompt of session [SESSION] to [TEXT]', '设置会话 [SESSION] 的系统提示为 [TEXT]'),
+						argOrder: ['SESSION', 'TEXT'],
+						arguments: {
+							SESSION: {type: Scratch.ArgumentType.STRING, defaultValue: 'main'},
+							TEXT: {type: Scratch.ArgumentType.STRING, defaultValue: 'you are a Minecraft helper'}
+						}
+					},
+					{
 						opcode: 'aiAsk',
 						blockType: Scratch.BlockType.COMMAND,
 						text: T('ask session [SESSION] to reply to [TEXT]', '让会话 [SESSION] 回应 [TEXT]'),
@@ -3468,22 +3478,21 @@ var BLOCK_TABLE = [
 						}
 					},
 					{
-						opcode: 'aiSystem',
-						blockType: Scratch.BlockType.COMMAND,
-						text: T('set system prompt of session [SESSION] to [TEXT]', '设置会话 [SESSION] 的系统提示为 [TEXT]'),
-						argOrder: ['SESSION', 'TEXT'],
-						arguments: {
-							SESSION: {type: Scratch.ArgumentType.STRING, defaultValue: 'main'},
-							TEXT: {type: Scratch.ArgumentType.STRING, defaultValue: 'you are a Minecraft helper'}
-						}
-					},
-					{
 						opcode: 'aiReset',
 						blockType: Scratch.BlockType.COMMAND,
 						text: T('clear conversation of session [SESSION]', '清空会话 [SESSION] 的对话记录'),
 						argOrder: ['SESSION'],
 						arguments: {
 							SESSION: {type: Scratch.ArgumentType.STRING, defaultValue: 'main'}
+						}
+					},
+					{
+						opcode: 'jsonNew',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('new [json]', '新建 [json]'),
+						argOrder: ['json'],
+						arguments: {
+							json: {type: Scratch.ArgumentType.STRING, defaultValue: 'Object', menu: 'jsonKind'}
 						}
 					},
 					{
@@ -3494,15 +3503,6 @@ var BLOCK_TABLE = [
 						arguments: {
 							json: {type: Scratch.ArgumentType.STRING, defaultValue: '{"a":1}'},
 							check: {type: Scratch.ArgumentType.STRING, defaultValue: 'valid', menu: 'jsonCheck'}
-						}
-					},
-					{
-						opcode: 'jsonNew',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('new [json]', '新建 [json]'),
-						argOrder: ['json'],
-						arguments: {
-							json: {type: Scratch.ArgumentType.STRING, defaultValue: 'Object', menu: 'jsonKind'}
 						}
 					},
 					{
@@ -3605,6 +3605,27 @@ var BLOCK_TABLE = [
 						}
 					},
 					{
+						opcode: 'jsonArrayItemNum',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('item # of [item] in array [json]', '[item] 在数组 [json] 中的项号'),
+						argOrder: ['item', 'json'],
+						arguments: {
+							item: {type: Scratch.ArgumentType.STRING, defaultValue: 'a'},
+							json: {type: Scratch.ArgumentType.STRING, defaultValue: '["a","b"]'}
+						}
+					},
+					{
+						opcode: 'jsonArrayFromTo',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('items [item] to [item2] of array [json]', '数组 [json] 的第 [item] 到第 [item2] 项'),
+						argOrder: ['json', 'item', 'item2'],
+						arguments: {
+							json: {type: Scratch.ArgumentType.STRING, defaultValue: '[1,2,3]'},
+							item: {type: Scratch.ArgumentType.NUMBER, defaultValue: 2},
+							item2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 3}
+						}
+					},
+					{
 						opcode: 'jsonArrayPush',
 						blockType: Scratch.BlockType.REPORTER,
 						text: T('add [item] to array [json]', '向数组 [json] 添加 [item]'),
@@ -3612,6 +3633,17 @@ var BLOCK_TABLE = [
 						arguments: {
 							json: {type: Scratch.ArgumentType.STRING, defaultValue: '["a"]'},
 							item: {type: Scratch.ArgumentType.STRING, defaultValue: 'b'}
+						}
+					},
+					{
+						opcode: 'jsonArrayInsert',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('insert [item] at [pos] of array [json]', '在数组 [json] 的第 [pos] 项插入 [item]'),
+						argOrder: ['json', 'pos', 'item'],
+						arguments: {
+							json: {type: Scratch.ArgumentType.STRING, defaultValue: '["a","b"]'},
+							pos: {type: Scratch.ArgumentType.NUMBER, defaultValue: 2},
+							item: {type: Scratch.ArgumentType.STRING, defaultValue: 'c'}
 						}
 					},
 					{
@@ -3626,14 +3658,13 @@ var BLOCK_TABLE = [
 						}
 					},
 					{
-						opcode: 'jsonArrayInsert',
+						opcode: 'jsonArraySetLen',
 						blockType: Scratch.BlockType.REPORTER,
-						text: T('insert [item] at [pos] of array [json]', '在数组 [json] 的第 [pos] 项插入 [item]'),
-						argOrder: ['json', 'pos', 'item'],
+						text: T('set length of array [json] to [len]', '把数组 [json] 的长度设为 [len]'),
+						argOrder: ['json', 'len'],
 						arguments: {
 							json: {type: Scratch.ArgumentType.STRING, defaultValue: '["a","b"]'},
-							pos: {type: Scratch.ArgumentType.NUMBER, defaultValue: 2},
-							item: {type: Scratch.ArgumentType.STRING, defaultValue: 'c'}
+							len: {type: Scratch.ArgumentType.NUMBER, defaultValue: 1}
 						}
 					},
 					{
@@ -3657,34 +3688,23 @@ var BLOCK_TABLE = [
 						}
 					},
 					{
-						opcode: 'jsonArrayItemNum',
+						opcode: 'jsonArrayCreate',
 						blockType: Scratch.BlockType.REPORTER,
-						text: T('item # of [item] in array [json]', '[item] 在数组 [json] 中的项号'),
-						argOrder: ['item', 'json'],
+						text: T('create array by [text] with delimiter [d]', '按分隔符 [d] 把文本 [text] 拆成数组'),
+						argOrder: ['d', 'text'],
 						arguments: {
-							item: {type: Scratch.ArgumentType.STRING, defaultValue: 'a'},
+							d: {type: Scratch.ArgumentType.STRING, defaultValue: ','},
+							text: {type: Scratch.ArgumentType.STRING, defaultValue: 'a,b'}
+						}
+					},
+					{
+						opcode: 'jsonArrayJoin',
+						blockType: Scratch.BlockType.REPORTER,
+						text: T('join string by array [json] with delimiter [d]', '用分隔符 [d] 把数组 [json] 拼成文本'),
+						argOrder: ['d', 'json'],
+						arguments: {
+							d: {type: Scratch.ArgumentType.STRING, defaultValue: ','},
 							json: {type: Scratch.ArgumentType.STRING, defaultValue: '["a","b"]'}
-						}
-					},
-					{
-						opcode: 'jsonArrayFromTo',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('items [item] to [item2] of array [json]', '数组 [json] 的第 [item] 到第 [item2] 项'),
-						argOrder: ['json', 'item', 'item2'],
-						arguments: {
-							json: {type: Scratch.ArgumentType.STRING, defaultValue: '[1,2,3]'},
-							item: {type: Scratch.ArgumentType.NUMBER, defaultValue: 2},
-							item2: {type: Scratch.ArgumentType.NUMBER, defaultValue: 3}
-						}
-					},
-					{
-						opcode: 'jsonArraySetLen',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('set length of array [json] to [len]', '把数组 [json] 的长度设为 [len]'),
-						argOrder: ['json', 'len'],
-						arguments: {
-							json: {type: Scratch.ArgumentType.STRING, defaultValue: '["a","b"]'},
-							len: {type: Scratch.ArgumentType.NUMBER, defaultValue: 1}
 						}
 					},
 					{
@@ -3705,26 +3725,6 @@ var BLOCK_TABLE = [
 						arguments: {
 							json: {type: Scratch.ArgumentType.STRING, defaultValue: '[{"a":1},{"a":2}]'},
 							key: {type: Scratch.ArgumentType.STRING, defaultValue: 'a'}
-						}
-					},
-					{
-						opcode: 'jsonArrayCreate',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('create array by [text] with delimiter [d]', '按分隔符 [d] 把文本 [text] 拆成数组'),
-						argOrder: ['d', 'text'],
-						arguments: {
-							d: {type: Scratch.ArgumentType.STRING, defaultValue: ','},
-							text: {type: Scratch.ArgumentType.STRING, defaultValue: 'a,b'}
-						}
-					},
-					{
-						opcode: 'jsonArrayJoin',
-						blockType: Scratch.BlockType.REPORTER,
-						text: T('join string by array [json] with delimiter [d]', '用分隔符 [d] 把数组 [json] 拼成文本'),
-						argOrder: ['d', 'json'],
-						arguments: {
-							d: {type: Scratch.ArgumentType.STRING, defaultValue: ','},
-							json: {type: Scratch.ArgumentType.STRING, defaultValue: '["a","b"]'}
 						}
 					},
 					{
@@ -3874,14 +3874,20 @@ var BLOCK_TABLE = [
 							{text: T('custom name', '自定义名称'), value: 'custom_name'},
 							{text: T('durability %', '耐久百分比'), value: 'durability'},
 							{text: T('count', '数量'), value: 'count'},
-							{text: T('max durability', '最大耐久'), value: 'max_durability'}
+							{text: T('max durability', '最大耐久'), value: 'max_durability'},
+							{text: T('lore', '物品描述'), value: 'lore'},
+							{text: T('custom data', '自定义数据'), value: 'custom_data'},
+							{text: T('enchantments', '附魔'), value: 'enchantments'}
 					]},
 					slotField: {acceptReporters: false, items: [
 							{text: T('item', '物品'), value: 'id'},
 							{text: T('amount', '数量'), value: 'amount'},
 							{text: T('max durability', '最大耐久'), value: 'max_durability'},
 							{text: T('damage', '已损耗'), value: 'damage'},
-							{text: T('custom name', '自定义名称'), value: 'custom_name'}
+							{text: T('custom name', '自定义名称'), value: 'custom_name'},
+							{text: T('lore', '物品描述'), value: 'lore'},
+							{text: T('custom data', '自定义数据'), value: 'custom_data'},
+							{text: T('enchantments', '附魔'), value: 'enchantments'}
 					]},
 					widgetField: {acceptReporters: false, items: [
 							{text: T('label', '名称'), value: 'label'},

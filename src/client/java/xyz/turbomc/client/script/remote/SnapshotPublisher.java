@@ -287,7 +287,11 @@ public final class SnapshotPublisher {
 		return entry == null ? 0 : entry.getLatency();
 	}
 
-	/** 手持物品：{@code slot} 只有槽位号，「手持物品是 X 吗」需要 id 与数量。 */
+	/**
+	 * 手持物品：{@code slot} 只有槽位号，「手持物品是 X 吗」需要 id 与数量；
+	 * {@code lore} / {@code custom_data} / {@code enchantments} 给浏览器侧「手中的 描述 / 自定义数据 / 附魔」
+	 * 预置数据，形状与快照物品条目一致。
+	 */
 	private static JsonObject hand(ItemStack stack) {
 		JsonObject hand = new JsonObject();
 		if (stack == null || stack.isEmpty()) {
@@ -296,6 +300,9 @@ public final class SnapshotPublisher {
 			hand.addProperty("count", 0);
 			hand.addProperty("maxDurability", 0);
 			hand.addProperty("durability", 0);
+			hand.add("lore", WorldQueries.itemLore(null));
+			hand.add("custom_data", WorldQueries.itemCustomData(null));
+			hand.add("enchantments", WorldQueries.itemEnchantments(null));
 			return hand;
 		}
 		hand.addProperty("id", Registries.ITEM.getId(stack.getItem()).toString());
@@ -306,6 +313,9 @@ public final class SnapshotPublisher {
 		hand.addProperty("count", stack.getCount());
 		hand.addProperty("maxDurability", stack.getMaxDamage());
 		hand.addProperty("durability", durabilityPercent(stack));
+		hand.add("lore", WorldQueries.itemLore(stack));
+		hand.add("custom_data", WorldQueries.itemCustomData(stack));
+		hand.add("enchantments", WorldQueries.itemEnchantments(stack));
 		return hand;
 	}
 

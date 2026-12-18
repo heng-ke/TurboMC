@@ -9,7 +9,7 @@
 |---|---|---|
 | 打开坐标处的容器 x/y/z | `action.open_container_at` | 精确指定；超过 5 格服务端会静默拒绝，因此提前告警 |
 | 界面槽位数 | `world.container_slots` | 没有界面时为 0，可用于判断「到底打开了没有」 |
-| 槽位 [i] 的 [字段] | `world.slot_field` | 读**当前界面**第 i 格，`FIELD` 取 `id` / `amount` / `max_durability` / `damage` / `custom_name`；`id` 返回注册名 `minecraft:iron_ore`，空槽返回空串，`amount` 空槽返回 0 |
+| 槽位 [i] 的 [字段] | `world.slot_field` | 读**当前界面**第 i 格，`FIELD` 取 `id` / `amount` / `max_durability` / `damage` / `custom_name` / `lore` / `custom_data` / `enchantments`；`id` 返回注册名 `minecraft:iron_ore`，空槽返回空串，`amount` 空槽返回 0，`lore` / `custom_data` / `enchantments` 返回 JSON 文本（空槽为 `[]` / `{}` / `{}`） |
 | [背包/当前界面] 中 [物品] 的 [数量/首个槽位] | `world.inventory_query` | 一块积木回答两种问题，**范围必须显式选**：背包（`PlayerInventory`）与界面（`ScreenHandler`）是两套槽位号。数量找不到返回 0，首个槽位返回 -1 |
 | [背包/当前界面] 中名为 [名称] 的槽位 | `world.named_slot` | 按**自定义名称**匹配，不限物品类型；名称留空一律返回 -1（空名会命中所有未命名物品），找不到返回 -1 |
 | [背包/当前界面] 中名为 [名称] 的数量 | `world.named_count` | 与上一块同一套判据与遍历；同名多叠按格累加，找不到返回 0 |

@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.ItemEnchantmentsComponent;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.SignBlockEntity;
 import net.minecraft.block.entity.SignText;
@@ -350,6 +351,21 @@ public final class WorldQueries {
 		// 与 ItemNames 同一套读法，空手返回空串
 		if ("custom_name".equals(field)) {
 			return client.player == null ? "" : ItemNames.of(client.player.getMainHandStack());
+		}
+		// lore / custom_data：服务器自定义物品的识别依据；与快照字段同形（JSON 文本），
+		// 空手分别给 "[]" / "{}"，脚本不用先判断手是否为空
+		if ("lore".equals(field)) {
+			return JsonText.stringify(client.player == null
+					? new JsonArray() : itemLore(client.player.getMainHandStack()));
+		}
+		if ("custom_data".equals(field)) {
+			return JsonText.stringify(client.player == null
+					? new JsonObject() : itemCustomData(client.player.getMainHandStack()));
+		}
+		// 附魔：含附魔书的 stored_enchantments，空手给 "{}"（JSON 文本，与快照同形）
+		if ("enchantments".equals(field)) {
+			return JsonText.stringify(client.player == null
+					? new JsonObject() : itemEnchantments(client.player.getMainHandStack()));
 		}
 		return heldItemId(client);
 	}
@@ -1207,17 +1223,72 @@ public final class WorldQueries {
 
 	/** 物品条目：背包/界面/方块实体共用，含附魔、lore 与 custom_data；lore 与 custom_data 均设上限，避免异常物品撑爆每 tick 快照。 */
 	private static Snapshots.Item itemOf(int slot, ItemStack stack) {
+		return new Snapshots.Item(slot,
+				Registries.ITEM.getId(stack.getItem()).toString(),
+				stack.getCount(),
+				stack.getDamage(),
+				stack.getMaxDamage(),
+				stack.getCustomName() == null ? "" : stack.getCustomName().getString(),
+				readEnchantments(stack), readLore(stack), readCustomData(stack));
+	}
+
+	/**
+	 * 单件物品的附魔（JSON 对象）；空手或无附魔给 {@code {}}。
+	 *
+	 * <p>与快照里的 {@code enchantments} 同一形状，含附魔书的 {@code stored_enchantments}。</p>
+	 */
+	public static JsonObject itemEnchantments(ItemStack stack) {
+		return Snapshots.enchantmentsObject(readEnchantments(stack));
+	}
+
+	/**
+	 * 物品的附魔：{@code minecraft:enchantments}（普通附魔物品）与
+	 * {@code minecraft:stored_enchantments}（附魔书）合并，同一附魔取较高等级。空手给空表。
+	 */
+	private static java.util.Map<String, Integer> readEnchantments(ItemStack stack) {
 		java.util.Map<String, Integer> enchantments = new LinkedHashMap<>();
-		var component = stack.getEnchantments();
-		if (component != null && !component.isEmpty()) {
-			for (var entry : component.getEnchantments()) {
-				String id = entry.getKey().map(key -> key.getValue().toString()).orElse("");
-				if (!id.isEmpty()) {
-					enchantments.put(id, component.getLevel(entry));
-				}
+		if (stack == null || stack.isEmpty()) {
+			return enchantments;
+		}
+		addEnchantments(enchantments, stack.getEnchantments());
+		addEnchantments(enchantments, stack.get(DataComponentTypes.STORED_ENCHANTMENTS));
+		return enchantments;
+	}
+
+	/** 把一份附魔组件并入表：同 id 取较高等级（两组件通常互斥，合并对附魔书/自定义物品都稳）。 */
+	private static void addEnchantments(java.util.Map<String, Integer> out, ItemEnchantmentsComponent component) {
+		if (component == null || component.isEmpty()) {
+			return;
+		}
+		for (var entry : component.getEnchantments()) {
+			String id = entry.getKey().map(key -> key.getValue().toString()).orElse("");
+			if (!id.isEmpty()) {
+				out.merge(id, component.getLevel(entry), Math::max);
 			}
 		}
+	}
+
+	/**
+	 * 单件物品的 lore（JSON 数组）；空手或没有描述给 {@code []}。
+	 *
+	 * <p>与快照里的 {@code lore} 字段同一形状：本地积木返回 JSON 文本，远程快照的 {@code hand}
+	 * 直接挂数组，脚本取法一致。</p>
+	 */
+	public static JsonArray itemLore(ItemStack stack) {
+		return Snapshots.loreArray(readLore(stack));
+	}
+
+	/** 单件物品的 custom_data（JSON 对象）；空手或没有数据给 {@code {}}。 */
+	public static JsonObject itemCustomData(ItemStack stack) {
+		return Snapshots.customDataObject(readCustomData(stack));
+	}
+
+	/** 物品描述行（{@code minecraft:lore}）：去样式码，上限 16 行、每行 256 字符；空手给空表。 */
+	private static List<String> readLore(ItemStack stack) {
 		List<String> lore = new ArrayList<>();
+		if (stack == null || stack.isEmpty()) {
+			return lore;
+		}
 		var loreComponent = stack.get(DataComponentTypes.LORE);
 		if (loreComponent != null) {
 			for (Text line : loreComponent.lines()) {
@@ -1227,7 +1298,18 @@ public final class WorldQueries {
 				lore.add(clipItemText(line.getString()));
 			}
 		}
+		return lore;
+	}
+
+	/**
+	 * 物品 {@code minecraft:custom_data} 的标量字段：数字保类型、字符串；上限 32 键、每值 256 字符，
+	 * 嵌套 compound 与列表跳过（与 {@code block_entity.nbt} 同策略）。空手给空表。
+	 */
+	private static java.util.Map<String, Object> readCustomData(ItemStack stack) {
 		java.util.Map<String, Object> customData = new LinkedHashMap<>();
+		if (stack == null || stack.isEmpty()) {
+			return customData;
+		}
 		var custom = stack.get(DataComponentTypes.CUSTOM_DATA);
 		if (custom != null) {
 			NbtCompound data = custom.copyNbt();
@@ -1243,13 +1325,7 @@ public final class WorldQueries {
 				}
 			}
 		}
-		return new Snapshots.Item(slot,
-				Registries.ITEM.getId(stack.getItem()).toString(),
-				stack.getCount(),
-				stack.getDamage(),
-				stack.getMaxDamage(),
-				stack.getCustomName() == null ? "" : stack.getCustomName().getString(),
-				enchantments, lore, customData);
+		return customData;
 	}
 
 	/** 截断到 {@link Snapshots#ITEM_TEXT_LIMIT} 字符；组件文本不会为 null。 */

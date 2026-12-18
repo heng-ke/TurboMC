@@ -198,7 +198,7 @@ final class Blocks {
 				BlockParam.text("NAME", ""));
 		regT("world.held_item_field", "world", BlockShape.REPORTER, "手中的 {FIELD}",
 				BlockParam.fieldOption("FIELD", "id", "id", "custom_name",
-						"durability", "count", "max_durability"));
+						"durability", "count", "max_durability", "lore", "custom_data", "enchantments"));
 
 		// 世界与实体
 		reg("world.is_day", "world", BlockShape.BOOLEAN);
@@ -233,7 +233,7 @@ final class Blocks {
 		regT("world.slot_field", "world", BlockShape.REPORTER, "槽位 {INDEX} 的 {FIELD}",
 				BlockParam.number("INDEX", "0"),
 				BlockParam.fieldOption("FIELD", "id", "id", "amount",
-						"max_durability", "damage", "custom_name"));
+						"max_durability", "damage", "custom_name", "lore", "custom_data", "enchantments"));
 
 		// 界面控件
 		// 与上面「容器」不同源：槽位来自 ScreenHandler（有 syncId 与 revision 校验），
