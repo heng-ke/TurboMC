@@ -2,6 +2,7 @@ package xyz.turbomc.client.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.annotations.SerializedName;
 import net.fabricmc.loader.api.FabricLoader;
 import xyz.turbomc.TurboMC;
 import xyz.turbomc.client.script.ai.AiService;
@@ -15,7 +16,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import xyz.turbomc.TurboLog;
 
@@ -344,6 +347,9 @@ public final class TurboMCConfig {
 	/** 无人值守自愈策略：只处理「出事之后没人按 F6」（脚本停止全部、工程读不出、运行期异常），不负责启动。 */
 	public Unattended unattended = new Unattended();
 
+	/** 代理规则段 {@code proxy}：按账号指定 SOCKS5 出口（见 {@code client.proxy}）。 */
+	public Proxy proxy = new Proxy();
+
 	/**
 	 * 配置段 {@code ai}。
 	 *
@@ -370,6 +376,27 @@ public final class TurboMCConfig {
 		public Integer hudMaxRows = 2;
 		/** HUD 上回复预览的字数上限；完整内容在运行面板里看。 */
 		public Integer hudReplyChars = 24;
+	}
+
+	/**
+	 * 配置段 {@code proxy}：客户端级代理规则（写入本文件，不再单独维护 proxy.json）。
+	 *
+	 * <p>字段用包装类型：旧配置缺字段时能区分「没配过」与「配成 false」。
+	 * 规则串格式为 {@code direct} 或 {@code socks5://[用户名:密码@]主机:端口}；
+	 * 账号名与启动时登录的会话账号名一致（区分大小写）。</p>
+	 */
+	public static final class Proxy {
+		/** 是否启用代理；缺字段按 true 处理。 */
+		public Boolean enabled = true;
+		/** 默认规则：未命中 {@link #byAccount} 的账号使用。{@code default} 是 Java 关键字，用注解映射字段名。 */
+		@SerializedName("default")
+		public String defaultRule = "direct";
+		/** 账号名 → 规则串。 */
+		public Map<String, String> byAccount = new LinkedHashMap<>();
+
+		public boolean isEnabled() {
+			return enabled == null || enabled;
+		}
 	}
 
 	/**
@@ -457,6 +484,26 @@ public final class TurboMCConfig {
 
 	public static TurboMCConfig get() {
 		return instance;
+	}
+
+	/** 是否已经读过盘；{@link #ensureLoaded()} 用它保证启动早期只加载一次。 */
+	private static volatile boolean loaded;
+
+	/**
+	 * 首次使用前保证配置已从盘里加载。
+	 *
+	 * <p>代理选路在 {@code RunArgs.Network} 构造时就要读规则，早于客户端入口的 {@code TurboMCConfig.load()}，
+	 * 因此由 {@code ProxyManager} 先调用这里。之后入口再调用 {@link #load()} 仍会重新读盘（保持原语义）。</p>
+	 */
+	public static void ensureLoaded() {
+		if (loaded) {
+			return;
+		}
+		synchronized (TurboMCConfig.class) {
+			if (!loaded) {
+				load();
+			}
+		}
 	}
 
 	/**
@@ -761,19 +808,22 @@ public final class TurboMCConfig {
 		if (!Files.exists(PATH)) {
 			TurboMC.LOGGER.info(TurboLog.TAG + "未找到配置文件，写入默认配置: {}", PATH);
 			save();
+			loaded = true;
 			return;
 		}
 
 		try (Reader reader = Files.newBufferedReader(PATH, StandardCharsets.UTF_8)) {
-			TurboMCConfig loaded = GSON.fromJson(reader, TurboMCConfig.class);
-			if (loaded != null) {
-				loaded.normalizeSections();
-				instance = loaded;
+			TurboMCConfig loadedConfig = GSON.fromJson(reader, TurboMCConfig.class);
+			if (loadedConfig != null) {
+				loadedConfig.normalizeSections();
+				instance = loadedConfig;
 			}
 			TurboMC.LOGGER.info(TurboLog.TAG + "配置已加载: {}", PATH);
 		} catch (Exception e) {
 			TurboMC.LOGGER.error(TurboLog.TAG + "配置读取失败: {}", PATH, e);
 			recoverCorrupt();
+		} finally {
+			loaded = true;
 		}
 	}
 
@@ -818,6 +868,18 @@ public final class TurboMCConfig {
 		if (unattended == null) {
 			// 旧配置文件没有这一段：Gson 会留 null，而 getter 里直接读了字段
 			unattended = new Unattended();
+		}
+		if (proxy == null) {
+			proxy = new Proxy();
+		}
+		if (proxy.enabled == null) {
+			proxy.enabled = true;
+		}
+		if (proxy.defaultRule == null) {
+			proxy.defaultRule = "direct";
+		}
+		if (proxy.byAccount == null) {
+			proxy.byAccount = new LinkedHashMap<>();
 		}
 		if (blockedKeys == null) {
 			blockedKeys = new ArrayList<>(DEFAULT_BLOCKED_KEYS);

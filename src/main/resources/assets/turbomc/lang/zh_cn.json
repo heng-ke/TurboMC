@@ -571,5 +571,16 @@
   "value.turbomc.entity.hostile": "敌对生物",
   "value.turbomc.entity.player": "玩家",
   "tooltip.turbomc.repair_cost": "铁砧惩罚 %s → 下次 %s",
-  "tooltip.turbomc.repair_cost.none": "无铁砧惩罚 → 下次 %s"
+  "tooltip.turbomc.repair_cost.none": "无铁砧惩罚 → 下次 %s",
+  "config.turbomc.category.proxy": "代理",
+  "config.turbomc.proxy.hint": "为每个游戏账号单独指定 SOCKS5 出口（支持用户名密码认证），规则保存在 turbomc.json 的 proxy 段。覆盖进服连接、服务器列表 ping、认证会话与服务器资源包下载；本机回环直连。保存后：游戏连接与 ping 下次连接生效，认证与资源包需重启客户端。",
+  "config.turbomc.proxy.enabled": "启用代理规则",
+  "config.turbomc.proxy.enabled.tooltip": "关闭后所有账号直连（按 direct 处理），已填写的规则仍保留",
+  "config.turbomc.proxy.default": "默认规则",
+  "config.turbomc.proxy.default.tooltip": "未在下方账号列表中命中的账号使用它；写 direct 或 socks5://[用户名:密码@]主机:端口",
+  "config.turbomc.proxy.accounts": "账号规则",
+  "config.turbomc.proxy.accounts.tooltip": "每行一条：账号名=规则。账号名与登录时的会话账号名一致（区分大小写）；规则写 socks5://[用户名:密码@]主机:端口 或 direct。密码中的 @ : # % 等字符需百分号编码（@ 写 %40）",
+  "config.turbomc.proxy.account_format": "每行需写成 账号名=规则（例如 Steve=socks5://user:pass@1.2.3.4:1080）",
+  "config.turbomc.proxy.invalid": "无效的代理规则：%s",
+  "config.turbomc.proxy.broken": "turbomc.json 的 proxy 段当前无法解析：%s。保存后会按上面的内容重写。"
 }

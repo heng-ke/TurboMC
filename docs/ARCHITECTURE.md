@@ -84,11 +84,22 @@ src/client/java/xyz/turbomc/client/
 ├── TurboMCClient.java          入口：按键、事件注册、tick 驱动
 ├── mixin/
 │   ├── KeyBindingMixin.java    脚本按下的键在读取端接管（原版每 tick 刷新会覆盖 setPressed）
-│   └── MinecraftClientAccessor.java 复位 `paused`：失焦关掉暂停界面后，单人服务器才能继续 tick
+│   ├── MinecraftClientAccessor.java 复位 `paused`：失焦关掉暂停界面后，单人服务器才能继续 tick
+│   ├── ClientConnectionProxyMixin.java 进服建连改道 SOCKS5（静态 connect 的 Bootstrap.connect）
+│   ├── ServerListPingerProxyMixin.java 服务器列表 ping 改道 SOCKS5
+│   └── NetworkArgsProxyMixin.java 把 RunArgs.Network.netProxy 换成按账号规则解析的 SOCKS Proxy
 ├── config/
-│   ├── TurboMCConfig.java      配置数据与持久化
-│   ├── TurboMCConfigScreen.java 模组菜单（需 Cloth Config）
+│   ├── TurboMCConfig.java      配置数据与持久化（含 proxy 段）
+│   ├── TurboMCConfigScreen.java 模组菜单（需 Cloth Config，含「代理」页）
 │   └── PathEffort.java         「走向」的 A* 搜索强度档位（轻量 / 标准 / 重量）
+├── proxy/                      按会话账号走 SOCKS5（见 §11）
+│   ├── ProxyRule.java          单条规则解析/编码（RFC 1929 长度限制、百分号编解码）
+│   ├── ProxyRules.java         账号匹配与开关（fromRaw；损坏 → BLOCKED）
+│   ├── ProxyManager.java       从 turbomc.json 的 proxy 段构造规则，按原始字段内容缓存
+│   ├── ProxyAuthenticator.java 全局 Authenticator：只回答 protocol=SOCKS5 的凭据请求
+│   ├── Socks5Negotiation.java  RFC 1928/1929 握手状态机（纯字节，可单测）
+│   ├── Socks5ClientHandler.java Netty 改道：压住 channelActive、握手前缓冲出站写
+│   └── ProxyConnectionInjector.java 建连入口解析规则并包装 Bootstrap pipeline
 ├── ui/
 │   └── EnchantPenaltyTooltip.java F3+H 高级浮窗：读 repair_cost，追加「当前 → 下次」铁砧惩罚行
 └── script/
@@ -976,10 +987,10 @@ AI 温度保存时归一（非有限值 → 0.7，范围 `[0,2]`）；Origin 白
 用户只会看到「改过的设置过一会儿就变回去」，日志里也只有一行读取失败。
 
 **模组菜单按「作用主题」分页，不按配置段分页**：常规 / 脚本引擎 / 显示 / 聊天 / 寻路 /
-AI 对话 / 开发者 / 按键权限，共八页。同一主题的项必须在同一页——「走向」的显示开关与
+AI 对话 / 代理 / 开发者 / 按键权限，共九页。同一主题的项必须在同一页——「走向」的显示开关与
 精度参数都在「寻路」，HUD 的位置、气泡、列表、画框与 AI 结论都在「显示」；否则使用者
 要在两页之间来回跳。远程桥单独成「开发者」页：普通玩家不该在脚本列表底部撞见 Origin
-白名单，也不该顺手滑到一个会监听本机端口的开关。分类名以 Cloth 的 tab 呈现，八个 tab
+白名单，也不该顺手滑到一个会监听本机端口的开关。分类名以 Cloth 的 tab 呈现，九个 tab
 在 GUI Scale 4 下有挤压风险，改分类结构时需实机看一眼。
 
 ### 26. 快照类积木是单向只读出口
@@ -1734,7 +1745,7 @@ LNA 在网络栈按地址空间判定，权限查询读的是另一套视图。�
 | `script/remote/ControlService.java` | `control` 会话的业务侧：引擎启停、配置白名单读写、写盘节流 |
 | `client/detect/HeadlessDetect.java` | 无头判定（GL 上下文与版本、窗口尺寸），结果缓存；误判由 `dev.headlessDetect` 覆盖 |
 | `script/ScriptEngine` | `Status.REMOTE`、`suspendForRemote` / `endRemoteSession`、事件转发分支、`toggleFromHost` / `setEnabledFromHost`、无人值守自愈 |
-| `config/TurboMCConfig` | `dev` 段（开关、监听地址、端口、实例名、令牌、Origin 白名单）、`unattended` 段 |
+| `config/TurboMCConfig` | `dev` 段（开关、监听地址、端口、实例名、令牌、Origin 白名单）、`unattended` 段、`proxy` 段（enabled / default / byAccount）；`ensureLoaded()` 供客户端入口前的早期读取 |
 | `TurboMCClient` | 每 tick 跟随配置起停监听、F6（转调 `toggleFromHost`）、`guardFocusPause` |
 | `turbowarp/src/remote-client.js` 等 | 扩展侧实现，见 §7.7 |
 
@@ -1975,3 +1986,39 @@ node tools/check-json-parity.js         # V8 侧回归；golden 基线见 §7.6
 | `[perf] 最近一窗（30000 ms）：…` | 每 30 秒一条的性能汇总（`vm.step` / `path.plan` / `hud.read` 等） |
 | `[perf] xxx 单次 N ms（≥33 ms…）` | 某一次调用超过两帧，卡顿就发生在这一下 |
 | `[script] 容器距离 N 格超过交互上限` | 服务端会静默拒绝，所以这里提前说明 |
+| `[proxy] 已加载规则：enabled=… byAccount=N 条 default=…` | 规则首次解析或配置变化后的首次建连（摘要不含凭据） |
+| `[proxy] 游戏连接已建立：目标 …，经 socks5://…（…认证）` | 进服经该 SOCKS5 建立隧道；服务器列表 ping 同格式只在 debug 级输出 |
+| `[proxy] game 经 socks5://… 连接 … 失败：…` | 代理不可达、认证失败或 CONNECT 被拒；本次连接失败，不回退直连 |
+| `[proxy] 账号 X 未命中 byAccount（已配置 N 条账号规则）…` | 会话名与规则键不一致且 default=direct；按账号每个进程提示一次 |
+| `[proxy] 认证/资源包通道改道 socks5://…（账号 X，…）` | 启动时 `netProxy` 替换成功（认证、资源包、皮肤随此通道走代理） |
+
+## 十一、代理（按账号 SOCKS5）
+
+目标：同一客户端按**登录会话账号名**选一条 SOCKS5 出口，覆盖与目标游戏服务器的交互
+（游戏连接、服务器列表 ping、authlib 认证/会话、服务器资源包与皮肤下载），用于同机多开的
+不同账号让服务器看到不同出口 IP。配置在 `turbomc.json` 的 `proxy` 段（`enabled` / `default` /
+`byAccount`），不单独维护规则文件。
+
+1. **游戏连接必须自己注入 Netty**：1.21.11 运行时不带 `netty-handler-proxy`，原版
+   `--proxyHost` 的 `netProxy` 只覆盖 authlib 与下载，不覆盖游戏连接。`ClientConnectionProxyMixin`
+   在静态 `connect(InetSocketAddress, NetworkingBackend, ClientConnection)` 的
+   `Bootstrap.connect(InetAddress,int)` 调用处改道，`ServerListPingerProxyMixin` 对
+   `MultiplayerServerListPinger.ping` 做同样处理；`connectLocal`、单机与回环（远程调试桥）保持直连。
+   `Socks5ClientHandler` 在握手完成前**不传播 `channelActive`** 并缓冲出站写——MC 只检查 channel
+   是否 open，不等 SOCKS5 完成就会写登录包，必须由它拦住。
+2. **认证/资源包复用原版 `netProxy`**：`NetworkArgsProxyMixin` 在 `RunArgs.Network` 构造后把
+   `netProxy` 从 `NO_PROXY` 换成规则解析出的 `Proxy(SOCKS)`；authlib（`HttpURLConnection`）、
+   资源包（`ServerResourcePackLoader` → `NetworkUtils.download`）与皮肤下载随之走代理。
+   `java.net.Proxy` 不带凭据，由 `ProxyAuthenticator`（全局 `Authenticator`，只回答
+   `protocol=SOCKS5`）提供；自写的 Netty handler 则直接做 RFC 1929。
+3. **规则与错误策略**：`ProxyManager` 从 `TurboMCConfig.get().proxy` 读取原始字段并快照缓存
+   （变化才重建并打日志），`ProxyRules.fromRaw` 校验规则；配置非法或规则写错一律返回
+   `BLOCKED`（failClosed）：连接直接失败，绝不在解析/握手失败时回退直连。`ProxyRule.configString()`
+   写回含百分号编码的凭据（仅用于落盘与界面回显），`display()`/`toString()`/日志不含凭据。
+4. **时序与生效**：`RunArgs.Network` 的构造早于客户端入口，`ProxyManager` 通过
+   `TurboMCConfig.ensureLoaded()` 保证配置先加载一次（`ensureLoaded` 幂等；入口随后仍会 `load()`
+   重新读盘）。界面保存直接改内存里的 `proxy` 段 → 游戏连接与 ping 下一次建连即生效；
+   手改 `turbomc.json` 不热重载；`netProxy` 启动时一次读取，认证/资源包改规则需重启。
+   账号未命中 `byAccount` 且 default=direct 时 warn 一次（会话名拼写错误的常见入口）。
+5. **边界**：不做 UDP ASSOCIATE；目标域名（含服务器列表 ping）在本地解析后以 IP 进 CONNECT；
+   不改系统代理/透明劫持；出口 IP 质量、延迟与服务器条款风险由使用者承担。

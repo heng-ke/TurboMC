@@ -571,5 +571,16 @@
   "value.turbomc.entity.hostile": "hostile mob",
   "value.turbomc.entity.player": "player",
   "tooltip.turbomc.repair_cost": "Anvil penalty %s → next %s",
-  "tooltip.turbomc.repair_cost.none": "No anvil penalty → next %s"
+  "tooltip.turbomc.repair_cost.none": "No anvil penalty → next %s",
+  "config.turbomc.category.proxy": "Proxy",
+  "config.turbomc.proxy.hint": "Assign each game account its own SOCKS5 egress (username/password auth supported); rules are stored in the proxy section of turbomc.json. Covers game connections, server list pings, auth sessions and server resource packs; loopback stays direct. After saving: game connections and pings use the new rules on next connect; auth and resource packs need a client restart.",
+  "config.turbomc.proxy.enabled": "Enable proxy rules",
+  "config.turbomc.proxy.enabled.tooltip": "When off, every account connects directly; the rules stay saved",
+  "config.turbomc.proxy.default": "Default rule",
+  "config.turbomc.proxy.default.tooltip": "Used by accounts not listed below; write direct or socks5://[user:pass@]host:port",
+  "config.turbomc.proxy.accounts": "Account rules",
+  "config.turbomc.proxy.accounts.tooltip": "One per line: account=rule. The account must match the logged-in session name (case-sensitive); rule is socks5://[user:pass@]host:port or direct. Percent-encode special characters in passwords (@ as %40, etc.)",
+  "config.turbomc.proxy.account_format": "Each line must be account=rule (e.g. Steve=socks5://user:pass@1.2.3.4:1080)",
+  "config.turbomc.proxy.invalid": "Invalid proxy rule: %s",
+  "config.turbomc.proxy.broken": "The proxy section of turbomc.json cannot be parsed: %s. Saving rewrites it from the fields above."
 }

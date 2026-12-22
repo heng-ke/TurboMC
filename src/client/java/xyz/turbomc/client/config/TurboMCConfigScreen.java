@@ -6,11 +6,17 @@ import me.shedaniel.clothconfig2.api.ConfigEntryBuilder;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
 import xyz.turbomc.TurboMC;
+import xyz.turbomc.client.proxy.ProxyManager;
+import xyz.turbomc.client.proxy.ProxyRule;
+import xyz.turbomc.client.proxy.ProxyRules;
 import xyz.turbomc.client.script.remote.RemoteAuth;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 import xyz.turbomc.TurboLog;
 
 /** Cloth Config 配置界面：仅 Cloth Config 存在时加载；分类按作用主题而非配置段划分。 */
@@ -30,6 +36,12 @@ public final class TurboMCConfigScreen {
 		TurboMCConfig config = TurboMCConfig.get();
 		// 一次性补齐 dev 段：下面四个条目都直接写 dev，逐处判空只会重复四遍
 		TurboMCConfig.Dev dev = ensureDev(config);
+
+		// 代理规则存在 turbomc.json 的 proxy 段（不单独维护文件）：界面保存消费者直接写该段，
+		// 随 TurboMCConfig::save 一起落盘；下一次建连由 ProxyManager 从内存配置重新解析。
+		TurboMCConfig.Proxy proxySection = ensureProxy(config);
+		ProxyRules proxyRules = ProxyManager.rules();
+		boolean proxyBroken = proxyRules.loadError() != null;
 
 		ConfigBuilder builder = ConfigBuilder.create()
 				.setParentScreen(parent)
@@ -467,6 +479,85 @@ public final class TurboMCConfigScreen {
 				.setSaveConsumer(value -> section.maxConcurrent = value)
 				.build());
 
+		// 代理
+		// 规则在 turbomc.json 的 proxy 段；保存时清洗非法输入再随 TurboMCConfig.save 落盘。
+		ConfigCategory proxy = builder.getOrCreateCategory(Text.translatable("config.turbomc.category.proxy"));
+
+		proxy.addEntry(entries
+				.startTextDescription(Text.translatable("config.turbomc.proxy.hint"))
+				.build());
+
+		if (proxyBroken) {
+			proxy.addEntry(entries
+					.startTextDescription(Text.translatable("config.turbomc.proxy.broken", proxyRules.loadError()))
+					.build());
+		}
+
+		proxy.addEntry(entries
+				.startBooleanToggle(Text.translatable("config.turbomc.proxy.enabled"), proxySection.isEnabled())
+				.setDefaultValue(false)
+				.setTooltip(Text.translatable("config.turbomc.proxy.enabled.tooltip"))
+				.setSaveConsumer(value -> proxySection.enabled = value)
+				.build());
+
+		proxy.addEntry(entries
+				.startStrField(Text.translatable("config.turbomc.proxy.default"),
+						proxySection.defaultRule == null ? "direct" : proxySection.defaultRule)
+				.setDefaultValue("direct")
+				.setTooltip(Text.translatable("config.turbomc.proxy.default.tooltip"))
+				.setErrorSupplier(TurboMCConfigScreen::proxyRuleError)
+				.setSaveConsumer(value -> {
+					String text = value == null || value.isBlank() ? "direct" : value.trim();
+					try {
+						// 合法就规范化后回写（百分号编码）；非法保留原值，文本框已经标红
+						proxySection.defaultRule = ProxyRule.parse(text).configString();
+					} catch (IllegalArgumentException e) {
+						TurboMC.LOGGER.warn(TurboLog.TAG + "[proxy] 默认规则无效，未保存: {}", e.getMessage());
+					}
+				})
+				.build());
+
+		// 账号规则用「账号名=规则」的行文本：Cloth 只有字符串列表，没有键值对列表控件。
+		List<String> accountLines = new ArrayList<>();
+		if (proxySection.byAccount != null) {
+			proxySection.byAccount.forEach((account, rule) ->
+					accountLines.add(account + "=" + (rule == null ? "" : rule)));
+		}
+		proxy.addEntry(entries
+				.startStrList(Text.translatable("config.turbomc.proxy.accounts"), accountLines)
+				.setDefaultValue(new ArrayList<>())
+				.setExpanded(false)
+				.setTooltip(Text.translatable("config.turbomc.proxy.accounts.tooltip"))
+				.setCellErrorSupplier(TurboMCConfigScreen::proxyAccountError)
+				.setSaveConsumer(value -> {
+					Map<String, String> saved = new LinkedHashMap<>();
+					if (value != null) {
+						for (String raw : value) {
+							if (raw == null || raw.isBlank()) {
+								continue;
+							}
+							String line = raw.trim();
+							int separator = line.indexOf('=');
+							String account = separator <= 0 ? "" : line.substring(0, separator).trim();
+							if (account.isEmpty()) {
+								// 不打印原始行：里面可能带代理密码
+								TurboMC.LOGGER.warn(TurboLog.TAG + "[proxy] 有一行账号规则不是「账号名=规则」格式，未保存");
+								continue;
+							}
+							try {
+								ProxyRule parsed = ProxyRule.parse(line.substring(separator + 1).trim());
+								if (saved.put(account, parsed.configString()) != null) {
+									TurboMC.LOGGER.warn(TurboLog.TAG + "[proxy] 账号 {} 的规则重复，使用最后一条", account);
+								}
+							} catch (IllegalArgumentException e) {
+								TurboMC.LOGGER.warn(TurboLog.TAG + "[proxy] 账号 {} 的代理规则无效，未保存: {}", account, e.getMessage());
+							}
+						}
+					}
+					proxySection.byAccount = saved;
+				})
+				.build());
+
 		// 开发者
 		// 远程桥单独成页：普通玩家不该在「脚本引擎」列表底部撞见 Origin 白名单，
 		// 也不该因为顺手滑到底就打开一个本机监听端口。
@@ -621,6 +712,37 @@ public final class TurboMCConfigScreen {
 		keys.addEntry(help.build());
 
 		return builder.build();
+	}
+
+	/** 单条规则串校验（文本框标红用）；{@code direct}/空串合法。 */
+	private static Optional<Text> proxyRuleError(String raw) {
+		try {
+			ProxyRule.parse(raw);
+			return Optional.empty();
+		} catch (IllegalArgumentException e) {
+			return Optional.of(Text.translatable("config.turbomc.proxy.invalid", e.getMessage()));
+		}
+	}
+
+	/** 账号规则行：空行放行（Cloth 保存时忽略），其余要求「账号名=可解析规则」。 */
+	private static Optional<Text> proxyAccountError(String raw) {
+		if (raw == null || raw.isBlank()) {
+			return Optional.empty();
+		}
+		String line = raw.trim();
+		int separator = line.indexOf('=');
+		if (separator <= 0 || line.substring(0, separator).trim().isEmpty()) {
+			return Optional.of(Text.translatable("config.turbomc.proxy.account_format"));
+		}
+		return proxyRuleError(line.substring(separator + 1));
+	}
+
+	/** 保证 proxy 段存在（Gson 用 Unsafe 建实例，旧配置缺该段时为 null）。 */
+	private static TurboMCConfig.Proxy ensureProxy(TurboMCConfig config) {
+		if (config.proxy == null) {
+			config.proxy = new TurboMCConfig.Proxy();
+		}
+		return config.proxy;
 	}
 
 	/** 保证 dev 段存在；Gson 用 Unsafe 建实例，缺该段时字段是 {@code null}。 */

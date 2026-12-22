@@ -112,9 +112,42 @@ processResources {
 // inputs/outputs：一旦允许 up-to-date，这项校验就会被跳过。
 processResources.dependsOn tasks.register('checkExtensionFreshness', Exec) {
 	group = 'verification'
-	description = '校验 turbowarp 扩展产物与 turbowarp/src 一致（需要 node 在 PATH）'
+	description = '校验 turbowarp 扩展产物与 turbowarp/src 一致（需要 node 在 PATH，可用 -PturbomcNode 指定）'
 	workingDir projectDir
-	commandLine 'node', 'tools/build-extension.js', '--check'
+	// 默认用 PATH 里的 node；IDE 与终端环境不一致时可用 -PturbomcNode=/path/to/node 显式指定
+	def nodeCommand = providers.gradleProperty('turbomcNode').getOrElse('node')
+	commandLine nodeCommand, 'tools/build-extension.js', '--check'
+	// 诊断所需的配置期取值（配置缓存下不能在 doLast 里读脚本对象/环境）
+	def diagReport = layout.buildDirectory.file('reports/extension-freshness-diagnostics.txt').get().asFile
+	def envPath = providers.environmentVariable('Path')
+			.orElse(providers.environmentVariable('PATH')).getOrElse('')
+	def nodeOptions = providers.environmentVariable('NODE_OPTIONS').getOrElse('')
+	// 自己处理非零退出：把本次实际执行的 node 命令、PATH、node 版本与 PATH 解析结果写到 build/reports，
+	// 避免只看到一句「exit value 5」却分不清是哪个 node、什么环境
+	ignoreExitValue = true
+	doLast {
+		def exitCode = executionResult.get().exitValue
+		if (exitCode == 0) {
+			return
+		}
+		def text = new StringBuilder()
+		text << "exitValue=${exitCode}\n"
+		text << "nodeCommand=${nodeCommand}\n"
+		text << "Path=${envPath}\n"
+		text << "NODE_OPTIONS=${nodeOptions}\n"
+		try {
+			def where = new ProcessBuilder('where', 'node').redirectErrorStream(true).start()
+			text << "where node:\n${where.inputStream.getText('UTF-8')}\n"
+			def version = new ProcessBuilder(nodeCommand, '--version').redirectErrorStream(true).start()
+			text << "node --version:\n${version.inputStream.getText('UTF-8')}\n"
+		} catch (Throwable t) {
+			text << "diagnostics failed: ${t}\n"
+		}
+		diagReport.parentFile.mkdirs()
+		diagReport.setText(text.toString(), 'UTF-8')
+		println text.toString()
+		throw new GradleException("Process 'command '${nodeCommand}'' finished with non-zero exit value ${exitCode}（诊断已写入 ${diagReport}）")
+	}
 }
 
 tasks.withType(JavaCompile).configureEach {

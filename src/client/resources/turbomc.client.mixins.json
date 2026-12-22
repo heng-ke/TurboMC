@@ -4,11 +4,14 @@
 	"compatibilityLevel": "JAVA_21",
 	"client": [
 		"BossBarHudAccessor",
+		"ClientConnectionProxyMixin",
 		"InGameHudAccessor",
 		"KeyBindingMixin",
 		"InteractionManagerMixin",
 		"MinecraftClientAccessor",
+		"NetworkArgsProxyMixin",
 		"PlayerListHudAccessor",
+		"ServerListPingerProxyMixin",
 		"SliderWidgetAccessor"
 	],
 	"injectors": {
